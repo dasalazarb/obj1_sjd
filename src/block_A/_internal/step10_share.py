@@ -152,7 +152,7 @@ def _validated_categorical(name: str, values: pd.Series) -> tuple[pd.Series, int
     return data.where(valid, pd.NA), withheld
 
 
-def build_share_dataset(analytic: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def build_share_dataset(analytic: pd.DataFrame, *, patient_id_map=None) -> tuple[pd.DataFrame, dict]:
     """Create an isolated, pseudonymized candidate without exposing an ID crosswalk.
 
     Dates receive a *consistent per-patient* 100-year-plus-random-day offset.
@@ -166,7 +166,16 @@ def build_share_dataset(analytic: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         raise ValueError("Share export requires unique column names")
     original_ids = analytic.patient_id.astype("string")
     unique_ids = original_ids.unique().tolist()
-    id_map = {old: f"pt{i}" for i, old in enumerate(unique_ids, start=1)}
+    if patient_id_map is None:
+        id_map = {old: f"pt{i}" for i, old in enumerate(unique_ids, start=1)}
+        id_method = "sequential pt1, pt2, ... by first patient appearance; no mapping saved"
+    else:
+        id_map = patient_id_map
+        if set(id_map) != set(unique_ids) or any(not isinstance(v, str) or not v.strip() for v in id_map.values()):
+            raise ValueError("Custom share identifiers require complete patient coverage")
+        if len({v.casefold() for v in id_map.values()}) != len(unique_ids):
+            raise ValueError("Custom share identifiers must be unique")
+        id_method = "longest Step 00 subject number; lexical tie-break; provisional for missing; no mapping saved"
     # Reuse one date offset for all rows and date variables of each patient.
     day_map = {old: 36525 + secrets.randbelow(731) for old in unique_ids}
     per_row_shift = original_ids.map(day_map).astype("int64")
@@ -247,7 +256,7 @@ def build_share_dataset(analytic: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         "manual_text_privacy_review_required": bool(text_review),
         "interval_labels_ambiguous_count": interval_ambiguous,
         "requires_irb_dua_and_disclosure_risk_review": True,
-        "patient_id_method": "sequential pt1, pt2, ... by first patient appearance; no mapping saved",
+        "patient_id_method": id_method,
         "date_method": "same offset per patient: 36525 plus 0..730 random days; exact day intervals preserved",
         "not_hipaa_safe_harbor": True,
         "n_rows": int(len(share)), "n_patients": int(len(unique_ids)),

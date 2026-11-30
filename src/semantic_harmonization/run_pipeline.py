@@ -23,7 +23,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 import common
-from src.block_A._internal.step10_share import build_share_dataset
 
 from .active_report import build_stage_tables, render as render_active_report
 from .analytic_representation import materialize, write_readiness
@@ -602,7 +601,9 @@ def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=Non
     qc = Path(cfg["paths"]["output"])
     qc.mkdir(mode=0o700, parents=True, exist_ok=True)
     tables = _active_review(original, wide, cfg)
-    share, share_qc = build_share_dataset(wide.to_pandas())
+    from .share_ids import build_semantic_share
+
+    share, share_qc = build_semantic_share(wide.to_pandas(), cfg)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".effective-") as analytic_tmp, \
          tempfile.TemporaryDirectory(dir=qc, prefix=".review-") as qc_tmp:
         analytic = Path(analytic_tmp)
@@ -636,6 +637,34 @@ def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=Non
     print(f"Pseudonymized review-only CSV: {target.parent / 'to_share.csv'}", flush=True)
     print(f"Effective QC: {qc}", flush=True)
     print(f"Effective HTML: {qc / 'semantic_harmonization_final.html'}", flush=True)
+
+
+def share_active(cfg: dict) -> Path:
+    """Regenerate only the share candidate and privacy QC, without inference."""
+    from .share_ids import build_semantic_share
+
+    paths = cfg["paths"]
+    target = Path(paths["analytic"]) / EFFECTIVE
+    qc = Path(paths["output"])
+    if not target.is_file() or target.is_symlink():
+        raise FileNotFoundError("Canonical Effective is required before share-only export")
+    qc.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        share, audit = build_semantic_share(pq.read_table(target).to_pandas(), cfg)
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix=".share-") as temp, \
+             tempfile.TemporaryDirectory(dir=qc, prefix=".share-qc-") as review:
+            csv = Path(temp) / "to_share.csv"
+            privacy = Path(review) / "10_to_share_privacy_audit.json"
+            share.to_csv(csv, index=False)
+            csv.chmod(0o600)
+            write_json(privacy, audit)
+            privacy.replace(qc / privacy.name)
+            csv.replace(target.parent / csv.name)
+    finally:
+        os.close(directory)
+    return target.parent / "to_share.csv"
 
 
 def promote_existing(cfg: dict, run_id: str) -> Path:
@@ -733,13 +762,18 @@ def main() -> None:
                       help="Publish one explicitly selected historical Effective without rerunning inference")
     mode.add_argument("--report-only", action="store_true",
                       help="Regenerate active QC and HTML without changing the dataset or share CSV")
+    mode.add_argument("--share-only", action="store_true",
+                      help="Regenerate only to_share.csv and privacy QC using Step 00 subject numbers")
     args = parser.parse_args()
     try:
-        cfg = pipeline_config() if args.report_only else load_config()
+        cfg = pipeline_config() if args.report_only or args.share_only else load_config()
     except (ValueError, RuntimeError) as error:
         # Configuration is resolved before reading clinical inputs.
         raise SystemExit(f"Harmonization configuration is incomplete ({error}).") from None
     try:
+        if args.share_only:
+            print(f"Pseudonymized review-only CSV: {share_active(cfg)}")
+            return
         if args.report_only:
             print(f"Effective HTML: {report_active(cfg)}")
             return

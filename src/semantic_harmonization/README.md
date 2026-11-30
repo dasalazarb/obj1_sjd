@@ -242,3 +242,33 @@ extracción LLM a partir del endpoint. Si faltan fuentes, se informa como
 no disponible. Las demás derivadas presentan únicamente comparaciones de
 endpoints. Las tablas nuevas se guardan como CSV, Parquet y esquema JSON en QC.
 Se puede regenerar con --report-only sin cambiar Effective ni to_share.csv.
+
+### Identificador censurado en to_share.csv
+
+El export operativo de semantic_harmonization toma `ids__subject_number`
+exclusivamente de `data/intermediate/00_clinical_visit_spine.parquet`
+(configurable con `paths.share_spine`). Se exige cobertura exacta de las
+claves paciente/episodio del Effective. Por paciente se consideran todas
+las visitas de la espina clínica: se conserva el identificador no vacío
+más largo (p. ej. PATH2440 frente a 2440). En empate se elige por orden
+lexicográfico insensible a mayúsculas, luego por texto exacto. Cuando no
+existe un identificador, se asigna PROVISIONAL1, PROVISIONAL2, etc., por
+orden de patient_id original, evitando códigos ya existentes. Los
+provisionales son reproducibles para el mismo conjunto de pacientes y
+fuentes; no constituyen un registro permanente entre cohortes. Un código
+seleccionado compartido por pacientes distintos bloquea la publicación.
+El campo de salida sigue siendo `patient_id`; no se agrega el subject
+number ni se cambia el ID interno de Effective. Step 10 original conserva
+su export ptN. El QC guarda conteos agregados, nunca el crosswalk.
+
+Para regenerar solo el CSV y su auditoría de privacidad, sin inferencia:
+
+```bash
+python -m src.semantic_harmonization.run_pipeline --share-only
+```
+
+Ejecutar dentro del entorno Apptainer existente. El desplazamiento de fechas
+sigue siendo aleatorio por paciente y se vuelve a generar en cada export.
+Los códigos de estudio permiten vinculación entre publicaciones; el CSV
+continúa siendo seudonimizado y requiere autorización IRB/DUA y revisión
+de riesgo antes de compartir.

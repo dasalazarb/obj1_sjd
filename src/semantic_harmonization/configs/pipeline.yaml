@@ -7,6 +7,7 @@ paths:
   knowledge_dir: /data/salazarda/data/sjd_semantic_knowledge
   integrated: data/analytic/10_build_integrated_longitudinal_dataset/10_integrated_longitudinal_clinical_episode.parquet
   context: data/analytic/10_build_integrated_longitudinal_dataset/10_integrated_longitudinal_context.parquet
+  share_spine: data/intermediate/00_clinical_visit_spine.parquet
   source_events: null
   pharma_registry: src/studies/pharma/expected_lab_concepts.yaml
   analytic: data/analytic/semantic_harmonization
