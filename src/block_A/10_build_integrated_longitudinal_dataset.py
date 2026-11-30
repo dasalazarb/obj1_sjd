@@ -288,6 +288,7 @@ def classify_lab_column(name: str, frame: pd.DataFrame) -> dict | None:
         "__reference_status": ("CONTEXT", "lab_context"),
         "__measurement_date": ("CONTEXT", "lab_context"),
         "__days_from_anchor": ("CONTEXT", "lab_context"),
+        "__matching_strategy": ("CONTEXT", "lab_context"),
         "__n_measurements": ("CONTEXT", "lab_context"),
         "__conflict": ("QC", "lab_qc"),
         "__selection_status": ("PROVENANCE", "lab_provenance"),
