@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from numbers import Real
+import math
 from pathlib import Path
 import re
 
@@ -14,22 +15,51 @@ from .inventory import check_keys
 
 SUBJECT = "ids__subject_number"
 KEYS = ["patient_id", "clinical_episode_id"]
-MISSING = {"", "nan", "none", "null", "na", "n/a", "<na>", "nat"}
+MISSING = {"", "nan", "none", "null", "na", "n/a", "<na>", "nat",
+           "unknown", "not available", "not reported", "missing", "not applicable"}
+SINGLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+SPACED_ID = re.compile(r"[A-Za-z]+[ \t]+\d[A-Za-z0-9_.-]*")
+COMPOUND_SEPARATOR = re.compile(r"\s*(?:\|+|;|,|[\r\n]+|\s+/\s+)\s*")
+SLASH_IDS = re.compile(r"[A-Za-z0-9_.-]*\d[A-Za-z0-9_.-]*(?:/[A-Za-z0-9_.-]*\d[A-Za-z0-9_.-]*)+")
 
 
-def subject_number(value):
-    """Preserve source spelling and leading zeroes in textual identifiers."""
+def subject_numbers(value):
+    """Return (candidate IDs, status); never export unrecognized raw text.
+
+    The longest-ID policy applies to individual codes, not the length of a
+    concatenated source cell. Unsupported cells remain auditable as counts.
+    """
     if pd.isna(value):
-        return None
-    if isinstance(value, Real) and not isinstance(value, bool) and value == int(value):
-        value = str(int(value))
+        return (), "missing"
+    if isinstance(value, bool):
+        return (), "unsupported"
+    if isinstance(value, Real):
+        if not math.isfinite(value):
+            return (), "unsupported"
+        if value == int(value):
+            value = str(int(value))
     value = str(value).strip()
     if value.casefold() in MISSING:
-        return None
-    # Do not export narrative text, spreadsheet formulas or compound IDs.
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", value):
-        raise ValueError("Subject number contains unsupported characters; review Step 00")
-    return value
+        return (), "missing"
+    parts = COMPOUND_SEPARATOR.split(value)
+    # Compact slash syntax is only interpreted as aliases if both sides
+    # contain digits. Preserve prefix spacing in a single recognizable ID.
+    if len(parts) == 1 and SLASH_IDS.fullmatch(value):
+        parts = value.split("/")
+    candidates = []
+    compound = len(parts) > 1
+    for part in parts:
+        part = part.strip()
+        if part.casefold() in MISSING:
+            continue
+        if not (SINGLE_ID.fullmatch(part) or SPACED_ID.fullmatch(part)):
+            return (), "unsupported"
+        if compound and not any(c.isdigit() for c in part):
+            return (), "unsupported"
+        candidates.append(part)
+    if not candidates:
+        return (), "missing"
+    return tuple(dict.fromkeys(candidates)), "compound" if compound else "single"
 
 
 def make_subject_map(analytic, spine):
@@ -44,14 +74,22 @@ def make_subject_map(analytic, spine):
         raise ValueError("Effective episode keys are absent from the clinical visit spine")
     patients = set(analytic["patient_id"].astype("string"))
     candidates, owners = defaultdict(set), defaultdict(set)
+    unsupported_patients, compound_patients = set(), set()
+    n_unsupported_cells, n_compound_cells = 0, 0
     for patient, value in spine[["patient_id", SUBJECT]].itertuples(index=False, name=None):
         patient = str(patient)
-        value = subject_number(value)
-        if value is None:
-            continue
-        owners[value.casefold()].add(patient)
+        values, status = subject_numbers(value)
         if patient in patients:
-            candidates[patient].add(value)
+            if status == "unsupported":
+                unsupported_patients.add(patient)
+                n_unsupported_cells += 1
+            elif status == "compound":
+                compound_patients.add(patient)
+                n_compound_cells += 1
+        for value in values:
+            owners[value.casefold()].add(patient)
+            if patient in patients:
+                candidates[patient].add(value)
     mapping, reserved = {}, set(owners)
     n_alias, n_ties, n_provisional = 0, 0, 0
     for patient in sorted(patients):
@@ -83,6 +121,12 @@ def make_subject_map(analytic, spine):
         "n_patients_with_multiple_subject_numbers": n_alias,
         "n_patients_with_equal_length_ties": n_ties,
         "n_patients_with_provisional_id": n_provisional,
+        "n_subject_cells_with_compound_ids": n_compound_cells,
+        "n_patients_with_compound_subject_cells": len(compound_patients),
+        "n_unsupported_subject_cells": n_unsupported_cells,
+        "n_patients_with_unsupported_subject_cells": len(unsupported_patients),
+        "n_provisional_patients_with_unsupported_subject_cells": len(unsupported_patients & {p for p in patients if not candidates[p]}),
+        "unsupported_subject_policy": "withhold unrecognized cell; use other valid IDs or a provisional code; review source locally",
         "subject_number_source": "Step 00 clinical visit spine",
         "subject_number_column": SUBJECT,
         "provisional_stability": "deterministic for an unchanged cohort and source; may change if cohort or source changes",

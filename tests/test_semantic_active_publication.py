@@ -106,3 +106,30 @@ def test_subject_number_selection_and_share_only(tmp_path):
     audit = json.loads((qc / "10_to_share_privacy_audit.json").read_text())
     assert audit["n_patients_with_provisional_id"] == 1
     assert "PATH2440" not in json.dumps(audit)
+
+
+def test_compound_subject_numbers_and_unsupported_fallback():
+    from src.semantic_harmonization.share_ids import make_subject_map, subject_numbers
+
+    for value in ("2440 | PATH2440", "2440;PATH2440", "2440, PATH2440",
+                  "2440/PATH2440", "2440 / PATH2440", "2440\nPATH2440"):
+        assert subject_numbers(value) == (("2440", "PATH2440"), "compound")
+    assert subject_numbers("PATH 2440") == (("PATH 2440",), "single")
+    assert subject_numbers("0007") == (("0007",), "single")
+    assert subject_numbers(2440.0) == (("2440",), "single")
+    assert subject_numbers("n/a") == ((), "missing")
+    for value in ("=1+1", "result moved to another location", "2440 | unexpected prose"):
+        assert subject_numbers(value) == ((), "unsupported")
+    spine = pd.DataFrame({"patient_id":["a","a","b","c"],
+                          "clinical_episode_id":["1","2","1","1"],
+                          "ids__subject_number":["2440 | PATH2440","unrecognized prose","=1+1","0007"]})
+    analytic = spine.drop(columns="ids__subject_number")
+    mapping, qc = make_subject_map(analytic, spine)
+    assert mapping == {"a":"PATH2440","b":"PROVISIONAL1","c":"0007"}
+    assert qc["n_subject_cells_with_compound_ids"] == 1
+    assert qc["n_unsupported_subject_cells"] == 2
+    assert qc["n_provisional_patients_with_unsupported_subject_cells"] == 1
+    assert "unrecognized prose" not in json.dumps(qc)
+    spine.loc[spine.patient_id.eq("c"), "ids__subject_number"] = "123 | PATH2440"
+    with pytest.raises(ValueError, match="shared by distinct patients"):
+        make_subject_map(analytic, spine)

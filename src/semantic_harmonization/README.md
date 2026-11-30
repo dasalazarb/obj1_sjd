@@ -286,3 +286,14 @@ bash src/semantic_harmonization/run_cpu.sh --report-only
 
 Estos modos no ejecutan inferencia ni reescriben el Effective. Para cargas
 grandes, ejecútalos dentro de una asignación CPU de Slurm.
+
+Los números de sujeto concatenados en una celda (por ejemplo
+`2440 | PATH2440`, separados por coma, punto y coma, salto de línea o barra
+entre códigos con dígitos) se descomponen antes de elegir el más largo.
+Se preservan los códigos válidos y los espacios internos de prefijo
+alfabético + número. Celdas con formatos no reconocidos, fórmulas o prosa
+no se exportan como identificadores: se usa otro código válido del mismo
+paciente o un provisional si no hay ninguno. Los conteos de celdas
+compuestas y no reconocidas, y de pacientes provisionales por formato
+no reconocido, se guardan en la auditoría de privacidad. Revisar estos
+conteos localmente antes de compartir; no se guardan los textos rechazados.
