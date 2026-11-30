@@ -6,7 +6,6 @@ create files on import, except via helper functions called by scripts.
 """
 
 import os
-import stat
 from pathlib import Path
 
 # Repository root is the directory containing this file.
@@ -87,7 +86,7 @@ SEROLOGY_EPISODE_PARQUET = BLOCKA_INTERMEDIATE_DATA_DIR / "01_serological_profil
 INTEGRATED_LONGITUDINAL_PARQUET = ANALYTIC_DATA_DIR / "10_build_integrated_longitudinal_dataset" / "10_integrated_longitudinal_clinical_episode.parquet"
 _EFFECTIVE_FILENAME = "10_integrated_longitudinal_clinical_episode_effective.parquet"
 EFFECTIVE_LONGITUDINAL_PARQUET = (
-    ANALYTIC_DATA_DIR / "semantic_harmonization" / "*" / _EFFECTIVE_FILENAME
+    ANALYTIC_DATA_DIR / "semantic_harmonization" / _EFFECTIVE_FILENAME
 )
 INTEGRATED_BASELINE_PARQUET = ANALYTIC_DATA_DIR / "blockA" / "11_integrated_baseline_characterization" / "11_integrated_baseline_patient_level.parquet"
 INTEGRATED_BASELINE_CSV = INTEGRATED_BASELINE_PARQUET.with_suffix(".csv")
@@ -100,29 +99,22 @@ TRANSITION_EPISODE_CSV = INTERMEDIATE_DATA_DIR / "23_build_transition_episode_da
 
 
 def resolve_effective_longitudinal_input(value: str | Path) -> Path:
-    """Select by parquet modification time and keep unmatched patterns for missing-input checks."""
+    """Resolve legacy wildcard defaults to the canonical file, never by mtime."""
     path = Path(value)
-    if path.name != _EFFECTIVE_FILENAME or path.parent.name != "*":
-        return path
-
-    candidates = []
-    for candidate in path.parent.parent.glob(f"*/{_EFFECTIVE_FILENAME}"):
-        if candidate.parent.name.startswith("."):
-            continue
-        try:
-            metadata = candidate.stat()
-        except FileNotFoundError:
-            continue
-        if stat.S_ISREG(metadata.st_mode):
-            candidates.append((metadata.st_mtime_ns, candidate))
-    return max(candidates, default=(0, path))[1]
+    if path.name == _EFFECTIVE_FILENAME and path.parent.name == "*":
+        return path.parent.parent / path.name
+    return path
 
 
 def step10_sidecar_base(integrated: str | Path) -> Path:
     """Locate the original Step 10 companions for an Effective parquet."""
     path = Path(integrated)
-    if path.name == _EFFECTIVE_FILENAME and path.parent.parent.name == "semantic_harmonization":
-        return path.parents[2] / INTEGRATED_LONGITUDINAL_PARQUET.relative_to(ANALYTIC_DATA_DIR)
+    if path.name == _EFFECTIVE_FILENAME:
+        if path.parent.name == "semantic_harmonization":
+            return path.parents[1] / INTEGRATED_LONGITUDINAL_PARQUET.relative_to(ANALYTIC_DATA_DIR)
+        if path.parent.parent.name == "semantic_harmonization":
+            # Explicit historical paths remain readable, never auto-selected.
+            return path.parents[2] / INTEGRATED_LONGITUDINAL_PARQUET.relative_to(ANALYTIC_DATA_DIR)
     return path
 
 

@@ -58,8 +58,8 @@ def pipeline(tmp_path, monkeypatch):
     data, out = tmp_path / 'data', tmp_path / 'outputs'
     analytic = data / 'analytic'
     monkeypatch.setattr(common, 'DATA_DIR', data)
-    effective = analytic / 'semantic_harmonization' / '*' / common._EFFECTIVE_FILENAME
-    master_path = Path(str(effective).replace('*', 'fixture'))
+    effective = analytic / 'semantic_harmonization' / common._EFFECTIVE_FILENAME
+    master_path = effective
     monkeypatch.setattr(common, 'EFFECTIVE_LONGITUDINAL_PARQUET', effective)
     monkeypatch.setattr(common, 'ANALYTIC_DATA_DIR', analytic)
     monkeypatch.setattr(common, 'INTEGRATED_LONGITUDINAL_PARQUET',

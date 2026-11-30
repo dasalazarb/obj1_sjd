@@ -23,9 +23,10 @@ describes longitudinal follow-up from the same Step 10 product. Downstream
 analyses must consume the Step 11 baseline rather than reconstructing one.
 
 [Semantic harmonization](src/semantic_harmonization/README.md) runs after Step 10
-and writes a versioned candidate, a semantic dictionary, and an offline report.
-Pharma and Graph can opt in to the same verified candidate through a local
-selection file. The shared input adapter is also available to Economic.
+and publishes the canonical Effective episode parquet directly in
+`data/analytic/semantic_harmonization/`, together with its CSV and a
+pseudonymized review-only `to_share.csv`. All operational studies use the same
+stable Effective path by default; historical runs are not auto-selected.
 
 Step 13 consumes the frozen integrated longitudinal clinical-episode dataset
 and produces the canonical Block A disease-activity progression analyses. It

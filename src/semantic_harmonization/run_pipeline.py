@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -24,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 import common
+from src.block_A._internal.step10_share import build_share_dataset
 
 from .analytic_representation import materialize, write_readiness
 from .application import apply, recalculate_serology, validate_original, write_parquet
@@ -100,7 +100,7 @@ def completed(out: Path, analytic: Path, identity: dict) -> None:
 
 
 def run(cfg: dict, *, encoder=None, model_factory=LocalModel, resource_verify=None) -> tuple[Path, Path]:
-    """Stage and verify the Effective dataset before publishing it."""
+    """Legacy sealed-run builder for historical audits and regression tests; not the operational CLI."""
     os.umask(0o077)
     force_offline()
     start = now()
@@ -609,16 +609,20 @@ document.querySelectorAll('tbody tr').forEach(row=>{row.hidden=!row.textContent.
 
 
 def _refresh_active_outputs(original, wide, cfg, target):
-    """Stage and replace only the active wide table and its current review outputs."""
-    qc = Path(cfg["paths"]["output"]) / target.parent.name
+    """Stage the canonical Effective, share candidate and current QC before replacement."""
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    qc = Path(cfg["paths"]["output"])
     qc.mkdir(mode=0o700, parents=True, exist_ok=True)
     tables = _active_review(original, wide, cfg)
+    share, share_qc = build_share_dataset(wide.to_pandas())
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".effective-") as analytic_tmp, \
          tempfile.TemporaryDirectory(dir=qc, prefix=".review-") as qc_tmp:
         analytic = Path(analytic_tmp)
         review = Path(qc_tmp)
         pq.write_table(wide, analytic / target.name)
         _write_active_csv(wide, (analytic / target.name).with_suffix(".csv"))
+        share.to_csv(analytic / "to_share.csv", index=False)
+        write_json(review / "10_to_share_privacy_audit.json", share_qc)
         for name, table in tables.items():
             pq.write_table(table, review / f"{name}.parquet")
             _write_active_csv(table, review / f"{name}.csv")
@@ -632,21 +636,55 @@ def _refresh_active_outputs(original, wide, cfg, target):
                 staged.chmod(0o600)
                 staged.replace(destination / staged.name)
         staged = analytic / target.name
-        staged.chmod(stat.S_IMODE(target.stat().st_mode))
+        staged.chmod(0o600)
         staged.replace(target)
     print(f"Effective CSV: {target.with_suffix('.csv')}", flush=True)
+    print(f"Pseudonymized review-only CSV: {target.parent / 'to_share.csv'}", flush=True)
     print(f"Effective QC: {qc}", flush=True)
     print(f"Effective HTML: {qc / 'semantic_harmonization_final.html'}", flush=True)
 
 
+def promote_existing(cfg: dict, run_id: str) -> Path:
+    """Explicit one-time migration of the chosen Effective; no model or latest-run lookup."""
+    import re
+
+    if not re.fullmatch(r"[a-f0-9]{64}", run_id):
+        raise ValueError("Promotion requires one full hexadecimal run_id")
+    paths = cfg["paths"]
+    root = Path(paths["analytic"])
+    target = root / EFFECTIVE
+    source = root / run_id / EFFECTIVE
+    if not source.is_file() or source.is_symlink() or source.parent.is_symlink():
+        raise FileNotFoundError("Selected historical Effective is missing or indirect")
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("Canonical Effective already exists; use the normal refresh command")
+        original = pq.read_table(paths["integrated"])
+        wide = pq.read_table(source)
+        keys = ["patient_id", "clinical_episode_id"]
+        if not set(keys) <= set(original.column_names) or not set(keys) <= set(wide.column_names):
+            raise ValueError("Effective promotion requires both episode keys")
+        original_keys, effective_keys = original.select(keys), wide.select(keys)
+        if not original_keys.equals(effective_keys, check_metadata=False):
+            raise ValueError("Historical Effective does not match current Step 10 episode keys and order")
+        frame = effective_keys.to_pandas()
+        if frame.isna().any().any() or frame.duplicated().any():
+            raise ValueError("Effective promotion found missing or duplicate episode keys")
+        _refresh_active_outputs(original, wide, cfg, target)
+    finally:
+        os.close(directory)
+    return target
+
+
 def refresh_active(cfg: dict) -> Path:
-    """Refresh the parquet selected by the downstream consumers in place."""
+    """Refresh only the canonical parquet used by downstream consumers."""
     paths = cfg["paths"]
     root = Path(paths["obj1_root"])
-    effective_input = root / common.EFFECTIVE_LONGITUDINAL_PARQUET.relative_to(common.PROJECT_ROOT)
-    target = common.resolve_effective_longitudinal_input(effective_input)
-    if not target.is_file():
-        raise FileNotFoundError(f"No existe el Effective activo en {effective_input}")
+    target = Path(paths["analytic"]) / EFFECTIVE
+    if not target.is_file() or target.is_symlink():
+        raise FileNotFoundError(f"No canonical Effective at {target}; first use --promote-existing RUN_ID")
 
     force_offline()
     model = index = ipd = None
@@ -682,18 +720,23 @@ def refresh_active(cfg: dict) -> Path:
 
 def main() -> None:
     """Run using YAML and surface safe error types in scheduler output."""
-    if len(sys.argv) != 1:
-        raise SystemExit("Configure this command through YAML.")
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--promote-existing", metavar="RUN_ID",
+                        help="Publish one explicitly selected historical Effective without rerunning inference")
+    args = parser.parse_args()
     try:
         cfg = load_config()
     except (ValueError, RuntimeError) as error:
         # Configuration is resolved before reading clinical inputs.
         raise SystemExit(f"Harmonization configuration is incomplete ({error}).") from None
     try:
-        effective = refresh_active(cfg)
+        effective = (promote_existing(cfg, args.promote_existing)
+                     if args.promote_existing else refresh_active(cfg))
     except PermissionError as error:
         raise SystemExit(f"Harmonization stopped because an input or staging path is inaccessible ({error.filename}).") from None
-    except FileNotFoundError as error:
+    except (FileNotFoundError, FileExistsError) as error:
         raise SystemExit(f"Harmonization stopped because a required file is missing ({error}).") from None
     except InferenceUnavailable as error:
         raise SystemExit(f"Harmonization stopped before publication ({error}).") from None

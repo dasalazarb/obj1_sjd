@@ -42,22 +42,51 @@ El job clínico trabaja con recursos locales verificados. Intenta inicializar GP
 
 ## Fuente común de Pharma, Economic y Graph
 
-Los consumidores siguen usando el Step 10 original con la configuración versionada. Una activación explícita se registra en el archivo local `configs/input_selection.local.yaml` del módulo.
+Los consumidores operativos (Block A/B, Pharma, Economic y Graph) usan por defecto
+`data/analytic/semantic_harmonization/10_integrated_longitudinal_clinical_episode_effective.parquet`.
+No se selecciona por fecha de modificación ni por hash de corrida. El contexto y
+los companions de Step 10 se resuelven en su ubicación original. La selección
+local histórica no redirige los estudios operativos; sus manifiestos solo sirven
+para auditoría explícita. Los estudios deben regenerar sus propios intermediarios
+dependientes de Effective cuando cambia el parquet.
 
-```yaml
-mode: candidate
-run_id: <sha256 completo del run validado>
+## Publicación operativa y migración
+
+Para promover una corrida existente, una sola vez, desde la raíz y con el entorno
+Python autorizado (no requiere GPU ni inferencia):
+
+```bash
+python -m src.semantic_harmonization.run_pipeline --promote-existing RUN_ID_COMPLETO
 ```
 
-El resolver verifica cada activo registrado contra `candidate_source_manifest.json` y `run_manifest.json`. Para una publicación Effective, `integrated` y `effective_integrated` resuelven al mismo Parquet. Los roles de contexto y sidecars tipados conservan sus rutas verificadas. Para codificar predictores, consulta los manifiestos tipados y aplica las reglas de elegibilidad del estudio.
+La promoción usa exactamente el ID suministrado, comprueba las claves y el orden
+de los episodios contra Step 10, no sobrescribe un Effective canónico existente y
+no elimina la corrida histórica. No certifica los hashes históricos de un parquet
+que fue modificado in situ. Después, el launcher Slurm o el comando sin argumentos
+actualizan exclusivamente el archivo canónico.
 
-Pharma 00 puede perfilar el Effective en una ejecución posterior con el run seleccionado. Su directorio predeterminado de salida está bajo `outputs/tables/studies/pharma/00_profile_labs/semantic_harmonization/<run_id>/`. Los archivos de Pharma 00 y Graph se producen fuera de los directorios sellados de armonización. La selección de un run técnico no activa los modelos de estudio. Para volver a la fuente original, usa `mode: original` y `run_id: null`.
+Archivos activos en `data/analytic/semantic_harmonization/`:
 
-## Resultados y verificación
+- `10_integrated_longitudinal_clinical_episode_effective.parquet`
+- `10_integrated_longitudinal_clinical_episode_effective.csv` y su esquema JSON
+- `to_share.csv`, creado directamente a partir del Effective final con
+  `src.block_A._internal.step10_share.build_share_dataset`.
 
-Los IDs se derivan de las huellas de los insumos, código, configuración, recursos y dependencias utilizados. En una reanudación, las propuestas guardadas en el checkpoint se contrastan con la evidencia y la recuperación vigentes. El Parquet y el CSV Effective aparecen en `data/analytic/semantic_harmonization/<run_id>/`. Los artefactos de QC están en `outputs/tables/qc/semantic_harmonization/<run_id>/`, donde `run_manifest.json` registra los hashes de ambas ubicaciones. El log de Slurm está en `work/semantic_harmonization/job-<job_id>.log` y termina con las dos rutas y el ID de la ejecución.
+El export de intercambio conserva la estrategia de Step 10: identificadores ptN,
+desplazamiento de fechas por paciente, exclusión de identificadores y campos
+sensibles, top-coding de edad y enmascaramiento de texto. Es un candidato
+seudonimizado **solo para revisión**, no una anonimización certificada. El audit
+`10_to_share_privacy_audit.json` y los QC/HTML activos se guardan directamente
+en `outputs/tables/qc/semantic_harmonization/`. No distribuir sin revisión
+IRB/DUA y riesgo de reidentificación. No se publican crosswalks.
 
-Ejecuta `python -m pytest tests/test_semantic_harmonization.py` desde la raíz para verificar con datos sintéticos el esquema, la conservación literal, el fallback por perfil, la reanudación y el bloqueo de una publicación con archivos inválidos.
+Los directorios antiguos con hash y sus sidecars se conservan como históricos,
+no son fuentes de los estudios activos. El constructor sellado legado `run()`
+se mantiene para pruebas de regresión y auditorías históricas; no es el
+entrypoint operativo.
+
+Ejecuta `python -m pytest tests/test_semantic_harmonization.py tests/test_semantic_active_publication.py`
+para verificar los contratos históricos y la publicación plana.
 
 ## Armonización semántica V2
 
@@ -120,7 +149,7 @@ Desde la raíz del repositorio autorizado en Biowulf, con recursos ya preparados
 sbatch src/semantic_harmonization/run_harmonization.sbatch
 ```
 
-Con los recursos locales preparados, `python -m src.semantic_harmonization.run_pipeline` ejecuta la misma actualización de los casos 1–8. Usa el Effective que seleccionan los consumidores y reemplaza ese parquet después de la extracción local y el recálculo de serología. El log muestra la ruta del parquet activo.
+Con los recursos locales preparados, `python -m src.semantic_harmonization.run_pipeline` ejecuta la misma actualización de los casos 1–8. Usa el Effective canónico y reemplaza ese parquet y el CSV seudonimizado después de la extracción local y el recálculo de serología. El log muestra la ruta del parquet activo.
 
 Los siguientes artefactos corresponden a publicaciones históricas selladas. Sus manifiestos y CSV describen el parquet previo a la actualización de los casos 1–8.
 

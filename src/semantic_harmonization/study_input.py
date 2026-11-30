@@ -189,9 +189,10 @@ def verify_source(run_id: str, *, analytic_root: Path, report_root: Path) -> Stu
 
 
 def active_study_input() -> StudyInput | None:
-    """Resolve the opt-in candidate only when configured."""
-    run_id = selection_id()
-    if run_id is None:
-        return None
-    paths = pipeline_config(ROOT)["paths"]
-    return verify_source(run_id, analytic_root=Path(paths["analytic"]), report_root=Path(paths["output"]))
+    """Operational studies use the canonical Effective and original Step 10 companions.
+
+    Historical sealed manifests may describe pre-refresh data; do not redirect
+    active studies through a legacy local run selection. Explicit historical
+    audits can still call verify_source directly.
+    """
+    return None
