@@ -228,3 +228,17 @@ científicos reconocidos sensibles a mayúsculas y las columnas HLA, así como l
 unidades estructuradas, los identificadores y los nulos. Esta transformación se
 aplica después del recálculo serológico y antes del export de intercambio y QC.
 El original no se modifica. No se aplica durante `--report-only`.
+
+### Derived feature recovery audit
+
+El reporte distingue valores recuperados (null/empty → valor), invalidados,
+cambios de valor y cambios entre estados faltantes. El deep dive contiene
+conteos por variable y pacientes únicos (sin IDs), pares original/Effective y
+evidencia agregada HLA. Para HLA, se comprueban conflictos reproducibles por
+formato usando las observaciones elegibles actuales de BTRIS, la espina
+autorizada y el formateador determinista; se respeta el alcance retrospectivo o
+as-of. No se atribuye el resultado a una ejecución histórica ni se valida
+extracción LLM a partir del endpoint. Si faltan fuentes, se informa como
+no disponible. Las demás derivadas presentan únicamente comparaciones de
+endpoints. Las tablas nuevas se guardan como CSV, Parquet y esquema JSON en QC.
+Se puede regenerar con --report-only sin cambiar Effective ni to_share.csv.

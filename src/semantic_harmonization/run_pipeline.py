@@ -534,6 +534,8 @@ def _active_review(original, wide, cfg):
         "effective_family_summary": pa.Table.from_pylist(family_rows, schema=family_schema),
     }
     tables.update(build_stage_tables(tables["effective_value_audit"], cfg))
+    from .derived_recovery_report import build_derived_tables
+    tables.update(build_derived_tables(original, wide, cfg))
     return tables
 
 

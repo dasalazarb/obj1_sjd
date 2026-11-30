@@ -15,6 +15,8 @@ import pyarrow as pa
 from .application import HISTORY_COLUMNS
 from .effective_values import REDUNDANT_LAB_TEXT, choose_effective
 from .inventory import LAB, route
+from .note_recovery import is_reference
+from .derived_recovery_report import DERIVED, TRANSITIONS, temporal_scope
 
 # Ordered according to update_effective / choose_effective(compact=True) /
 # recalculate_serology, not an assertion that eight independent passes ran.
@@ -50,8 +52,8 @@ STAGES = (
 BASELINE = frozenset("sero__baseline_" + n for n in (
     "anti_ro_ssa", "anti_la_ssb", "ana", "rf", "cryoglobulinemia", "low_c4", "leukopenia"))
 HISTORY = frozenset("sero__" + n for n in HISTORY_COLUMNS)
-OUTCOMES = ("unchanged", "changed", "new_empty", "new_null", "removed")
-OUTCOME_COLORS = ("#aabac8", "#177f75", "#d28a32", "#ad5371", "#7664a0")
+OUTCOMES = ("unchanged", "changed", "new_value", "new_empty", "new_null", "removed")
+OUTCOME_COLORS = ("#aabac8", "#177f75", "#2874bd", "#d28a32", "#ad5371", "#7664a0")
 STAGE_LABELS = {s[0]: s[1] for s in STAGES}
 
 
@@ -93,7 +95,36 @@ def outcome(row):
         return "new_null"
     if final == '""':
         return "new_empty"
+    if raw in ("null", '""'):
+        return "new_value"
     return "changed"
+
+
+def change_class(row):
+    raw, final = row["raw_json"], row["effective_json"]
+    result = outcome(row)
+    if result == "removed":
+        return "column_removed"
+    if result == "unchanged":
+        return "missingness_preserved" if raw in ("null", '""') else "value_preserved"
+    if row["variable"] in DERIVED:
+        if result == "new_value":
+            return "derived_value_recovery"
+        if result in ("new_null", "new_empty") and raw not in ("null", '""'):
+            return "derived_value_invalidation"
+        if raw in ("null", '""') and final in ("null", '""'):
+            return "missing_state_changed"
+        return "derived_value_changed"
+    a, b = json.loads(raw), json.loads(final)
+    if isinstance(a, str) and isinstance(b, str) and a.lower() == b.lower():
+        return "lexical_case_normalization"
+    if is_reference(a):
+        return "reference_without_result" if b in (None, "") else "reference_to_result_candidate"
+    if result == "new_value":
+        return "nonderived_value_added_review"
+    if result in ("new_null", "new_empty"):
+        return "missing_state_changed" if raw in ("null", '""') else "result_removed_review"
+    return "other_observed_change"
 
 
 def build_stage_tables(audit, cfg):
@@ -112,8 +143,8 @@ def build_stage_tables(audit, cfg):
         if row["effective_json"] not in (None, "null", '""'):
             after[key].add(row["effective_json"])
             counts[key]["final_nonempty"] += n
-        annotated.append(dict(row, stage=stage, outcome=result))
-    audit_schema = pa.schema([*audit.schema, ("stage", pa.string()), ("outcome", pa.string())])
+        annotated.append(dict(row, stage=stage, outcome=result, change_class=change_class(row)))
+    audit_schema = pa.schema([*audit.schema, ("stage", pa.string()), ("outcome", pa.string()), ("change_class", pa.string())])
     fields = (*OUTCOMES, "source_nonempty", "final_nonempty", "distinct_before", "distinct_after")
     summary_schema = pa.schema([("stage", pa.string()), ("variable", pa.string()), ("family", pa.string()),
                                 *[(name, pa.int64()) for name in fields]])
@@ -155,11 +186,15 @@ def table(rows, columns, *, kind="summary"):
         attrs = f" data-variable='{esc(row['variable'])}'" if "variable" in row else ""
         if "outcome" in row:
             attrs += f" data-outcome='{esc(row['outcome'])}'"
+        if "transition" in row:
+            attrs += f" data-transition='{esc(row['transition'])}'"
         cells = []
         for c in columns:
             v = row.get(c)
             encoded = esc(json.dumps(sort_value(c, v), ensure_ascii=False))
             display = esc(v)
+            if c == "variable" and kind == "recovery-summary":
+                display = f"<button type='button' class='variable-link' data-recovery-variable='{esc(v)}'>{display}</button>"
             if c == "variable" and kind == "stage-summary":
                 display = f"<button type='button' class='variable-link' data-pick-variable='{esc(v)}'>{display}</button>"
             cells.append(f"<td data-sort='{encoded}'>{display}</td>")
@@ -311,6 +346,66 @@ button:focus-visible,select:focus-visible,.plot-choice:focus-visible,.flow-choic
 """
 
 
+def render_recovery(tables):
+    """A separate drill-down; never added to the disjoint stage totals."""
+    rows = tables["effective_derived_recovery_summary"].to_pylist()
+    pairs = tables["effective_derived_recovery_pairs"].to_pylist()
+    evidence = tables["effective_hla_recovery_evidence"].to_pylist()
+    overview = tables["effective_derived_recovery_overview"].to_pylist()[0]
+    recovered = sum(r["recovered_from_null"] + r["recovered_from_empty"] for r in rows)
+    invalidated = sum(r["invalidated_to_null"] + r["invalidated_to_empty"] for r in rows)
+    affected = sum(r["recovered_from_null"] + r["recovered_from_empty"] > 0 for r in rows)
+    options = "".join(f"<option value='{esc(r['variable'])}'>{esc(r['variable'])}</option>" for r in rows)
+    cards = "".join(f"<div>{esc(label)}<strong>{n:,}</strong></div>" for label,n in (
+        ("Recovered episode cells", recovered), ("Unique patients with any recovery", overview["recovered_patients_any_derived"]),
+        ("Variables with recovery", affected), ("Invalidated episode cells", invalidated)))
+    graph = ["<svg viewBox='0 0 900 120' role='group' aria-label='Derived missingness transitions' class='plot'>"]
+    for i,(label,n,k,color) in enumerate((
+        ("null → value",sum(r["recovered_from_null"] for r in rows),"recovered_from_null","#2874bd"),
+        ("empty → value",sum(r["recovered_from_empty"] for r in rows),"recovered_from_empty","#148078"),
+        ("value → null",sum(r["invalidated_to_null"] for r in rows),"invalidated_to_null","#ad5371"),
+        ("value → empty",sum(r["invalidated_to_empty"] for r in rows),"invalidated_to_empty","#a45d18"))):
+        x = 10+i*222
+        graph.append(f"<g role='button' tabindex='0' class='plot-choice' data-recovery-transition='{k}' aria-pressed='false' aria-label='{esc(label)}: {n}'>"
+                     f"<rect x='{x}' y='8' width='210' height='98' rx='8' fill='{color}' fill-opacity='.10' stroke='{color}'/>"
+                     f"<rect class='plot-hit' x='{x}' y='8' width='210' height='98' rx='8'/>"
+                     f"<text x='{x+105}' y='40' text-anchor='middle' style='font-size:14px'>{esc(label)}</text>"
+                     f"<text x='{x+105}' y='76' text-anchor='middle' style='font-size:26px;font-weight:700'>{n:,}</text></g>")
+    graph.append("</svg>")
+    ranked = sorted(rows, key=lambda r: (-(r["recovered_from_null"]+r["recovered_from_empty"]+r["invalidated_to_null"]+r["invalidated_to_empty"]),r["variable"]))[:12]
+    points = ["<svg viewBox='0 0 900 "+str(50+35*len(ranked))+"' role='group' aria-label='Derived missingness paired dot plot' class='plot'>"]
+    maximum = max([1]+[r["episodes"] for r in ranked])
+    for i,r in enumerate(ranked):
+        y = 30+35*i
+        a = r["unchanged_missing"]+r["missing_state_changed"]+r["recovered_from_null"]+r["recovered_from_empty"]
+        b = r["unchanged_missing"]+r["missing_state_changed"]+r["invalidated_to_null"]+r["invalidated_to_empty"]
+        x1,x2 = 440+380*a/maximum,440+380*b/maximum
+        name = r["variable"]
+        points.append(f"<g role='button' tabindex='0' class='plot-choice' data-recovery-variable='{esc(name)}' aria-pressed='false' aria-label='Inspect {esc(name)}'>"
+                      f"<title>{esc(name)}: {a} → {b} missing episode cells</title><rect class='plot-hit' x='0' y='{y-16}' width='900' height='32' rx='5'/>"
+                      f"<text x='5' y='{y+4}'>{esc(name)}</text><line x1='{x1}' x2='{x2}' y1='{y-3}' y2='{y+3}' stroke='#9baab8' stroke-width='2'/>"
+                      f"<circle cx='{x1}' cy='{y-3}' r='5' fill='white' stroke='#4263a4' stroke-width='2'/><circle cx='{x2}' cy='{y+3}' r='5' fill='#148078'/>"
+                      f"<text x='895' y='{y+4}' text-anchor='end'>{a} → {b}</text></g>")
+    points.append("</svg>")
+    transition_options = "".join(f"<option value='{k}'>{esc(k.replace('_',' '))}</option>" for k in TRANSITIONS)
+    return f"""<section id='derived-recovery' style='border-top:7px solid #2874bd;--accent:#2874bd'>
+<div class='kicker'>Focused audit · Derived features</div><h2>Derived feature recovery and missingness</h2>
+<p>Recomputed serology and HLA are not new measurements or statistical imputations. A newly populated cell is an observed endpoint transition, not proof of the mechanism. Counts are episode-variable cells, except explicitly labeled distinct patients. This drill-down overlaps stages 07–08 and must not be added to the overall totals.</p>
+<div class='cards'>{cards}</div>
+<div class='figures'><figure><h3>Missingness transitions</h3>{"".join(graph)}<figcaption>Select a transition to filter the detail tables.</figcaption></figure>
+<figure><h3>Missing episode cells before → after</h3>{"".join(points)}<figcaption>Open dot = original; filled dot = Effective. Click a variable (top 12 by missingness changes).</figcaption></figure></div>
+<p class='notice'><b>Temporal caution:</b> patient consensus uses all eligible history, potentially including later measurements. As-of and cumulative positivity use measurement dates through the episode; measurement date is not necessarily result availability date. Baseline has its own source selection policy.</p>
+<div class='stage-tools'><label>Variable <select id='recovery-variable'><option value=''>All variables</option>{options}</select></label>
+<label>Transition <select id='recovery-transition'><option value='all'>All transitions</option><option value='differences'>All differences</option>{transition_options}</select></label>
+<button id='recovery-reset' type='button'>Reset recovery filters</button></div>
+<h3>Variable-level recovery and invalidation</h3>{table(rows,("variable","temporal_scope","episodes",*TRANSITIONS,"recovered_patients","invalidated_patients"),kind="recovery-summary")}
+<h3>Original → Effective pairs</h3>{table(pairs,("variable","temporal_scope","raw_json","effective_json","transition","occurrences","patients"),kind="recovery-pairs")}
+<h3>HLA source evidence and conflict checks</h3>
+<p>Source status: {esc(overview["source_status"])}. For HLA only, this is a deterministic reconstruction using currently accessible eligible BTRIS observations and the literal HLA formatter; it cannot prove that the historical refresh used this evidence or validate model-extracted narratives. Original source literals and formatted literals are sets of unique strings (case-folded for comparison). Observation counts are per patient and temporal scope, not additive across repeated episodes. Other serology and baseline variables have endpoint counts only.</p>
+{table(evidence,("variable","temporal_scope","raw_json","effective_json","transition","evidence_status","source_literals","formatted_literals","source_observations_per_scope","occurrences","patients"),kind="recovery-evidence")}
+<p><a href='effective_derived_recovery_summary.csv'>Recovery summary CSV</a> · <a href='effective_derived_recovery_pairs.csv'>Recovery pairs CSV</a> · <a href='effective_hla_recovery_evidence.csv'>HLA evidence CSV</a> · <a href='#top'>Back to report map</a></p></section>"""
+
+
 def render(path, original, wide, tables):
     audit = tables["effective_stage_value_audit"].to_pylist()
     variables = tables["effective_stage_variable_summary"].to_pylist()
@@ -324,13 +419,13 @@ def render(path, original, wide, tables):
     overview = [
         ("Episodes", wide.num_rows), ("Columns before", original.num_columns),
         ("Columns after", wide.num_columns),
-        ("Audited changed retained cells", sum(totals[s[0]][k] for s in STAGES for k in ("changed","new_empty","new_null"))),
+        ("Audited changed retained cells", sum(totals[s[0]][k] for s in STAGES for k in ("changed","new_value","new_empty","new_null"))),
         ("Removed columns", len(set(original.column_names) - set(wide.column_names))),
     ]
     cards = "<div class='cards'>" + "".join(f"<div>{esc(label)}<strong>{n:,}</strong></div>" for label,n in overview) + "</div>"
     nav = "<nav class='map' aria-label='Report map'>" + "".join(
         f"<a href='#{key}' style='--accent:{color}'><b>{i:02d} · {esc(label)}</b>{len(grouped[key]):,} eligible variables</a>"
-        for i,(key,label,color,*_) in enumerate(STAGES,1)) + "</nav>"
+        for i,(key,label,color,*_) in enumerate(STAGES,1)) + "<a href='#derived-recovery' style='--accent:#2874bd'><b>Deep dive · Derived feature recovery</b>Missingness and source evidence</a></nav>"
     sections = []
     columns = ("variable","family","source_nonempty","final_nonempty","distinct_before","distinct_after",*OUTCOMES)
     for i,(key,label,color,problem,action) in enumerate(STAGES,1):
@@ -357,8 +452,9 @@ def render(path, original, wide, tables):
 <p class='selection-status' role='status' aria-live='polite'>All variables · all results</p></div>
 <details open><summary>Variables and observed results ({len(rows):,})</summary>{table(rows,columns,kind="stage-summary")}</details>
 <details class='value-details'><summary>Original → Effective values ({len(values):,} unique pairs)</summary>
-{table(values,("variable","raw_json","effective_json","outcome","occurrences"),kind="pairs")}</details>
+{table(values,("variable","raw_json","effective_json","outcome","occurrences","change_class"),kind="pairs")}</details>
 <p><a href='#top'>Back to report map</a></p></section>""")
+    recovery = render_recovery(tables)
     source_rows = tables["effective_variable_summary"].to_pylist()
     family_rows = tables["effective_family_summary"].to_pylist()
     reconciliation = table(family_rows, ("family","variables","retained_variables","cells","changed_cells","removed_cells","new_nulls","newly_empty_cells"))
@@ -375,6 +471,7 @@ def render(path, original, wide, tables):
 <div class='toolbar'><label for='search'><b>Search all tables</b></label><input id='search' type='search' placeholder='Variable, original value, effective result…' autocomplete='off'>
 <label><input id='changes' type='checkbox'> Hide unchanged value pairs globally</label><button type='button' id='reset-all'>Reset all filters</button></div>
 {"".join(sections)}
+{recovery}
 <section><h2>Cross-section reconciliation and exports</h2>{reconciliation}
 <details><summary>Complete variable summary ({len(source_rows):,})</summary>{table(source_rows,("variable","family","cells","source_nonnull","effective_nonnull","changed_cells","removed_cells","new_nulls","newly_empty_cells"))}</details>
 <p><a href='effective_stage_variable_summary.csv'>Stage variable CSV</a> · <a href='effective_stage_value_audit.csv'>Stage value-pair CSV</a> · <a href='effective_variable_summary.csv'>Global variable CSV</a> · <a href='effective_family_summary.csv'>Family CSV</a> · <a href='effective_value_audit.csv'>Global value-pair CSV</a></p></section>

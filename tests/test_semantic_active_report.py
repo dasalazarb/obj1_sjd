@@ -65,3 +65,29 @@ def test_ordered_report_only(tmp_path):
         checked = subprocess.run([node, str(browser_js), str(html), browser],
                                  env=env, capture_output=True, timeout=30, text=True)
         assert checked.returncode == 0, checked.stderr
+
+
+def test_derived_recovery_counts_and_hla_evidence(monkeypatch):
+    from src.semantic_harmonization import derived_recovery_report as recovery
+    from src.semantic_harmonization.active_report import outcome, change_class
+    import pandas as pd
+
+    name = "sero__hla_a__patient_consensus_value"
+    original = pa.table({"patient_id":["a","a","b","c"], "clinical_episode_id":["1","2","1","1"],
+                         name:[None,None,"03,04",None]})
+    wide = original.set_column(2,name,pa.array(["01,02","01,02",None,None]))
+    monkeypatch.setattr(recovery,"hla_source_index",lambda cfg:{
+        ("a","hla_a"):[(pd.Timestamp("2020-01-01"),"01, 02"),(pd.Timestamp("2021-01-01"),"01,02")],
+        ("c","hla_a"):[(pd.Timestamp("2020-01-01"),"01,02"),(pd.Timestamp("2021-01-01"),"03,04")],
+    })
+    result = recovery.build_derived_tables(original,wide,{})
+    row = result["effective_derived_recovery_summary"].to_pylist()[0]
+    assert row["recovered_from_null"] == 2 and row["recovered_patients"] == 1
+    assert row["invalidated_to_null"] == 1 and row["unchanged_missing"] == 1
+    assert sum(row[k] for k in recovery.TRANSITIONS) == 4
+    evidence = result["effective_hla_recovery_evidence"].to_pylist()
+    assert any(r["evidence_status"] == "format_conflict_reproduced" and r["patients"] == 1 for r in evidence)
+    assert any(r["evidence_status"] == "deterministic_conflict_remains" for r in evidence)
+    pair = dict(variable=name,raw_json="null",effective_json='"01,02"',effective_origin="derived_recomputed")
+    assert outcome(pair) == "new_value" and change_class(pair) == "derived_value_recovery"
+    assert all("patient_id" not in t.column_names for t in result.values())

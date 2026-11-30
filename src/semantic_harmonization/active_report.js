@@ -3,6 +3,8 @@
   "use strict";
   const search = document.getElementById("search");
   const changes = document.getElementById("changes");
+  const recoveryVariable = document.getElementById("recovery-variable");
+  const recoveryTransition = document.getElementById("recovery-transition");
   const sections = [...document.querySelectorAll(".stage")];
   const tables = [...document.querySelectorAll("table[data-kind]")];
   const collator = new Intl.Collator("en", {numeric: true, sensitivity: "base"});
@@ -17,7 +19,7 @@
   const records = new Map(tables.map(table => [table,
     [...table.tBodies[0].rows].map((row, index) => ({
       row, index, search: row.textContent.toLowerCase(),
-      variable: row.dataset.variable, outcome: row.dataset.outcome,
+      variable: row.dataset.variable, outcome: row.dataset.outcome, transition: row.dataset.transition,
       keys: [...row.cells].map(cell => JSON.parse(cell.dataset.sort)),
     }))
   ]));
@@ -36,13 +38,23 @@
         const variableMatch = !state?.variable.value || kind === "heat" || selected;
         const resultMatch = kind !== "pairs" ||
           (matchesOutcome(outcome, state.outcome.value) && (!changes.checked || outcome !== "unchanged"));
-        row.hidden = !(variableMatch && resultMatch && (!q || record.search.includes(q)));
+        const recoveryMatch = !kind.startsWith("recovery-") ||
+          ((!recoveryVariable.value || recoveryVariable.value === variable) &&
+           (kind === "recovery-summary" || recoveryTransition.value === "all" ||
+             (recoveryTransition.value === "differences" ? !record.transition.startsWith("unchanged_") :
+              record.transition === recoveryTransition.value)) &&
+           (kind === "recovery-summary" || !changes.checked || !record.transition.startsWith("unchanged_")));
+        row.hidden = !(variableMatch && resultMatch && recoveryMatch && (!q || record.search.includes(q)));
         row.classList.toggle("is-selected", selected);
         if (!row.hidden) count++;
       }
       const label = table.closest(".table-wrap").querySelector(".table-count");
       label.textContent = count ? fmt.format(count) + " of " + fmt.format(records.get(table).length) + " rows" : "No matching rows";
       if (kind === "pairs" && q && count) state.pairs.open = true;
+    }
+    for (const element of document.querySelectorAll("[data-recovery-variable], [data-recovery-transition]")) {
+      element.setAttribute("aria-pressed", String(element.dataset.recoveryVariable !== undefined ?
+        element.dataset.recoveryVariable === recoveryVariable.value : element.dataset.recoveryTransition === recoveryTransition.value));
     }
     for (const [section, state] of states) {
       const variable = state.variable.value;
@@ -75,7 +87,12 @@
     });
   }
   function activate(element) {
-    if (element.dataset.pickVariable !== undefined) {
+    if (element.dataset.recoveryVariable !== undefined) {
+      recoveryVariable.value = element.dataset.recoveryVariable;
+      recoveryTransition.value = "differences"; apply();
+    } else if (element.dataset.recoveryTransition !== undefined) {
+      recoveryTransition.value = element.dataset.recoveryTransition; apply();
+    } else if (element.dataset.pickVariable !== undefined) {
       const section = element.closest(".stage");
       selectVariable(section, element.dataset.pickVariable);
     } else if (element.dataset.flowStage) {
@@ -90,7 +107,7 @@
     }
   }
   document.addEventListener("click", event => {
-    const element = event.target.closest("[data-pick-variable], [data-flow-stage]");
+    const element = event.target.closest("[data-pick-variable], [data-flow-stage], [data-recovery-variable], [data-recovery-transition]");
     if (element) activate(element);
   });
   document.addEventListener("keydown", event => {
@@ -133,10 +150,16 @@
       });
     });
   }
+  recoveryVariable.addEventListener("change", apply);
+  recoveryTransition.addEventListener("change", apply);
+  document.getElementById("recovery-reset").addEventListener("click", () => {
+    recoveryVariable.value = ""; recoveryTransition.value = "all"; apply();
+  });
   search.addEventListener("input", apply);
   changes.addEventListener("change", apply);
   document.getElementById("reset-all").addEventListener("click", () => {
     search.value = ""; changes.checked = false;
+    recoveryVariable.value = ""; recoveryTransition.value = "all";
     for (const state of states.values()) {state.variable.value = ""; state.outcome.value = "all";}
     apply();
   });
