@@ -75,3 +75,47 @@ def test_final_lowercase_preserves_clinical_notation_and_schema():
     for name in ("patient_id", "lab__hla_a__text", "lab__rheumatoid_factor__unit", "lab__rheumatoid_factor__value"):
         assert final[name].equals(original[name])
     assert lowercase_lab_results(final).equals(final)
+
+
+def test_effective_rebases_on_current_step10_and_reuses_exact_inference():
+    cfg = pipeline_config()
+    name = "lab__custom__text"
+    numeric = "lab__custom__value"
+    narrative = "A lengthy clinical narrative requiring extraction. The result is positive."
+    old = pa.table({"patient_id": ["p1", "p1"], "clinical_episode_id": ["a", "b"],
+                    name: ["stale", "stale"], numeric: [1., 9.]})
+    current = pa.table({"patient_id": ["p1", "p1", "p2"],
+                        "clinical_episode_id": ["b", "c", "a"],
+                        name: [narrative, None, narrative],
+                        numeric: [42., None, 7.],
+                        "lab__new__value": [3., 4., 5.]})
+    dates = pd.to_datetime(["2020-01-01", "2020-02-01", "2020-01-01"])
+    ctx = current.select(["patient_id", "clinical_episode_id"]).to_pandas()
+    ctx["lab__custom__measurement_date"] = dates
+    calls = []
+    def extract(rows):
+        calls.extend(rows)
+        return ["positive"] * len(rows)
+    cache = {}
+    first = update_effective(current, old, ctx, EffectiveText(cfg, extract, inference_cache=cache))
+    assert first[numeric].to_pylist() == [42., None, 7.]
+    assert first["lab__new__value"].to_pylist() == [3., 4., 5.]
+    assert first["clinical_episode_id"].to_pylist() == ["b", "c", "a"]
+    assert first[name].to_pylist() == ["positive", None, "positive"]
+    assert len(calls) == 1
+    calls.clear()
+    second = update_effective(current, first, ctx, EffectiveText(cfg, extract, inference_cache=cache))
+    assert second.equals(first)
+    assert not calls
+    ctx.loc[0, "lab__custom__measurement_date"] = pd.Timestamp("2020-03-01")
+    update_effective(current, first, ctx, EffectiveText(cfg, extract, inference_cache=cache))
+    assert len(calls) == 1
+
+
+def test_effective_rejects_mismatched_current_context():
+    cfg = pipeline_config()
+    current = pa.table({"patient_id": ["p1"], "clinical_episode_id": ["a"],
+                        "lab__custom__value": [1.]})
+    ctx = pd.DataFrame({"patient_id": ["p1"], "clinical_episode_id": ["wrong"]})
+    with pytest.raises(ValueError, match="context keys"):
+        update_effective(current, None, ctx, EffectiveText(cfg, lambda rows: []))
