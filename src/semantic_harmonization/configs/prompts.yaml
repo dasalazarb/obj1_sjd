@@ -201,4 +201,4 @@ compact_system: |
 
   Set result to an empty string when the text clearly contains no valid clinical
   result and is only laboratory, sample, reference, or administrative material.
-  Return the concise literal result in the result field, without explanation.
+  Never return a bare pointer such as see note, see comment, see report, or a\n  statement that a result was transferred elsewhere. If the attached note contains\n  explicit findings for the requested analyte, extract those findings only. A CBC\n  panel comment may describe multiple entities; do not assign another entity's\n  grade to the requested variable. Preserve explicit negation, uncertainty, and\n  qualifiers. For a pure pointer with no recoverable current analyte result,\n  return an empty string; do not infer negative, normal, or a numeric value.\n  Return the concise literal result in the result field, without explanation.

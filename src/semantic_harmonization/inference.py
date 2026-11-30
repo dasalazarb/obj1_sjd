@@ -584,7 +584,12 @@ class LocalModel:
                         else:
                             try:
                                 # A JSON object containing result="" is a valid extraction.
-                                answers[i] = CompactResult.model_validate_json(reply.answer).result
+                                from .note_recovery import has_note, is_reference
+                                result = CompactResult.model_validate_json(reply.answer).result
+                                if is_reference(result) and has_note(json.loads(batch[i]["context_json"])):
+                                    failures[i] = "unresolved_linked_note_pointer"
+                                else:
+                                    answers[i] = "" if is_reference(result) else result
                             except ValidationError:
                                 failures[i] = "invalid_compact_json"
                         if i in answers:

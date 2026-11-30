@@ -12,6 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .inventory import CONTEXT_FIELDS, LAB, WIDE_CONTEXT, check_keys, clean, protected, route
+from .note_recovery import has_note, is_reference
 from .parsers import METHOD_OR_COMMENT, PLANNED, format_hla_result, format_urine_result, normalize, standalone_limit
 from .schemas import BOOL, INT, LINEAGE, STR
 from .segmentation import ADMIN, CUTOFF, HEADINGS, HLA_LABEL, PROCESS, SPECIMEN
@@ -215,9 +216,12 @@ def choose_effective(raw, dtype, mapping, parts, facts, historical, rules, *, co
             return Decision("original_unchanged", "literal result", text)
         if not token:
             return Decision("original_unchanged" if not text else "current_validated", "empty result", "")
-        attached_comment = ADMIN.match(text.strip()) and any(
-            json.loads(mapping["context_json"]).get(name) for name in ("observation_comment", "observation_note")
-        )
+        context = json.loads(mapping["context_json"])
+        if is_reference(text):
+            if has_note(context):
+                return Decision("original_fallback", "requires clinical extraction")
+            return Decision("current_validated", "non-result", "")
+        attached_comment = ADMIN.match(text.strip()) and has_note(context)
         if attached_comment:
             return Decision("original_fallback", "requires clinical extraction")
         if (token in EMPTY_RESULTS or token in rules["availability"] or token in rules["specimen"]
@@ -317,6 +321,10 @@ class EffectiveText:
                 self.values[key] = choice.value
         if pending:
             for key, row, answer in zip(pending, pending.values(), self.extract(list(pending.values())), strict=True):
+                if is_reference(answer):
+                    if has_note(json.loads(row["context_json"])):
+                        raise ValueError("Unresolved laboratory pointer returned despite linked note")
+                    answer = ""
                 self.values[key] = format_effective_text(answer, row, rules)
 
 
@@ -327,7 +335,7 @@ def replace_values(table, name, values):
     return table.set_column(index, field, pa.array(values, type=field.type))
 
 
-def update_effective(original, active, context, text):
+def update_effective(original, active, context, text, *, selected_notes=None, reference_audit=None):
     """Build the active wide table without republishing historical sidecars."""
     keys = check_keys(original.select(KEYS).to_pandas(), "Step 10")
     if not keys.equals(check_keys(active.select(KEYS).to_pandas(), "Effective")):
@@ -355,16 +363,43 @@ def update_effective(original, active, context, text):
         if not match or match[2] != "text" or not any(check(wire_type(field.type)) for check in TEXT_TYPES):
             continue
         column_context = {key: context_values(f"lab__{match[1]}__{suffix}") for key, suffix in WIDE_CONTEXT.items()}
-        requests[field.name] = [
-            (field.name, value, serialize({key: clean(column_context[key][i]) if key in column_context else None
-                                          for key in CONTEXT_FIELDS}))
-            for i, value in enumerate(wide[field.name].to_pylist())
-        ]
+        original_values = original[field.name].to_pylist() if field.name in original.column_names else [None] * len(wide)
+        dates = context_values(f"lab__{match[1]}__measurement_date")
+        column = []
+        for i, (value, raw) in enumerate(zip(wide[field.name].to_pylist(), original_values, strict=True)):
+            meta = {key: clean(column_context[key][i]) if key in column_context else None for key in CONTEXT_FIELDS}
+            status = None
+            # Recover references even if an earlier refresh erased the pointer.
+            if is_reference(raw):
+                if has_note(meta):
+                    status = "step10_linked_note"
+                elif selected_notes is not None:
+                    recovered, status = selected_notes.recover(*keys[i], match[1], dates[i], raw)
+                    if recovered:
+                        meta.update({k: v for k, v in recovered.items() if v is not None})
+                else:
+                    status = "source_notes_unavailable"
+                # A previously recovered clinical value is preserved if source
+                # notes are now unavailable; do not overwrite it with a blank.
+                if has_note(meta) or is_reference(value) or value in (None, ""):
+                    value = raw
+            elif is_reference(value):
+                # A model may have returned a pointer from an original narrative.
+                if isinstance(raw, str) and raw.strip():
+                    value = raw
+                status = "active_pointer_reprocessed"
+            request = (field.name, value, serialize(meta))
+            column.append(request)
+            if reference_audit is not None and status is not None:
+                reference_audit.append((field.name, status, request))
+        requests[field.name] = column
     text.resolve(key for column in requests.values() for key in column)
     for name, column in requests.items():
         values = [text.values[key] for key in column]
-        if any(value != key[1] for value, key in zip(values, column, strict=True)):
+        if any(value != previous for value, previous in zip(values, wide[name].to_pylist(), strict=True)):
             wide = replace_values(wide, name, values)
+        if any(is_reference(value) for value in values):
+            raise ValueError("Unresolved laboratory reference in final Effective column")
     return wide
 
 

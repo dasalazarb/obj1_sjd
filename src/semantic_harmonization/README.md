@@ -201,3 +201,23 @@ un resultado específico, seleccionar un flujo del Sankey y restablecer filtros.
 Cada encabezado de tabla ordena ascendente/descendente; los conteos y valores
 JSON numéricos se ordenan numéricamente, los faltantes quedan al final. Los filtros
 se conservan durante el ordenamiento. Todo se ejecuta localmente en el HTML.
+
+### Recuperación de referencias a notas de laboratorio
+
+El refresh activo reevalúa los punteros `see note`, `see comment`, `see report`
+y las frases de traslado de resultado que coincidan íntegramente con la regla.
+Si Step 10 no contiene el comentario, consulta el Parquet longitudinal BTRIS
+(`paths.source_events` si está configurado, o el Step 20 de eda_sjd).
+La recuperación requiere coincidencia de paciente normalizado, episodio,
+analito, fecha de medición seleccionada y texto literal original; las coincidencias
+ambiguas se abstienen. No se buscan resultados de otras visitas ni analitos.
+Una nota vinculada se entrega al extractor local con el contexto; no se acepta
+una respuesta que solo devuelva el puntero. Una referencia sin resultado
+recuperable queda como cadena vacía, nunca negativa ni normal. Un resultado
+clínico previamente recuperado se conserva si la nota ya no está disponible.
+El Step 10 original y BTRIS se mantienen intactos.
+
+`effective_note_recovery_audit.csv` (y Parquet) registra conteos agregados por
+variable, disponibilidad/vinculación de la fuente y resultado final vacío o no
+vacío. No certifica la corrección clínica del texto extraído. Es QC privado.
+Regenerar solo el reporte no ejecuta esta reparación: requiere el refresh Slurm.

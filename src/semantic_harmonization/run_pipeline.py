@@ -591,7 +591,7 @@ def report_active(cfg: dict) -> Path:
     return qc / "semantic_harmonization_final.html"
 
 
-def _refresh_active_outputs(original, wide, cfg, target):
+def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=None):
     """Stage the canonical Effective, share candidate and current QC before replacement."""
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     qc = Path(cfg["paths"]["output"])
@@ -606,6 +606,12 @@ def _refresh_active_outputs(original, wide, cfg, target):
         _write_active_csv(wide, (analytic / target.name).with_suffix(".csv"))
         share.to_csv(analytic / "to_share.csv", index=False)
         write_json(review / "10_to_share_privacy_audit.json", share_qc)
+        if reference_counts is not None:
+            audit_rows = [dict(variable=key[0], source_status=key[1], final_status=key[2], occurrences=n)
+                          for key, n in sorted(reference_counts.items())]
+            tables["effective_note_recovery_audit"] = pa.Table.from_pylist(
+                audit_rows, schema=pa.schema([("variable", pa.string()), ("source_status", pa.string()),
+                                             ("final_status", pa.string()), ("occurrences", pa.int64())]))
         for name, table in tables.items():
             pq.write_table(table, review / f"{name}.parquet")
             _write_active_csv(table, review / f"{name}.csv")
@@ -688,14 +694,25 @@ def refresh_active(cfg: dict) -> Path:
         original = pq.read_table(paths["integrated"])
         context_path = paths.get("context")
         context = pd.read_parquet(context_path) if context_path and Path(context_path).is_file() else None
+        from .note_recovery import load_selected_notes
+
+        source_path = (Path(paths["source_events"]) if paths.get("source_events") else
+                       common.EDA_SJD_ROOT / "data_analytic" / "BTRIS" / "20_btris_lab_records_long.parquet")
+        notes = load_selected_notes(source_path)
+        reference_audit = []
         text = EffectiveText(cfg, extract)
-        wide = update_effective(original, pq.read_table(target), context, text)
+        wide = update_effective(original, pq.read_table(target), context, text,
+                                selected_notes=notes, reference_audit=reference_audit)
+        reference_counts = Counter(
+            (name, status, "no_result" if text.values[request] in (None, "") else "nonempty_result")
+            for name, status, request in reference_audit
+        )
         wide = recalculate_serology(
             wide, text, eda_root=common.EDA_SJD_ROOT,
             eda_spine_path=common.EDA_SJD_CLINICAL_EPISODE_SPINE,
             all_spine_path=root / common.EPISODE_SPINE_PARQUET.relative_to(common.PROJECT_ROOT),
         )
-        _refresh_active_outputs(original, wide, cfg, target)
+        _refresh_active_outputs(original, wide, cfg, target, reference_counts=reference_counts)
     finally:
         os.close(directory)
     return target
