@@ -1,5 +1,8 @@
 """Synthetic endpoint reconciliation and report-only regression."""
 from pathlib import Path
+import os
+import shutil
+import subprocess
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -49,3 +52,16 @@ def test_ordered_report_only(tmp_path):
     assert any(row["stage"] == "redundant" and row["outcome"] == "removed" for row in audit)
     assert any(row["stage"] == "baseline" and row["outcome"] == "changed" for row in audit)
     assert not list(qc.glob("*/semantic_harmonization_final.html"))
+
+    assert "data-pick-variable=" in text and "aria-sort='none'" in text
+    assert "data-flow-stage=" in text and "class='variable-select'" in text
+    browser_js = Path(__file__).with_name("semantic_active_report_browser.cjs")
+    node = shutil.which("node")
+    browser = shutil.which("chromium") or shutil.which("google-chrome")
+    if node and browser and subprocess.run([node, "-p", "require.resolve('playwright')"],
+                                          capture_output=True, cwd=browser_js.parent).returncode == 0:
+        env = os.environ | {"XDG_CONFIG_HOME": str(tmp_path / "browser-config"),
+                            "XDG_CACHE_HOME": str(tmp_path / "browser-cache")}
+        checked = subprocess.run([node, str(browser_js), str(html), browser],
+                                 env=env, capture_output=True, timeout=30, text=True)
+        assert checked.returncode == 0, checked.stderr

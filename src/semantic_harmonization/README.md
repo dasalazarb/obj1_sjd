@@ -192,3 +192,12 @@ Cada celda elegible se asigna a un único grupo/resultado; una variable puede
 participar en varios grupos. Los valores clínicos y los QC son internos y
 restringidos. Los nuevos CSV `effective_stage_variable_summary.csv` y
 `effective_stage_value_audit.csv` tienen sus equivalentes Parquet y esquemas.
+
+Interacción del HTML activo: selecciona una variable en el gráfico de puntos, en
+la matriz de calor o en la tabla de variables para abrir los pares original/Effective
+modificados de esa sección. El selector de variables incluye también las que
+no entran en el top 12 del gráfico. Puedes incluir resultados sin cambios, elegir
+un resultado específico, seleccionar un flujo del Sankey y restablecer filtros.
+Cada encabezado de tabla ordena ascendente/descendente; los conteos y valores
+JSON numéricos se ordenan numéricamente, los faltantes quedan al final. Los filtros
+se conservan durante el ordenamiento. Todo se ejecuta localmente en el HTML.

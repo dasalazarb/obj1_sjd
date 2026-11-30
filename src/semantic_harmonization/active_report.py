@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from html import escape
 import json
+from pathlib import Path
 
 import pyarrow as pa
 
@@ -135,13 +136,37 @@ def esc(value):
     return escape("—" if value is None else str(value), quote=True)
 
 
-def table(rows, columns):
-    head = "".join("<th scope='col'>" + esc(c.replace("_", " ")) + "</th>" for c in columns)
-    body = "".join("<tr>" + "".join("<td>" + esc(row.get(c)) + "</td>" for c in columns) + "</tr>"
-                   for row in rows)
-    if not rows:
-        body = f"<tr><td colspan='{len(columns)}'>No matching records in this snapshot.</td></tr>"
-    return "<div class='scroll'><table><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table></div>"
+def sort_value(column, value):
+    """Use typed values for sorting, preserving the displayed JSON literals."""
+    if column in {"raw_json", "effective_json"} and value is not None:
+        return json.loads(value)
+    return value
+
+
+def sort_header(column, label=None):
+    return (f"<th scope='col' aria-sort='none'><button type='button' class='sort-button'>"
+            f"{esc(label or column.replace('_', ' '))}<span aria-hidden='true' class='sort-mark'>↕</span></button></th>")
+
+
+def table(rows, columns, *, kind="summary"):
+    head = "".join(sort_header(c) for c in columns)
+    body = []
+    for row in rows:
+        attrs = f" data-variable='{esc(row['variable'])}'" if "variable" in row else ""
+        if "outcome" in row:
+            attrs += f" data-outcome='{esc(row['outcome'])}'"
+        cells = []
+        for c in columns:
+            v = row.get(c)
+            encoded = esc(json.dumps(sort_value(c, v), ensure_ascii=False))
+            display = esc(v)
+            if c == "variable" and kind == "stage-summary":
+                display = f"<button type='button' class='variable-link' data-pick-variable='{esc(v)}'>{display}</button>"
+            cells.append(f"<td data-sort='{encoded}'>{display}</td>")
+        body.append(f"<tr{attrs}>" + "".join(cells) + "</tr>")
+    return (f"<div class='table-wrap'><p class='table-count' role='status'>{len(rows):,} rows</p>"
+            f"<div class='scroll'><table data-kind='{kind}'><thead><tr>{head}</tr></thead>"
+            "<tbody>" + "".join(body) + "</tbody></table></div></div>")
 
 
 def changed(row):
@@ -155,7 +180,7 @@ def dot_plot(rows):
         return "<p>No eligible variables in this section.</p>"
     maximum = max(1, *(max(r["distinct_before"], r["distinct_after"]) for r in ranked))
     h = 58 + len(ranked) * 35
-    parts = [f"<svg viewBox='0 0 900 {h}' role='img' aria-label='Paired distinct value counts before and after' class='plot'>"]
+    parts = [f"<svg viewBox='0 0 900 {h}' role='group' aria-label='Paired distinct value counts before and after' class='plot'>"]
     for i in range(5):
         x = 390 + i * 110
         parts.append(f"<line x1='{x}' x2='{x}' y1='25' y2='{h-25}' stroke='#e2e8ef'/><text x='{x}' y='16' text-anchor='middle'>{maximum*i/4:.1f}</text>")
@@ -165,7 +190,10 @@ def dot_plot(rows):
         b = 390 + 440 * row["distinct_after"] / maximum
         name = row["variable"]
         label = name if len(name) <= 52 else name[:49] + "…"
-        parts.append(f"<g><title>{esc(name)}: {row['distinct_before']} → {row['distinct_after']}</title>"
+        parts.append(f"<g class='plot-choice' role='button' tabindex='0' aria-pressed='false' "
+                     f"data-pick-variable='{esc(name)}' aria-label='Inspect {esc(name)}'>"
+                     f"<title>{esc(name)}: {row['distinct_before']} → {row['distinct_after']}</title>"
+                     f"<rect class='plot-hit' x='0' y='{y-16}' width='900' height='32' rx='5'/>"
                      f"<text x='5' y='{y+4}'>{esc(label)}</text>"
                      f"<line x1='{a}' x2='{b}' y1='{y-3}' y2='{y+3}' stroke='#9baab8' stroke-width='2'/>"
                      f"<circle cx='{a}' cy='{y-3}' r='5' fill='#fff' stroke='#4263a4' stroke-width='2'/>"
@@ -179,13 +207,23 @@ def heatmap(rows):
     if not rows:
         return "<p>No eligible variables in this section.</p>"
     ranked = sorted(rows, key=lambda r: (-changed(r), r["variable"]))[:12]
-    head = "".join(f"<th scope='col'>{esc(k.replace('_', ' '))}</th>" for k in OUTCOMES)
+    head = "".join(sort_header(k) for k in OUTCOMES)
     body = []
     for row in ranked:
         maximum = max(1, *(row[k] for k in OUTCOMES))
-        cells = "".join(f"<td style='background:rgba(20,128,120,{0.04+0.36*row[k]/maximum:.3f})'>{row[k]:,}</td>" for k in OUTCOMES)
-        body.append("<tr><th scope='row'>" + esc(row["variable"]) + "</th>" + cells + "</tr>")
-    return "<div class='scroll'><table class='heat'><thead><tr><th>Variable</th>" + head + "</tr></thead><tbody>" + "".join(body) + "</tbody></table></div>"
+        name = esc(row["variable"])
+        cells = "".join(
+            f"<td data-sort='{row[k]}' style='background:rgba(20,128,120,{0.04+0.36*row[k]/maximum:.3f})'>"
+            f"<button type='button' class='heat-choice' data-pick-variable='{name}' "
+            f"aria-pressed='false' aria-label='Inspect {name}, {k}: {row[k]:,}'>{row[k]:,}</button></td>"
+            for k in OUTCOMES)
+        body.append(f"<tr data-variable='{name}'><th scope='row' data-sort='{esc(json.dumps(row['variable']))}'>"
+                    f"<button type='button' class='variable-link' data-pick-variable='{name}' aria-pressed='false'>{name}</button></th>"
+                    + cells + "</tr>")
+    return ("<div class='table-wrap'><p class='table-count' role='status'>"
+            f"{len(ranked):,} rows</p><div class='scroll'><table class='heat' data-kind='heat'>"
+            "<thead><tr>" + sort_header("variable", "Variable") + head + "</tr></thead><tbody>"
+            + "".join(body) + "</tbody></table></div></div>")
 
 
 def flow(totals):
@@ -206,7 +244,7 @@ def flow(totals):
         right[k] = y
         y += scale * sum(totals[s[0]][k] for s in STAGES) + gap
     starts, ends = left.copy(), right.copy()
-    parts = ["<svg viewBox='0 0 960 490' role='img' aria-label='Cell-count flow from rule groups to final states' class='plot'>"]
+    parts = ["<svg viewBox='0 0 960 490' role='group' aria-label='Cell-count flow from rule groups to final states' class='plot'>"]
     for stage, label, color, *_ in STAGES:
         nstage = sum(totals[stage][k] for k in OUTCOMES)
         for k, dest_color in zip(OUTCOMES, OUTCOME_COLORS):
@@ -214,7 +252,7 @@ def flow(totals):
             if not n:
                 continue
             a, b, width = starts[stage], ends[k], n * scale
-            parts.append(f"<path d='M300 {a} C440 {a}, 520 {b}, 660 {b} L660 {b+width} C520 {b+width},440 {a+width},300 {a+width} Z' fill='{dest_color}' fill-opacity='.44'><title>{esc(label)} → {esc(k)}: {n:,} cells</title></path>")
+            parts.append(f"<path class='flow-choice' role='button' tabindex='0' aria-label='Inspect {esc(label)}, {esc(k)}' data-flow-stage='{stage}' data-flow-outcome='{k}' d='M300 {a} C440 {a}, 520 {b}, 660 {b} L660 {b+width} C520 {b+width},440 {a+width},300 {a+width} Z' fill='{dest_color}' fill-opacity='.44'><title>{esc(label)} → {esc(k)}: {n:,} cells</title></path>")
             starts[stage] += width
             ends[k] += width
         parts.append(f"<rect x='289' y='{left[stage]}' width='11' height='{max(1,nstage*scale)}' fill='{color}'/>"
@@ -254,7 +292,22 @@ details{margin:14px 0}summary{cursor:pointer;font-weight:650;color:var(--accent,
 input[type=search]{width:min(100%,500px);padding:10px;border:1px solid #a8b8c5;border-radius:7px;font:inherit}
 a{color:#176b87}small{color:var(--muted)}[hidden]{display:none!important}
 @media(max-width:650px){main{padding:12px}header,section{padding:16px}.figures{display:block}figure{margin:12px 0}}
-@media print{.toolbar{display:none}.scroll{max-height:none;overflow:visible}section{break-inside:avoid-page}body{background:white}}
+.sort-button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:0;background:transparent;color:inherit;font:inherit;font-weight:650;text-align:left;cursor:pointer;padding:0}
+.sort-mark{color:#657687;font-size:12px}.sort-button:hover,.variable-link:hover{text-decoration:underline}
+button:focus-visible,select:focus-visible,.plot-choice:focus-visible,.flow-choice:focus-visible{outline:2px solid #176b87;outline-offset:2px}
+.table-count{font-size:12px;margin:6px 0;color:var(--muted);font-variant-numeric:tabular-nums}
+.plot-choice,.flow-choice{cursor:pointer;outline:none}.plot-hit{fill:transparent;stroke:transparent}
+.plot-choice:hover .plot-hit,.plot-choice:focus-visible .plot-hit{fill:#e7f1f4;stroke:#a3c5cf}
+.plot-choice[aria-pressed=true] .plot-hit{fill:#d6ebef;stroke:#176b87}
+.flow-choice:hover,.flow-choice:focus-visible{fill-opacity:.85;stroke:#233443;stroke-width:.6}
+.variable-link,.heat-choice{border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;text-align:left;padding:0}
+.variable-link{color:#176b87;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
+.heat-choice{width:100%;text-align:right}.heat tr.is-selected{outline:2px solid var(--accent);outline-offset:-2px}
+.stage-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);background:#f8fafc;border-radius:9px;padding:12px;margin:14px 0}
+.stage-tools select{max-width:100%;min-width:0;font:inherit;padding:7px;border:1px solid #a8b8c5;border-radius:5px;background:white}
+.stage-tools button{font:inherit;padding:7px 10px;background:white;border:1px solid #a8b8c5;border-radius:5px;cursor:pointer}
+.stage-tools button:disabled{opacity:.45;cursor:default}.stage-tools .selection-status{flex-basis:100%;margin:0;color:var(--accent);font-weight:600}
+@media print{.toolbar,.stage-tools{display:none}.scroll{max-height:none;overflow:visible}section{break-inside:avoid-page}body{background:white}}
 """
 
 
@@ -286,17 +339,25 @@ def render(path, original, wide, tables):
         impact = sum(changed(r) > 0 for r in rows)
         n = sum(totals[key][k] for k in OUTCOMES)
         delta = sum(totals[key][k] for k in OUTCOMES[1:])
+        options = "".join(f"<option value='{esc(r['variable'])}'>{esc(r['variable'])}</option>"
+                          for r in sorted(rows, key=lambda row: row["variable"]))
+        outcome_options = "".join(f"<option value='{k}'>{esc(k.replace('_', ' '))}</option>" for k in OUTCOMES)
         sections.append(f"""<section class='stage' id='{key}' style='--accent:{color}'>
 <div class='kicker'>Cleaning sequence · {i:02d}</div><h2>{esc(label)}</h2>
 <div class='story'><div><h3>Problem</h3><p>{esc(problem)}</p></div>
 <div><h3>What the code does</h3><p>{esc(action)}</p></div>
 <div><h3>Observed result</h3><p>{len(rows):,} eligible variables; {impact:,} with an observed difference. {delta:,} changed or removed cells out of {n:,} assigned cells.</p></div></div>
 <div class='figures'><figure><h3>Representation before and after</h3>{dot_plot(rows)}
-<figcaption>Open blue dot = original; filled teal dot = Effective. Distinct nonempty values among cells assigned to this rule group, not the full column. Up to 12 variables ranked by changed/removed cells.</figcaption></figure>
-<figure><h3>Outcome matrix</h3>{heatmap(rows)}<figcaption>Exact cell counts; shading is relative within each variable row. Up to 12 variables.</figcaption></figure></div>
-<details open><summary>Variables and observed results ({len(rows):,})</summary>{table(rows,columns)}</details>
+<figcaption>Open blue dot = original; filled teal dot = Effective. Distinct nonempty values among cells assigned to this rule group, not the full column. Click a variable to inspect its changed values below. Up to 12 variables ranked by changed/removed cells.</figcaption></figure>
+<figure><h3>Outcome matrix</h3>{heatmap(rows)}<figcaption>Exact cell counts; shading is relative within each variable row. Click any cell or variable name to inspect the variable. Up to 12 variables.</figcaption></figure></div>
+<div class='stage-tools'>
+<label>Variable <select class='variable-select' aria-label='Variable in {esc(label)}'><option value=''>All variables</option>{options}</select></label>
+<label>Result <select class='outcome-select' aria-label='Result in {esc(label)}'><option value='all'>All results</option><option value='differences'>Changed or removed</option>{outcome_options}</select></label>
+<button type='button' class='clear-selection'>Reset section filters</button>
+<p class='selection-status' role='status' aria-live='polite'>All variables · all results</p></div>
+<details open><summary>Variables and observed results ({len(rows):,})</summary>{table(rows,columns,kind="stage-summary")}</details>
 <details class='value-details'><summary>Original → Effective values ({len(values):,} unique pairs)</summary>
-{table(values,("variable","raw_json","effective_json","outcome","occurrences"))}</details>
+{table(values,("variable","raw_json","effective_json","outcome","occurrences"),kind="pairs")}</details>
 <p><a href='#top'>Back to report map</a></p></section>""")
     source_rows = tables["effective_variable_summary"].to_pylist()
     family_rows = tables["effective_family_summary"].to_pylist()
@@ -310,24 +371,12 @@ def render(path, original, wide, tables):
 <section><h2>Report map</h2><p>Follow the order of the operational cleaning code. The last section reconciles other fields.</p>{nav}
 <p class='notice'><b>Interpretation:</b> these are endpoint comparisons, not intermediate snapshots or a historical execution log. Rule groups are reconstructed using the original cell text without assay context; actual extraction, recalc execution and clinical correctness cannot be inferred from a difference. Protected and identifier columns are excluded from cell audits. This report contains clinical text and is not the share CSV.</p></section>
 <section><h2>Dataset overview</h2>{cards}<h3>How the audited cells ended up</h3>{flow(totals)}
-<p>Ribbon width is proportional to the number of original episode-variable cells, including nulls. Removed means a dropped column, not a new null. New empty means an empty string; it is not a negative result. Each cell is assigned to exactly one rule group and outcome. A variable may appear in multiple sections.</p></section>
+<p>Ribbon width is proportional to the number of original episode-variable cells, including nulls. Removed means a dropped column, not a new null. New empty means an empty string; it is not a negative result. Each cell is assigned to exactly one rule group and outcome. A variable may appear in multiple sections. Select a ribbon to inspect that group and outcome.</p></section>
 <div class='toolbar'><label for='search'><b>Search all tables</b></label><input id='search' type='search' placeholder='Variable, original value, effective result…' autocomplete='off'>
-<label><input id='changes' type='checkbox'> Hide unchanged value pairs</label></div>
+<label><input id='changes' type='checkbox'> Hide unchanged value pairs globally</label><button type='button' id='reset-all'>Reset all filters</button></div>
 {"".join(sections)}
 <section><h2>Cross-section reconciliation and exports</h2>{reconciliation}
 <details><summary>Complete variable summary ({len(source_rows):,})</summary>{table(source_rows,("variable","family","cells","source_nonnull","effective_nonnull","changed_cells","removed_cells","new_nulls","newly_empty_cells"))}</details>
 <p><a href='effective_stage_variable_summary.csv'>Stage variable CSV</a> · <a href='effective_stage_value_audit.csv'>Stage value-pair CSV</a> · <a href='effective_variable_summary.csv'>Global variable CSV</a> · <a href='effective_family_summary.csv'>Family CSV</a> · <a href='effective_value_audit.csv'>Global value-pair CSV</a></p></section>
-<script>
-const search=document.getElementById('search'), changes=document.getElementById('changes');
-function filter(){{
- const q=search.value.trim().toLowerCase();
- document.querySelectorAll('tbody tr').forEach(row=>{{
-   const valueTable=row.closest('.value-details');
-   const unchanged=valueTable && row.cells.length===5 && row.cells[3].textContent==='unchanged';
-   row.hidden=!row.textContent.toLowerCase().includes(q)||(changes.checked&&unchanged);
-   if(q&&!row.hidden&&valueTable)valueTable.open=true;
- }});
-}}
-search.addEventListener('input',filter);changes.addEventListener('change',filter);
-</script></main></body></html>"""
+<script>{Path(__file__).with_name("active_report.js").read_text(encoding="utf-8")}</script></main></body></html>"""
     path.write_text(doc, encoding="utf-8")

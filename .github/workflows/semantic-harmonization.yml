@@ -10,6 +10,7 @@ on:
       - 'tests/test_semantic_active_report.py'
       - 'tests/test_semantic_active_publication.py'
       - 'tests/semantic_report_browser.cjs'
+      - 'tests/semantic_active_report_browser.cjs'
       - '.github/workflows/semantic-harmonization.yml'
 permissions:
   contents: read
