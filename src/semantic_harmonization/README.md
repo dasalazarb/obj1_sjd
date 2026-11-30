@@ -272,3 +272,17 @@ sigue siendo aleatorio por paciente y se vuelve a generar en cada export.
 Los códigos de estudio permiten vinculación entre publicaciones; el CSV
 continúa siendo seudonimizado y requiere autorización IRB/DUA y revisión
 de riesgo antes de compartir.
+
+
+### Launcher CPU para exportaciones y reporte
+
+Desde la raíz de obj1_sjd, usa el mismo contenedor y entorno Python que el
+launcher Slurm sin solicitar GPU ni activar Python 3.9 del host:
+
+```bash
+bash src/semantic_harmonization/run_cpu.sh --share-only
+bash src/semantic_harmonization/run_cpu.sh --report-only
+```
+
+Estos modos no ejecutan inferencia ni reescriben el Effective. Para cargas
+grandes, ejecútalos dentro de una asignación CPU de Slurm.
