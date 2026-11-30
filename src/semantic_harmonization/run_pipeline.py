@@ -701,13 +701,41 @@ def promote_existing(cfg: dict, run_id: str) -> Path:
     return target
 
 
+def _active_cache_identity(cfg, resources):
+    """Invalidate inference reuse when semantic code, rules or resources change."""
+    identity = build_identity(cfg, resources, {})
+    return digest(identity)
+
+
+def _read_active_cache(path, identity):
+    if not path.is_file() or path.is_symlink():
+        return {}
+    try:
+        payload = json.loads(path.read_text())
+        if payload.get("identity") == identity and isinstance(payload.get("values"), dict):
+            return payload["values"]
+    except (ValueError, OSError, AttributeError):
+        pass
+    return {}
+
+
+def _write_active_cache(path, identity, values):
+    """Private, atomic cache; never publish as a share artifact."""
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".cache-") as temp:
+        staged = Path(temp) / path.name
+        write_json(staged, {"identity": identity, "values": values})
+        staged.chmod(0o600)
+        staged.replace(path)
+
+
 def refresh_active(cfg: dict) -> Path:
     """Refresh only the canonical parquet used by downstream consumers."""
     paths = cfg["paths"]
     root = Path(paths["obj1_root"])
     target = Path(paths["analytic"]) / EFFECTIVE
-    if not target.is_file() or target.is_symlink():
-        raise FileNotFoundError(f"No canonical Effective at {target}; first use --promote-existing RUN_ID")
+    if target.is_symlink():
+        raise ValueError("Canonical Effective cannot be a symlink")
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     force_offline()
     model = index = ipd = None
@@ -734,8 +762,14 @@ def refresh_active(cfg: dict) -> Path:
                        common.EDA_SJD_ROOT / "data_analytic" / "BTRIS" / "20_btris_lab_records_long.parquet")
         notes = load_selected_notes(source_path)
         reference_audit = []
-        text = EffectiveText(cfg, extract)
-        wide = update_effective(original, pq.read_table(target), context, text,
+        # Cache identity is verified before accepting any previous inference.
+        resources = verify(cfg, require_inference=False)
+        identity = _active_cache_identity(cfg, resources)
+        cache_path = Path(paths["output"]) / "effective_inference_cache.private.json"
+        cache_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        cache = _read_active_cache(cache_path, identity)
+        text = EffectiveText(cfg, extract, inference_cache=cache)
+        wide = update_effective(original, None, context, text,
                                 selected_notes=notes, reference_audit=reference_audit)
         reference_counts = Counter(
             (name, status, "no_result" if text.values[request] in (None, "") else "nonempty_result")
@@ -747,6 +781,8 @@ def refresh_active(cfg: dict) -> Path:
             all_spine_path=root / common.EPISODE_SPINE_PARQUET.relative_to(common.PROJECT_ROOT),
         )
         _refresh_active_outputs(original, wide, cfg, target, reference_counts=reference_counts)
+        _write_active_cache(cache_path, identity, text.inference_cache)
+        print(f"Exact semantic inference cache: reused={text.cache_hits}, new={text.cache_new}", flush=True)
     finally:
         os.close(directory)
     return target
