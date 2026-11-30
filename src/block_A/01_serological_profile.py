@@ -404,6 +404,7 @@ def _coerce_analyte_output_schema(frame: pd.DataFrame) -> pd.DataFrame:
         "selected_reference_operator",
         "selected_reference_status",
         "selection_status",
+        "selected_episode_match_method",
         "source_protocol",
         "visit_type",
     ]
@@ -473,6 +474,7 @@ def _coerce_wide_output_schema(frame: pd.DataFrame) -> pd.DataFrame:
                 "__unit",
                 "__reference_status",
                 "__selection_status",
+                "__matching_strategy",
                 "__episode_status",
                 "__patient_consensus_value",
                 "__asof_value",
@@ -924,7 +926,8 @@ def select_episode_analytes(
             "same_day_conflict": bool(result_conflict and len(nearest) > 1 and minimum == 0),
             "repeated_numeric_measurement": bool(repeated_numeric),
             "unit_conflict": bool(unit_conflict), "true_result_conflict": bool(result_conflict),
-            "result_conflict": bool(result_conflict), "selection_status": selection_status,
+            "result_conflict": bool(conflict), "selection_status": selection_status,
+            "selected_episode_match_method": chosen.get("episode_match_method"),
             "invalid_tokens_filtered_from_competition": bool(invalid_mask.any()),
             "conflict_resolved_by_invalid_token_filter": conflict_resolved_by_filter,
             "source_protocol": chosen.get("source_protocol"),
@@ -1109,6 +1112,7 @@ def build_wide(
         "n_measurements_in_episode": "n_measurements",
         "result_conflict": "conflict",
         "selection_status": "selection_status",
+        **({"selected_episode_match_method": "matching_strategy"} if "selected_episode_match_method" in selected else {}),
     }
     for source, suffix in fields.items():
         if selected.empty:
