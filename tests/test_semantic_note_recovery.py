@@ -55,3 +55,23 @@ def test_recover_original_pointer_from_exact_observation():
     with pytest.raises(ValueError, match="Unresolved laboratory pointer"):
         update_effective(original, active, context, EffectiveText(cfg, lambda rows: ["See note"]*len(rows)),
                          selected_notes=notes)
+
+
+def test_final_lowercase_preserves_clinical_notation_and_schema():
+    from src.semantic_harmonization.effective_values import lowercase_lab_results
+
+    original = pa.table({
+        "patient_id": ["PT-A", "PT-B", "PT-C", "PT-D"],
+        "lab__urine_protein__text": ["Negative", "MODERATE", "", None],
+        "lab__rheumatoid_factor__text": ["Less Than 10 IU/mL", "5 mM", None, "POSITIVE"],
+        "lab__hla_a__text": ["A*02:01G", None, "", "A*03:01"],
+        "lab__rheumatoid_factor__unit": ["IU/mL", "mM", None, None],
+        "lab__rheumatoid_factor__value": [1., 2., None, 4.],
+    })
+    final = lowercase_lab_results(original)
+    assert final.schema.equals(original.schema, check_metadata=True)
+    assert final["lab__urine_protein__text"].to_pylist() == ["negative", "moderate", "", None]
+    assert final["lab__rheumatoid_factor__text"].to_pylist() == ["less than 10 IU/mL", "5 mM", None, "positive"]
+    for name in ("patient_id", "lab__hla_a__text", "lab__rheumatoid_factor__unit", "lab__rheumatoid_factor__value"):
+        assert final[name].equals(original[name])
+    assert lowercase_lab_results(final).equals(final)

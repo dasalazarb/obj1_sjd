@@ -221,3 +221,10 @@ El Step 10 original y BTRIS se mantienen intactos.
 variable, disponibilidad/vinculación de la fuente y resultado final vacío o no
 vacío. No certifica la corrección clínica del texto extraído. Es QC privado.
 Regenerar solo el reporte no ejecuta esta reparación: requiere el refresh Slurm.
+
+Antes de publicar Effective, los resultados textuales `lab__*__text` se
+normalizan a minúsculas, incluso los ya existentes. Se conservan los símbolos
+científicos reconocidos sensibles a mayúsculas y las columnas HLA, así como las
+unidades estructuradas, los identificadores y los nulos. Esta transformación se
+aplica después del recálculo serológico y antes del export de intercambio y QC.
+El original no se modifica. No se aplica durante `--report-only`.

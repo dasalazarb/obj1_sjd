@@ -593,6 +593,9 @@ def report_active(cfg: dict) -> Path:
 
 def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=None):
     """Stage the canonical Effective, share candidate and current QC before replacement."""
+    from .effective_values import lowercase_lab_results
+
+    wide = lowercase_lab_results(wide)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     qc = Path(cfg["paths"]["output"])
     qc.mkdir(mode=0o700, parents=True, exist_ok=True)

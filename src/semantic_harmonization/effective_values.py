@@ -335,6 +335,43 @@ def replace_values(table, name, values):
     return table.set_column(index, field, pa.array(values, type=field.type))
 
 
+# Preserve case-sensitive scientific symbols rather than changing their meaning.
+# This is a presentation normalization of result text, not unit conversion.
+CASE_SENSITIVE_RESULT_TOKEN = re.compile(
+    r"(?<![\w])(?:"
+    r"(?:[fpnumkMGTµμ]?)(?:IU|U|mol|kat|g|L|l|M|Eq|Bq|Hz|Pa|K|°C)"
+    r"(?:\s*/\s*(?:[fpnumkMGTµμ]?(?:L|l|g|mol|m|s|h|d|U|IU)|HPF|LPF|mm(?:\^?3)?))?"
+    r"|(?:[A-Z][A-Z0-9]*\*)?\d{2,3}(?::\d{2,3}){1,3}[GPNLSQCA]?"
+    r")(?![\w])"
+)
+
+
+def lowercase_result_text(value):
+    """Lowercase prose while preserving recognized scientific notation."""
+    if value is None:
+        return None
+    parts, start = [], 0
+    for match in CASE_SENSITIVE_RESULT_TOKEN.finditer(value):
+        parts.extend((value[start:match.start()].lower(), match.group()))
+        start = match.end()
+    parts.append(value[start:].lower())
+    return "".join(parts)
+
+
+def lowercase_lab_results(wide):
+    """Normalize final lab text only; never modify IDs, units, HLA or nulls."""
+    for field in wide.schema:
+        match = LAB.fullmatch(field.name)
+        if (not match or match[2] != "text" or match[1].startswith("hla_")
+                or not any(check(wire_type(field.type)) for check in TEXT_TYPES)):
+            continue
+        before = wide[field.name].to_pylist()
+        after = [lowercase_result_text(value) for value in before]
+        if before != after:
+            wide = replace_values(wide, field.name, after)
+    return wide
+
+
 def update_effective(original, active, context, text, *, selected_notes=None, reference_audit=None):
     """Build the active wide table without republishing historical sidecars."""
     keys = check_keys(original.select(KEYS).to_pandas(), "Step 10")
