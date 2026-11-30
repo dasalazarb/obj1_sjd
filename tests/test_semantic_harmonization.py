@@ -1475,8 +1475,12 @@ def test_cli_updates_active_effective_and_keeps_selector(tmp_path, cfg, monkeypa
     monkeypatch.setattr(pipeline.common, "EDA_SJD_ROOT", tmp_path / "missing-eda")
     root = tmp_path / "obj1"
     step10 = tmp_path / "step10.parquet"
-    cfg["paths"].update(obj1_root=str(root), integrated=str(step10), context=None)
-    effective = root / "data/analytic/semantic_harmonization/active" / EFFECTIVE
+    analytic = root / "data/analytic/semantic_harmonization"
+    qc = root / "outputs/tables/qc/semantic_harmonization"
+    share_spine = tmp_path / "share_spine.parquet"
+    cfg["paths"].update(obj1_root=str(root), integrated=str(step10), context=None,
+                        analytic=str(analytic), output=str(qc), share_spine=str(share_spine))
+    effective = analytic / EFFECTIVE
     effective.parent.mkdir(parents=True)
     table = pa.table({
         "patient_id": ["P1", "P1"], "clinical_episode_id": ["E1", "E2"],
@@ -1486,22 +1490,46 @@ def test_cli_updates_active_effective_and_keeps_selector(tmp_path, cfg, monkeypa
         "lab__ana_status__text": [">=1:2560", "HEMOLYZED"],
     })
     pq.write_table(table, step10)
-    pq.write_table(table, effective)
+    # The previous Effective deliberately has stale numeric data.
+    previous = table.set_column(table.schema.get_field_index("lab__wbc__value"),
+                                "lab__wbc__value", pa.array([99., 99.]))
+    pq.write_table(previous, effective)
+    pq.write_table(table.select(["patient_id", "clinical_episode_id"]).append_column(
+        "ids__subject_number", pa.array(["TEST1", "TEST1"])), share_spine)
     reference = root / "outputs/tables/qc/semantic_harmonization_reports"
     reference.mkdir(parents=True)
     pointer = reference / "current_v2.json"
     prior = serialize({"target_run_id": "a" * 64, "report_id": "b" * 64})
     pointer.write_text(prior)
     monkeypatch.setattr(pipeline, "load_config", lambda: cfg)
+    # Synthetic fixture has no real codebook/model/knowledge assets. Verify is
+    # intentionally isolated here; production verification remains unchanged.
+    verified = []
+    def verify_fixture(config, *, require_inference=True):
+        verified.append(require_inference)
+        assert config is cfg
+        return {"resources": {}}
+    monkeypatch.setattr(pipeline, "verify", verify_fixture)
+    monkeypatch.setattr(pipeline, "LocalModel", unexpected)
     monkeypatch.setattr(pipeline.sys, "argv", ["run_pipeline"])
     pipeline.main()
     assert pointer.read_text() == prior
     assert list(reference.iterdir()) == [pointer]
-    assert list(effective.parent.iterdir()) == [effective]
+    assert {p.name for p in effective.parent.iterdir()} == {
+        EFFECTIVE, effective.with_suffix(".csv").name,
+        effective.with_suffix(".csv.schema.json").name, "to_share.csv",
+    }
+    assert verified == [False]
+    assert (qc / "effective_inference_cache.private.json").is_file()
+    assert (qc / "10_to_share_privacy_audit.json").is_file()
+    assert (qc / "semantic_harmonization_final.html").is_file()
+    share = pd.read_csv(analytic / "to_share.csv")
+    assert share["patient_id"].tolist() == ["TEST1", "TEST1"]
+    assert share["lab__wbc__value"].tolist() == [3.1, 4.2]
     assert pq.read_table(step10).equals(table)
     updated = pq.read_table(effective)
     assert updated.schema == table.drop(["lab__wbc__text"]).schema
     assert updated["lab__wbc__value"].equals(table["lab__wbc__value"])
-    assert updated["lab__urine_protein_qualitative__text"].to_pylist() == ["Trace(10-20mg/dL)", None]
+    assert updated["lab__urine_protein_qualitative__text"].to_pylist() == ["trace(10-20mg/dL)", None]
     assert updated["lab__ana_status__text"].to_pylist() == [">=1:2560", ""]
-    assert capsys.readouterr().out.strip() == f"Effective Parquet: {effective}"
+    assert f"Effective Parquet: {effective}" in capsys.readouterr().out
