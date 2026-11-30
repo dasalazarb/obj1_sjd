@@ -25,6 +25,7 @@ import pyarrow.parquet as pq
 import common
 from src.block_A._internal.step10_share import build_share_dataset
 
+from .active_report import build_stage_tables, render as render_active_report
 from .analytic_representation import materialize, write_readiness
 from .application import apply, recalculate_serology, validate_original, write_parquet
 from .effective_values import EFFECTIVE, RULE as EFFECTIVE_CONTRACT, EffectiveText, build_effective, update_effective
@@ -39,7 +40,7 @@ from .report_sources import file_manifest, published
 from .resources import verify, vocabularies
 from .schemas import (DICTIONARY, EXTRACTIONS, FACTS, IDENTITY, INVENTORY, LINEAGE, ROUTES, SEGMENTS, SEMANTIC, TRACE,
                       Extraction, Semantic, SemanticFact, SemanticSegment)
-from .settings import MODULE, digest, file_hash, inference_contract, inference_mode, load_config, serialize, write_json
+from .settings import MODULE, digest, file_hash, inference_contract, inference_mode, load_config, pipeline_config, serialize, write_json
 from .study_input import EFFECTIVE_PUBLICATION, write_source_manifest
 from .table_exports import export_csv, pair_directory
 from .validation import summarize, validate_mappings
@@ -527,11 +528,13 @@ def _active_review(original, wide, cfg):
                                + [(key, pa.int64()) for key in measures])
     family_schema = pa.schema([(key, pa.string()) for key in ("family", "source_grain")]
                               + [(key, pa.int64()) for key in ("variables", "retained_variables", *measures)])
-    return {
+    tables = {
         "effective_value_audit": pa.Table.from_pylist(audit, schema=audit_schema),
         "effective_variable_summary": pa.Table.from_pylist(variables, schema=summary_schema),
         "effective_family_summary": pa.Table.from_pylist(family_rows, schema=family_schema),
     }
+    tables.update(build_stage_tables(tables["effective_value_audit"], cfg))
+    return tables
 
 
 def _write_active_csv(table, path):
@@ -551,61 +554,41 @@ def _write_active_csv(table, path):
 
 
 def _write_active_html(path, original, wide, tables):
-    """Render an offline, searchable review of the active output only."""
-    from html import escape
+    """Render the ordered offline audit of the canonical dataset."""
+    render_active_report(path, original, wide, tables)
 
-    audit = tables["effective_value_audit"].to_pylist()
-    variables = tables["effective_variable_summary"].to_pylist()
-    families = tables["effective_family_summary"].to_pylist()
-    changed = sum(row["changed_cells"] for row in variables)
-    emptied = sum(row["newly_empty_cells"] for row in variables)
-    dropped = original.num_columns - wide.num_columns
 
-    def render_table(title, rows, columns):
-        head = "".join("<th>" + escape(key.replace("_", " ")) + "</th>" for key in columns)
-        body = []
-        for row in rows:
-            body.append("<tr>" + "".join("<td>" + escape(
-                "—" if row.get(key) is None else str(row[key])) + "</td>" for key in columns) + "</tr>")
-        return ("<section><h2>" + escape(title) + "</h2><div class='scroll'><table><thead><tr>"
-                + head + "</tr></thead><tbody>" + "".join(body) + "</tbody></table></div></section>")
+def report_active(cfg: dict) -> Path:
+    """Regenerate only the active report/QC from the existing canonical parquet."""
+    from .inventory import check_keys
+    from .settings import KEYS
 
-    cards = "".join("<div><small>" + label + "</small><strong>" + f"{value:,}" + "</strong></div>"
-                    for label, value in (("Episodes", wide.num_rows), ("Final columns", wide.num_columns),
-                                         ("Removed columns", dropped), ("Changed retained cells", changed),
-                                         ("New empty strings", emptied)))
-    summary_fields = ("cells", "effective_cells", "effective_nonnull", "effective_empty",
-                      "changed_cells", "removed_cells", "new_nulls", "newly_empty_cells")
-    sections = render_table("Clinical families", families, ("family", "variables", "retained_variables", *summary_fields))
-    sections += render_table("Variable summary", variables, ("variable", "family", *summary_fields))
-    sections += render_table("Value inventory", audit, ("variable", "family", "raw_json", "effective_json",
-                                                         "effective_origin", "occurrences"))
-    doc = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
-<title>SjD | Effective clinical dataset</title><style>
-*{box-sizing:border-box}body{font:14px system-ui,sans-serif;background:#f5f7fa;color:#172b3a;margin:0}
-main{max-width:1600px;margin:auto;padding:32px}h1{font-size:30px;margin:0 0 8px}h2{font-size:19px}
-p{line-height:1.6;color:#526475}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.cards div,section{background:white;border:1px solid #dbe3eb;border-radius:10px;padding:20px;margin-bottom:16px}
-small{display:block;color:#536879}strong{display:block;font-size:28px;color:#176c65;margin-top:8px}
-input{width:min(600px,100%);font:inherit;padding:12px;border:1px solid #8ea3b4;border-radius:7px;margin:12px 0 24px}
-.scroll{overflow:auto;max-height:540px}table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{text-align:left;padding:9px 12px;border-bottom:1px solid #e3e9ed;vertical-align:top;overflow-wrap:anywhere}
-th{position:sticky;top:0;background:#eaf1f5;white-space:nowrap}td{white-space:pre-wrap;min-width:80px}
-td:first-child{min-width:170px}tr:nth-child(even){background:#f7fafb}a{color:#176c65;margin-right:12px}
-[hidden]{display:none!important}</style></head><body><main>
-<h1>Effective clinical dataset</h1>
-<p>Current episode-level output after cases 1–8. Original values refer only to Step 10, not a previous harmonization run. Counts exclude protected and identifier columns. Removed columns have no effective value. JSON strings distinguish empty strings from nulls. These counts describe transformations, not independent clinical validation or LLM attribution.</p>
-<div class="cards">""" + cards + """</div>
-<p><a href="effective_variable_summary.csv">Variable CSV</a><a href="effective_family_summary.csv">Family CSV</a><a href="effective_value_audit.csv">Value CSV</a></p>
-<label for="search">Search variables, families and results</label><br><input id="search" type="search" placeholder="Filter all tables..." autocomplete="off">
-""" + sections + """<script>
-const search=document.getElementById('search');
-search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase();
-document.querySelectorAll('tbody tr').forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(q)});});
-</script></main></body></html>"""
-    path.write_text(doc, encoding="utf-8")
+    paths = cfg["paths"]
+    target = Path(paths["analytic"]) / EFFECTIVE
+    qc = Path(paths["output"])
+    if not target.is_file() or target.is_symlink():
+        raise FileNotFoundError("Canonical Effective is required; promote the explicit historical run first")
+    qc.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        original, wide = pq.read_table(paths["integrated"]), pq.read_table(target)
+        if not check_keys(original.select(KEYS).to_pandas(), "Step 10").equals(
+                check_keys(wide.select(KEYS).to_pandas(), "Effective")):
+            raise ValueError("Effective episode keys or order differ from Step 10")
+        tables = _active_review(original, wide, cfg)
+        with tempfile.TemporaryDirectory(dir=qc, prefix=".report-") as temp:
+            stage = Path(temp)
+            for name, table in tables.items():
+                pq.write_table(table, stage / f"{name}.parquet")
+                _write_active_csv(table, stage / f"{name}.csv")
+            _write_active_html(stage / "semantic_harmonization_final.html", original, wide, tables)
+            for artifact in sorted(stage.iterdir(), key=lambda p: (p.suffix == ".html", p.name)):
+                artifact.chmod(0o600)
+                artifact.replace(qc / artifact.name)
+    finally:
+        os.close(directory)
+    return qc / "semantic_harmonization_final.html"
 
 
 def _refresh_active_outputs(original, wide, cfg, target):
@@ -723,15 +706,21 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--promote-existing", metavar="RUN_ID",
-                        help="Publish one explicitly selected historical Effective without rerunning inference")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--promote-existing", metavar="RUN_ID",
+                      help="Publish one explicitly selected historical Effective without rerunning inference")
+    mode.add_argument("--report-only", action="store_true",
+                      help="Regenerate active QC and HTML without changing the dataset or share CSV")
     args = parser.parse_args()
     try:
-        cfg = load_config()
+        cfg = pipeline_config() if args.report_only else load_config()
     except (ValueError, RuntimeError) as error:
         # Configuration is resolved before reading clinical inputs.
         raise SystemExit(f"Harmonization configuration is incomplete ({error}).") from None
     try:
+        if args.report_only:
+            print(f"Effective HTML: {report_active(cfg)}")
+            return
         effective = (promote_existing(cfg, args.promote_existing)
                      if args.promote_existing else refresh_active(cfg))
     except PermissionError as error:

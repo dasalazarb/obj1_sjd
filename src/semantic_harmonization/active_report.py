@@ -1,0 +1,333 @@
+"""Private, offline, ordered audit of the active Effective publication.
+
+The report compares Step 10 and the final Effective, not intermediate states.
+Rule grouping is reconstructed and must not be interpreted as inference logs.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from html import escape
+import json
+
+import pyarrow as pa
+
+from .application import HISTORY_COLUMNS
+from .effective_values import REDUNDANT_LAB_TEXT, choose_effective
+from .inventory import LAB, route
+
+# Ordered according to update_effective / choose_effective(compact=True) /
+# recalculate_serology, not an assertion that eight independent passes ran.
+STAGES = (
+    ("redundant", "Redundant laboratory text", "#176b87",
+     "Parallel laboratory text columns can duplicate a structured representation.",
+     "Remove only the explicitly enumerated REDUNDANT_LAB_TEXT columns. No numerical reconstruction is implied."),
+    ("literal", "Literal results and empty inputs", "#4263a4",
+     "Censored results and missing or whitespace-only inputs must not be confused with clinical findings.",
+     "Preserve standalone limits and nulls; normalize whitespace-only text to the empty string."),
+    ("nonresult", "Administrative and specimen non-results", "#a45d18",
+     "Cancelled tests, pending results and specimen problems are not clinical observations.",
+     "Recognize complete non-result tokens and return an empty string, not a negative test."),
+    ("hla", "HLA nomenclature", "#7653a6",
+     "Allele nomenclature may vary in punctuation or formatting.",
+     "Apply the HLA formatter when it can represent the result; unresolved text follows the extraction path."),
+    ("narrative", "Complex clinical narratives", "#a53e68",
+     "Reports may mix clinical findings with method, reference, historical or administrative text.",
+     "Route complex text to local extraction and format the result. Original assay context and execution trace are needed to establish actual model attribution."),
+    ("concise", "Concise and urinary results", "#148078",
+     "Short laboratory responses can contain inconsistent spelling or grading.",
+     "Preserve concise text when no rule applies; use the configured urinary formatter where applicable."),
+    ("history", "Episode-level serology and HLA history", "#526b37",
+     "Previously derived history may no longer match the harmonized source evidence.",
+     "Recompute existing Step 01 cumulative positivity, as-of HLA and consensus fields from eligible BTRIS observations when inputs are available."),
+    ("baseline", "Baseline serology", "#91563e",
+     "Baseline covariates may depend on source observations whose representation changed.",
+     "Recompute the seven existing baseline fields with Step 20b when required sources are available; otherwise retain existing values."),
+    ("control", "Other fields and reconciliation", "#596776",
+     "Fields outside the active rules, or differences not attributable from the endpoint snapshots, need separate review.",
+     "Inventory the remaining eligible fields without claiming a cleaning mechanism; review unexpected changes or removals."),
+)
+BASELINE = frozenset("sero__baseline_" + n for n in (
+    "anti_ro_ssa", "anti_la_ssb", "ana", "rf", "cryoglobulinemia", "low_c4", "leukopenia"))
+HISTORY = frozenset("sero__" + n for n in HISTORY_COLUMNS)
+OUTCOMES = ("unchanged", "changed", "new_empty", "new_null", "removed")
+OUTCOME_COLORS = ("#aabac8", "#177f75", "#d28a32", "#ad5371", "#7664a0")
+STAGE_LABELS = {s[0]: s[1] for s in STAGES}
+
+
+def classify(row, cfg):
+    """Assign each before/after pair once using rule-compatible source patterns.
+
+    Actual assay comments may change routing; this is deliberately not a
+    replay, not a validated decision log and not evidence of GPT-OSS use.
+    """
+    variable = row["variable"]
+    raw = json.loads(row["raw_json"])
+    if variable in REDUNDANT_LAB_TEXT:
+        return "redundant"
+    if variable in HISTORY:
+        return "history"
+    if variable in BASELINE:
+        return "baseline"
+    match = LAB.fullmatch(variable)
+    if not match or match[2] != "text" or (raw is not None and not isinstance(raw, str)):
+        return "control"
+    concept, family = route(variable, cfg)
+    decision = choose_effective(pa.scalar(raw, type=pa.string()), pa.string(),
+                                dict(variable=variable, concept=concept, family=family, context_json="{}"),
+                                (), (), {}, cfg["normalization"], compact=True)
+    return {
+        "source null": "literal", "literal result": "literal", "empty result": "literal",
+        "non-result": "nonresult", "HLA nomenclature": "hla",
+        "requires clinical extraction": "narrative", "concise result": "concise",
+    }.get(decision.reason, "control")
+
+
+def outcome(row):
+    if row["effective_origin"] == "dropped_column":
+        return "removed"
+    raw, final = row["raw_json"], row["effective_json"]
+    if raw == final:
+        return "unchanged"
+    if final == "null":
+        return "new_null"
+    if final == '""':
+        return "new_empty"
+    return "changed"
+
+
+def build_stage_tables(audit, cfg):
+    """Build a mutually exclusive weighted cell inventory and variable summary."""
+    annotated = []
+    counts = defaultdict(Counter)
+    before, after = defaultdict(set), defaultdict(set)
+    for row in audit.to_pylist():
+        stage, result = classify(row, cfg), outcome(row)
+        key = stage, row["variable"], row["family"]
+        n = row["occurrences"]
+        counts[key][result] += n
+        if row["raw_json"] not in ("null", '""'):
+            before[key].add(row["raw_json"])
+            counts[key]["source_nonempty"] += n
+        if row["effective_json"] not in (None, "null", '""'):
+            after[key].add(row["effective_json"])
+            counts[key]["final_nonempty"] += n
+        annotated.append(dict(row, stage=stage, outcome=result))
+    audit_schema = pa.schema([*audit.schema, ("stage", pa.string()), ("outcome", pa.string())])
+    fields = (*OUTCOMES, "source_nonempty", "final_nonempty", "distinct_before", "distinct_after")
+    summary_schema = pa.schema([("stage", pa.string()), ("variable", pa.string()), ("family", pa.string()),
+                                *[(name, pa.int64()) for name in fields]])
+    summaries = [
+        dict(stage=stage, variable=variable, family=family,
+             **{name: counter[name] for name in (*OUTCOMES, "source_nonempty", "final_nonempty")},
+             distinct_before=len(before[key]), distinct_after=len(after[key]))
+        for key, counter in sorted(counts.items())
+        for stage, variable, family in [key]
+    ]
+    assert sum(row["occurrences"] for row in annotated) == sum(
+        sum(row[k] for k in OUTCOMES) for row in summaries)
+    return {
+        "effective_stage_value_audit": pa.Table.from_pylist(annotated, schema=audit_schema),
+        "effective_stage_variable_summary": pa.Table.from_pylist(summaries, schema=summary_schema),
+    }
+
+
+def esc(value):
+    return escape("—" if value is None else str(value), quote=True)
+
+
+def table(rows, columns):
+    head = "".join("<th scope='col'>" + esc(c.replace("_", " ")) + "</th>" for c in columns)
+    body = "".join("<tr>" + "".join("<td>" + esc(row.get(c)) + "</td>" for c in columns) + "</tr>"
+                   for row in rows)
+    if not rows:
+        body = f"<tr><td colspan='{len(columns)}'>No matching records in this snapshot.</td></tr>"
+    return "<div class='scroll'><table><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table></div>"
+
+
+def changed(row):
+    return sum(row[k] for k in OUTCOMES[1:])
+
+
+def dot_plot(rows):
+    """Paired dot plot: exact distinct nonempty values, per variable and stage."""
+    ranked = sorted(rows, key=lambda r: (-changed(r), -r["source_nonempty"], r["variable"]))[:12]
+    if not ranked:
+        return "<p>No eligible variables in this section.</p>"
+    maximum = max(1, *(max(r["distinct_before"], r["distinct_after"]) for r in ranked))
+    h = 58 + len(ranked) * 35
+    parts = [f"<svg viewBox='0 0 900 {h}' role='img' aria-label='Paired distinct value counts before and after' class='plot'>"]
+    for i in range(5):
+        x = 390 + i * 110
+        parts.append(f"<line x1='{x}' x2='{x}' y1='25' y2='{h-25}' stroke='#e2e8ef'/><text x='{x}' y='16' text-anchor='middle'>{maximum*i/4:.1f}</text>")
+    for i, row in enumerate(ranked):
+        y = 43 + i * 35
+        a = 390 + 440 * row["distinct_before"] / maximum
+        b = 390 + 440 * row["distinct_after"] / maximum
+        name = row["variable"]
+        label = name if len(name) <= 52 else name[:49] + "…"
+        parts.append(f"<g><title>{esc(name)}: {row['distinct_before']} → {row['distinct_after']}</title>"
+                     f"<text x='5' y='{y+4}'>{esc(label)}</text>"
+                     f"<line x1='{a}' x2='{b}' y1='{y-3}' y2='{y+3}' stroke='#9baab8' stroke-width='2'/>"
+                     f"<circle cx='{a}' cy='{y-3}' r='5' fill='#fff' stroke='#4263a4' stroke-width='2'/>"
+                     f"<circle cx='{b}' cy='{y+3}' r='5' fill='#148078'/>"
+                     f"<text x='890' y='{y+4}' text-anchor='end'>{row['distinct_before']} → {row['distinct_after']}</text></g>")
+    return "".join(parts) + "</svg>"
+
+
+def heatmap(rows):
+    """Outcome matrix: exact weighted cell counts; color scales within each row."""
+    if not rows:
+        return "<p>No eligible variables in this section.</p>"
+    ranked = sorted(rows, key=lambda r: (-changed(r), r["variable"]))[:12]
+    head = "".join(f"<th scope='col'>{esc(k.replace('_', ' '))}</th>" for k in OUTCOMES)
+    body = []
+    for row in ranked:
+        maximum = max(1, *(row[k] for k in OUTCOMES))
+        cells = "".join(f"<td style='background:rgba(20,128,120,{0.04+0.36*row[k]/maximum:.3f})'>{row[k]:,}</td>" for k in OUTCOMES)
+        body.append("<tr><th scope='row'>" + esc(row["variable"]) + "</th>" + cells + "</tr>")
+    return "<div class='scroll'><table class='heat'><thead><tr><th>Variable</th>" + head + "</tr></thead><tbody>" + "".join(body) + "</tbody></table></div>"
+
+
+def flow(totals):
+    """Weighted ribbons from reconstructed rule groups to observed end states."""
+    # Exclude no eligible groups from width calculations but keep their map cards.
+    total = sum(sum(totals[s[0]][k] for k in OUTCOMES) for s in STAGES)
+    if not total:
+        return "<p>No audited clinical cells.</p>"
+    height, gap = 300, 14
+    scale = height / total
+    left, right = {}, {}
+    y = 34
+    for key, *_ in STAGES:
+        left[key] = y
+        y += scale * sum(totals[key][k] for k in OUTCOMES) + gap
+    y = 34
+    for k in OUTCOMES:
+        right[k] = y
+        y += scale * sum(totals[s[0]][k] for s in STAGES) + gap
+    starts, ends = left.copy(), right.copy()
+    parts = ["<svg viewBox='0 0 960 490' role='img' aria-label='Cell-count flow from rule groups to final states' class='plot'>"]
+    for stage, label, color, *_ in STAGES:
+        nstage = sum(totals[stage][k] for k in OUTCOMES)
+        for k, dest_color in zip(OUTCOMES, OUTCOME_COLORS):
+            n = totals[stage][k]
+            if not n:
+                continue
+            a, b, width = starts[stage], ends[k], n * scale
+            parts.append(f"<path d='M300 {a} C440 {a}, 520 {b}, 660 {b} L660 {b+width} C520 {b+width},440 {a+width},300 {a+width} Z' fill='{dest_color}' fill-opacity='.44'><title>{esc(label)} → {esc(k)}: {n:,} cells</title></path>")
+            starts[stage] += width
+            ends[k] += width
+        parts.append(f"<rect x='289' y='{left[stage]}' width='11' height='{max(1,nstage*scale)}' fill='{color}'/>"
+                     f"<text x='280' y='{left[stage]+max(5,nstage*scale/2)+4}' text-anchor='end'>{esc(label)} · {nstage:,}</text>")
+    for k, color in zip(OUTCOMES, OUTCOME_COLORS):
+        n = sum(totals[s[0]][k] for s in STAGES)
+        parts.append(f"<rect x='660' y='{right[k]}' width='11' height='{max(1,n*scale)}' fill='{color}'/>"
+                     f"<text x='680' y='{right[k]+max(5,n*scale/2)+4}'>{esc(k.replace('_',' '))} · {n:,}</text>")
+    return "".join(parts) + "</svg>"
+
+
+CSS = """
+:root{color-scheme:light;--ink:#233443;--muted:#586b7d;--line:#dce5ec}
+*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:var(--ink);font:14px/1.55 system-ui,sans-serif}
+main{max-width:1520px;margin:auto;padding:28px}header,section{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:24px;padding:24px}
+header{background:linear-gradient(115deg,#142d46,#1b5263);color:#fff;padding:32px}
+header p{color:#e3eef2;max-width:1000px}h1{font-size:clamp(26px,4vw,40px);margin:0}h2{font-size:23px;margin:0 0 12px}h3{font-size:16px;margin:12px 0 6px}p{margin:6px 0 12px;color:var(--muted)}
+.kicker{font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:700}
+.notice{border-left:4px solid #bf842d;padding:10px 14px;background:#fffaef;color:#664817}
+.cards,.map,.story,.figures{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
+.cards div{border:1px solid var(--line);border-radius:9px;padding:14px;background:#f8fafc}
+.cards strong{display:block;font-size:25px;font-variant-numeric:tabular-nums}
+.map a{display:block;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-top:5px solid var(--accent);border-radius:9px;padding:13px;background:#fff}
+.map a:hover,.map a:focus{outline:2px solid var(--accent)}.map b{display:block;color:var(--accent)}
+.stage{border-top:7px solid var(--accent);scroll-margin-top:86px}.stage .kicker{color:var(--accent)}
+.story>div{border-left:3px solid var(--accent);padding:0 12px;background:#f8fafc;border-radius:4px}
+.figures{grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));margin:18px 0}
+figure{margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;min-width:0}
+figcaption{font-size:12px;color:var(--muted);margin:8px 0}.plot{width:100%;height:auto;min-height:100px}
+svg text{font-family:system-ui,sans-serif;font-size:10px;fill:#233443}
+.scroll{overflow:auto;max-height:490px;border:1px solid var(--line);border-radius:7px}
+table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;min-width:84px}
+thead th{position:sticky;top:0;background:#eaf0f5;z-index:1}td:first-child{min-width:160px}
+tbody tr:nth-child(even){background:#f8fafc}.heat td{text-align:right;font-variant-numeric:tabular-nums}
+details{margin:14px 0}summary{cursor:pointer;font-weight:650;color:var(--accent,#176b87);padding:8px 0}
+.toolbar{position:sticky;top:0;z-index:5;background:#f3f6f9f5;padding:10px 0;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+input[type=search]{width:min(100%,500px);padding:10px;border:1px solid #a8b8c5;border-radius:7px;font:inherit}
+a{color:#176b87}small{color:var(--muted)}[hidden]{display:none!important}
+@media(max-width:650px){main{padding:12px}header,section{padding:16px}.figures{display:block}figure{margin:12px 0}}
+@media print{.toolbar{display:none}.scroll{max-height:none;overflow:visible}section{break-inside:avoid-page}body{background:white}}
+"""
+
+
+def render(path, original, wide, tables):
+    audit = tables["effective_stage_value_audit"].to_pylist()
+    variables = tables["effective_stage_variable_summary"].to_pylist()
+    grouped, pairs = defaultdict(list), defaultdict(list)
+    totals = defaultdict(Counter)
+    for row in variables:
+        grouped[row["stage"]].append(row)
+        totals[row["stage"]].update({k: row[k] for k in OUTCOMES})
+    for row in audit:
+        pairs[row["stage"]].append(row)
+    overview = [
+        ("Episodes", wide.num_rows), ("Columns before", original.num_columns),
+        ("Columns after", wide.num_columns),
+        ("Audited changed retained cells", sum(totals[s[0]][k] for s in STAGES for k in ("changed","new_empty","new_null"))),
+        ("Removed columns", len(set(original.column_names) - set(wide.column_names))),
+    ]
+    cards = "<div class='cards'>" + "".join(f"<div>{esc(label)}<strong>{n:,}</strong></div>" for label,n in overview) + "</div>"
+    nav = "<nav class='map' aria-label='Report map'>" + "".join(
+        f"<a href='#{key}' style='--accent:{color}'><b>{i:02d} · {esc(label)}</b>{len(grouped[key]):,} eligible variables</a>"
+        for i,(key,label,color,*_) in enumerate(STAGES,1)) + "</nav>"
+    sections = []
+    columns = ("variable","family","source_nonempty","final_nonempty","distinct_before","distinct_after",*OUTCOMES)
+    for i,(key,label,color,problem,action) in enumerate(STAGES,1):
+        rows = sorted(grouped[key], key=lambda r: (-changed(r),r["variable"]))
+        values = sorted(pairs[key], key=lambda r: (r["outcome"]=="unchanged",-r["occurrences"],r["variable"],r["raw_json"]))
+        impact = sum(changed(r) > 0 for r in rows)
+        n = sum(totals[key][k] for k in OUTCOMES)
+        delta = sum(totals[key][k] for k in OUTCOMES[1:])
+        sections.append(f"""<section class='stage' id='{key}' style='--accent:{color}'>
+<div class='kicker'>Cleaning sequence · {i:02d}</div><h2>{esc(label)}</h2>
+<div class='story'><div><h3>Problem</h3><p>{esc(problem)}</p></div>
+<div><h3>What the code does</h3><p>{esc(action)}</p></div>
+<div><h3>Observed result</h3><p>{len(rows):,} eligible variables; {impact:,} with an observed difference. {delta:,} changed or removed cells out of {n:,} assigned cells.</p></div></div>
+<div class='figures'><figure><h3>Representation before and after</h3>{dot_plot(rows)}
+<figcaption>Open blue dot = original; filled teal dot = Effective. Distinct nonempty values among cells assigned to this rule group, not the full column. Up to 12 variables ranked by changed/removed cells.</figcaption></figure>
+<figure><h3>Outcome matrix</h3>{heatmap(rows)}<figcaption>Exact cell counts; shading is relative within each variable row. Up to 12 variables.</figcaption></figure></div>
+<details open><summary>Variables and observed results ({len(rows):,})</summary>{table(rows,columns)}</details>
+<details class='value-details'><summary>Original → Effective values ({len(values):,} unique pairs)</summary>
+{table(values,("variable","raw_json","effective_json","outcome","occurrences"))}</details>
+<p><a href='#top'>Back to report map</a></p></section>""")
+    source_rows = tables["effective_variable_summary"].to_pylist()
+    family_rows = tables["effective_family_summary"].to_pylist()
+    reconciliation = table(family_rows, ("family","variables","retained_variables","cells","changed_cells","removed_cells","new_nulls","newly_empty_cells"))
+    doc = f"""<!doctype html><html lang='en'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<meta http-equiv='Content-Security-Policy' content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>SjD | Semantic harmonization audit</title><style>{CSS}</style></head><body><main id='top'>
+<header><div class='kicker'>SjD · Effective clinical dataset · Internal restricted</div>
+<h1>From source data to harmonized clinical evidence</h1><p>Step 10 original → ordered cleaning rules → final Effective. A problem-oriented audit of the published dataset.</p></header>
+<section><h2>Report map</h2><p>Follow the order of the operational cleaning code. The last section reconciles other fields.</p>{nav}
+<p class='notice'><b>Interpretation:</b> these are endpoint comparisons, not intermediate snapshots or a historical execution log. Rule groups are reconstructed using the original cell text without assay context; actual extraction, recalc execution and clinical correctness cannot be inferred from a difference. Protected and identifier columns are excluded from cell audits. This report contains clinical text and is not the share CSV.</p></section>
+<section><h2>Dataset overview</h2>{cards}<h3>How the audited cells ended up</h3>{flow(totals)}
+<p>Ribbon width is proportional to the number of original episode-variable cells, including nulls. Removed means a dropped column, not a new null. New empty means an empty string; it is not a negative result. Each cell is assigned to exactly one rule group and outcome. A variable may appear in multiple sections.</p></section>
+<div class='toolbar'><label for='search'><b>Search all tables</b></label><input id='search' type='search' placeholder='Variable, original value, effective result…' autocomplete='off'>
+<label><input id='changes' type='checkbox'> Hide unchanged value pairs</label></div>
+{"".join(sections)}
+<section><h2>Cross-section reconciliation and exports</h2>{reconciliation}
+<details><summary>Complete variable summary ({len(source_rows):,})</summary>{table(source_rows,("variable","family","cells","source_nonnull","effective_nonnull","changed_cells","removed_cells","new_nulls","newly_empty_cells"))}</details>
+<p><a href='effective_stage_variable_summary.csv'>Stage variable CSV</a> · <a href='effective_stage_value_audit.csv'>Stage value-pair CSV</a> · <a href='effective_variable_summary.csv'>Global variable CSV</a> · <a href='effective_family_summary.csv'>Family CSV</a> · <a href='effective_value_audit.csv'>Global value-pair CSV</a></p></section>
+<script>
+const search=document.getElementById('search'), changes=document.getElementById('changes');
+function filter(){{
+ const q=search.value.trim().toLowerCase();
+ document.querySelectorAll('tbody tr').forEach(row=>{{
+   const valueTable=row.closest('.value-details');
+   const unchanged=valueTable && row.cells.length===5 && row.cells[3].textContent==='unchanged';
+   row.hidden=!row.textContent.toLowerCase().includes(q)||(changes.checked&&unchanged);
+   if(q&&!row.hidden&&valueTable)valueTable.open=true;
+ }});
+}}
+search.addEventListener('input',filter);changes.addEventListener('change',filter);
+</script></main></body></html>"""
+    path.write_text(doc, encoding="utf-8")

@@ -164,3 +164,31 @@ Los artefactos QC `effective_value_audit`, `effective_variable_summary` y `effec
 Cada tabla de armonización se publica en Parquet y CSV, con `*.csv.schema.json` para tipos, número de filas y SHA-256. El CSV UTF-8 representa los nulos y las cadenas vacías como celdas vacías. El Parquet canónico conserva la distinción entre ambos valores. El CSV agrega un apóstrofo a texto con prefijo activo en hojas de cálculo, apóstrofo inicial o barra invertida inicial. Quita ese primer apóstrofo para recuperar el texto original. Las celdas de otros tipos usan JSON canónico, con texto ISO para fechas y hexadecimal para bytes. El pipeline coteja las filas CSV con el Parquet antes de publicar. Los exports filtrados del HTML usan una presentación independiente para la hoja de cálculo.
 
 Los hechos clínicos tipados van por identificador desde M4 hasta `patient_visit_semantic_observations`. Los enlaces `as_of_fact_ids` requieren disponibilidad asociada a la observación y anterior o igual al ancla. La cobertura por feature distingue representación descriptiva y evidencia temporal. `downstream_feature_readiness` conserva esa evidencia y registra los modelos como `not run`. Los CSV clínicos y las tablas de linaje permanecen en el entorno autorizado.
+
+### Reporte activo: problema → acción → resultado
+
+El HTML `outputs/tables/qc/semantic_harmonization/semantic_harmonization_final.html`
+se genera automáticamente durante promoción o refresh. El mapa inicial enlaza
+las secciones coloreadas en el orden del código: eliminación de texto
+redundante, preservación de límites/nulos, no-resultados, HLA, narrativas,
+resultados concisos y urinarios, historia serológica/HLA, baseline y
+reconciliación. El diagrama de flujos usa conteos de celdas; los gráficos de
+puntos pareados y matrices de calor muestran resultados por variable. Las
+tablas incluyen todas las variables y todos los pares original/Effective,
+búsqueda, filtro de cambios y exportación CSV/Parquet.
+
+Para regenerar solo el reporte (CPU, sin inferencia, sin modificar Effective
+ni regenerar `to_share.csv`):
+
+```bash
+python -m src.semantic_harmonization.run_pipeline --report-only
+```
+
+El reporte compara el Step 10 original y el Effective final. La agrupación
+por reglas se reconstruye sin contexto de ensayo a partir de los valores
+originales: no es una traza de inferencia ni una validación clínica. No se
+atribuyen cambios al LLM o a un recálculo efectivamente ejecutado sin evidencia.
+Cada celda elegible se asigna a un único grupo/resultado; una variable puede
+participar en varios grupos. Los valores clínicos y los QC son internos y
+restringidos. Los nuevos CSV `effective_stage_variable_summary.csv` y
+`effective_stage_value_audit.csv` tienen sus equivalentes Parquet y esquemas.

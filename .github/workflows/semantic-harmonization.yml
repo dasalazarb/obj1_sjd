@@ -7,6 +7,8 @@ on:
       - 'src/studies/graph/**'
       - 'src/studies/economic/**'
       - 'tests/test_semantic_harmonization.py'
+      - 'tests/test_semantic_active_report.py'
+      - 'tests/test_semantic_active_publication.py'
       - 'tests/semantic_report_browser.cjs'
       - '.github/workflows/semantic-harmonization.yml'
 permissions:
@@ -28,4 +30,4 @@ jobs:
       - name: Validate synthetic candidate and report
         run: |
           export NODE_PATH="$RUNNER_TEMP/semantic-browser/node_modules"
-          python -m pytest -q tests/test_semantic_harmonization.py
+          python -m pytest -q tests/test_semantic_harmonization.py tests/test_semantic_active_report.py tests/test_semantic_active_publication.py

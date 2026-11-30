@@ -1,0 +1,51 @@
+"""Synthetic endpoint reconciliation and report-only regression."""
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from src.semantic_harmonization import run_pipeline as pipeline
+from src.semantic_harmonization.active_report import OUTCOMES
+from src.semantic_harmonization.settings import pipeline_config, file_hash
+
+
+def test_ordered_report_only(tmp_path):
+    cfg = pipeline_config()
+    analytic, qc = tmp_path / "analytic", tmp_path / "qc"
+    analytic.mkdir()
+    original_path = tmp_path / "step10.parquet"
+    cfg["paths"].update(analytic=str(analytic), output=str(qc), integrated=str(original_path))
+    original = pa.table({
+        "patient_id": ["synthetic", "synthetic"],
+        "clinical_episode_id": ["a", "b"],
+        "lab__albumin__text": ["4.2", None],
+        "lab__anti_sm__text": ["not done", "<5"],
+        "lab__urine_color__text": ["yellow", "<script>bad</script>"],
+        "sero__baseline_ana": [False, False],
+    })
+    wide = original.drop(["lab__albumin__text"])
+    wide = wide.set_column(wide.schema.get_field_index("lab__anti_sm__text"),
+                           "lab__anti_sm__text", pa.array(["", "<5"]))
+    wide = wide.set_column(wide.schema.get_field_index("sero__baseline_ana"),
+                           "sero__baseline_ana", pa.array([True, False]))
+    target = analytic / pipeline.EFFECTIVE
+    pq.write_table(original, original_path)
+    pq.write_table(wide, target)
+    share = analytic / "to_share.csv"
+    share.write_text("unchanged fixture")
+    before = {path: file_hash(path) for path in (target, original_path, share)}
+    html = pipeline.report_active(cfg)
+    assert before == {path: file_hash(path) for path in before}
+    text = html.read_text()
+    ids = ("redundant", "literal", "nonresult", "hla", "narrative", "concise", "history", "baseline", "control")
+    positions = [text.index("id='"+key+"'") for key in ids]
+    assert positions == sorted(positions)
+    assert "Outcome matrix" in text and "Paired distinct value counts" in text
+    assert "&lt;script&gt;bad&lt;/script&gt;" in text and "<script>bad</script>" not in text
+    audit = pq.read_table(qc / "effective_stage_value_audit.parquet").to_pylist()
+    summary = pq.read_table(qc / "effective_stage_variable_summary.parquet").to_pylist()
+    assert sum(row["occurrences"] for row in audit) == sum(sum(row[k] for k in OUTCOMES) for row in summary)
+    assert any(row["stage"] == "nonresult" and row["outcome"] == "new_empty" for row in audit)
+    assert any(row["stage"] == "redundant" and row["outcome"] == "removed" for row in audit)
+    assert any(row["stage"] == "baseline" and row["outcome"] == "changed" for row in audit)
+    assert not list(qc.glob("*/semantic_harmonization_final.html"))
