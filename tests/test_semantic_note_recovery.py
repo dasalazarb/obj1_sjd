@@ -119,3 +119,16 @@ def test_effective_rejects_mismatched_current_context():
     ctx = pd.DataFrame({"patient_id": ["p1"], "clinical_episode_id": ["wrong"]})
     with pytest.raises(ValueError, match="context keys"):
         update_effective(current, None, ctx, EffectiveText(cfg, lambda rows: []))
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("Trace(10-20mg/dL)", "trace(10-20mg/dL)"),
+    ("Positive 5mM", "positive 5mM"),
+    ("Less Than 10IU/mL", "less than 10IU/mL"),
+    ("NORMAL", "normal"),
+    ("Albumin 3g/dL", "albumin 3g/dL"),
+    ("Trace(10-20mg/dl)", "trace(10-20mg/dl)"),
+])
+def test_lowercase_compact_units(raw, expected):
+    from src.semantic_harmonization.effective_values import lowercase_result_text
+    assert lowercase_result_text(raw) == expected
