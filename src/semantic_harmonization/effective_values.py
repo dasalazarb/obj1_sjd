@@ -351,10 +351,12 @@ def replace_values(table, name, values):
 # Preserve case-sensitive scientific symbols rather than changing their meaning.
 # This is a presentation normalization of result text, not unit conversion.
 CASE_SENSITIVE_RESULT_TOKEN = re.compile(
-    r"(?<![\w])(?:"
-    r"(?:[fpnumkMGTµμ]?)(?:IU|U|mol|kat|g|L|l|M|Eq|Bq|Hz|Pa|K|°C)"
-    r"(?:\s*/\s*(?:[fpnumkMGTµμ]?(?:L|l|g|mol|m|s|h|d|U|IU)|HPF|LPF|mm(?:\^?3)?))?"
-    r"|(?:[A-Z][A-Z0-9]*\*)?\d{2,3}(?::\d{2,3}){1,3}[GPNLSQCA]?"
+    r"(?:"
+    # Units can directly follow a number (e.g. 20mg/dL) but not a word.
+    r"(?:(?<!\w)|(?<=\d))"
+    r"(?:[fpnumcdhkMGTµμ]?)(?:IU|U|mol|kat|g|L|l|M|Eq|Bq|Hz|Pa|K|°C)"
+    r"(?:\s*/\s*(?:[fpnumcdhkMGTµμ]?(?:L|l|g|mol|m|s|h|d|U|IU)|HPF|LPF|mm(?:\^?3)?))?"
+    r"|(?<!\w)(?:[A-Z][A-Z0-9]*\*)?\d{2,3}(?::\d{2,3}){1,3}[GPNLSQCA]?"
     r")(?![\w])"
 )
 
