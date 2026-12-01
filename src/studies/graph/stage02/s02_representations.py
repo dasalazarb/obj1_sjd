@@ -175,10 +175,16 @@ def build_space(identifier, raw, families, config, registry, manifest, baseline,
     if identifier=='R3':
         d=gower_distance(frame,kinds)
         # Metric MDS is a lens only; DBSCAN receives the actual Gower matrix.
-        mds_options={'metric':'precomputed','metric_mds':True,'init':'random'} if 'metric_mds' in inspect.signature(MDS).parameters else {'metric':True,'dissimilarity':'precomputed'}
-        x=MDS(n_components=2,random_state=int(config['random_seed']),n_init=4,**mds_options).fit_transform(d)
+        x=metric_mds(d,int(config['random_seed']))
         return Space(raw,x,d,d,pd.DataFrame(),'Gower_metric_MDS_lens',list(raw))
     if identifier=='R4':
         x=reduce_matrix(famd_matrix(frame,kinds),config)
         return Space(raw,x[:,:2],x,pairwise_distances(x),pd.DataFrame(),'FAMD',list(raw))
     raise ValueError('Unknown representation')
+
+
+def metric_mds(distance, seed):
+    options = ({'metric':'precomputed','metric_mds':True,'init':'random'}
+               if 'metric_mds' in inspect.signature(MDS).parameters
+               else {'metric':True,'dissimilarity':'precomputed'})
+    return MDS(n_components=2, random_state=seed, n_init=4, **options).fit_transform(distance)

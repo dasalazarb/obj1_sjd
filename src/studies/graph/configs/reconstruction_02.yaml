@@ -1,0 +1,81 @@
+schema_version: graph02.reconstruction.v2
+seed: 20261130
+input:
+  # Null uses the existing Graph pipeline input, which defaults to Effective.
+  effective_path: null
+  observation_evidence: null
+  temporal_evidence: null
+support:
+  min_observations: 20
+  min_fraction: 0.20
+  min_class: 5
+  allow_unknown: true
+imputation:
+  ridge: 1.0
+  max_predictors: 15
+  pmm_donors: 5
+  low_rank_ranks: [2, 3, 5, 8]
+  low_rank_shrinkage: [0.05, 0.10, 0.20]
+  low_rank_iterations: 100
+  low_rank_tolerance: 0.0001
+  forest_trees: 200
+  forest_iterations: 10
+  forest_leaf: 5
+  knn_k: 5
+  knn_min_donors: 2
+  knn_overlap: 0.40
+observation:
+  lambda_grid: [0.0, 0.05, 0.10, 0.20, 0.30, 0.50, 1.0]
+  priority_weights: [0.10, 0.20, 0.50]
+  min_shared_domains: 2
+  min_shared_weight: 0.40
+  observed_weight_sensitivity: [0.25, 0.50]
+  temporal_windows_days: [-365, 0, 365, 730]
+benchmark:
+  outer_folds: 5
+  inner_folds: 3
+  mask_repeats: 3
+  mcar_rates: [0.05, 0.10, 0.20, 0.30]
+  other_rates: [0.10, 0.20]
+stability:
+  patient_fraction: 0.80
+  match_jaccard: 0.50
+  stable_threshold: 0.80
+  min_availability: 0.80
+  minimum_success_fraction: 0.95
+  minimum_match_patients: 3
+consensus:
+  core_threshold: 0.80
+  min_pair_support: 0.80
+  min_representations: 3
+  min_core_size: 5
+profiles:
+  smoke:
+    draws: 2
+    mice_iterations: 2
+    forest_trees: 12
+    forest_iterations: 2
+    low_rank_ranks: [2]
+    low_rank_shrinkage: [0.10]
+    low_rank_iterations: 24
+    min_observations: 6
+    min_class: 2
+    outer_folds: 2
+    inner_folds: 2
+    mask_repeats: 1
+    mcar_rates: [0.20]
+    other_rates: [0.20]
+    subsamples: 2
+    permutations: 2
+  screen:
+    draws: 3
+    mice_iterations: 8
+    outer_folds: 3
+    mask_repeats: 1
+    subsamples: 25
+    permutations: 20
+  full:
+    draws: 20
+    mice_iterations: 20
+    subsamples: 200
+    permutations: 200
