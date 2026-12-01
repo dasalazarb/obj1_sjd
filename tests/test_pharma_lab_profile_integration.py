@@ -11,9 +11,9 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from graph_contract_fixtures import write_bundle
+from tests.graph_contract_fixtures import write_bundle
 
-from test_pharma_lab_profile import profile_module as mod, episode_frame, approved_registry
+from tests.test_pharma_lab_profile import profile_module as mod, episode_frame, approved_registry
 
 
 def schema_shaped_frame():
