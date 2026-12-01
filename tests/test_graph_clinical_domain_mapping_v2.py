@@ -41,7 +41,7 @@ def test_pending_mapping_runs_provisionally_but_never_approves():
     _,_,_,raw,registry=fixture()
     matrix,audit,features=hierarchical_mfa(raw,registry,purpose='exploratory')
     assert matrix.shape[0]==len(raw) and np.isfinite(matrix).all()
-    assert set(audit.loc[audit.level.eq('DOMAIN'),'block'])=={'D01','D02','D06'}
+    assert set(audit.loc[audit.level.eq('DOMAIN'),'block'])=={'GLANDULAR','SYMPTOMS_QOL'}
     assert registry.approval_status.isin(['pending','unmapped']).all()
     with pytest.raises(ValueError,match='UNAPPROVED'): eligible_domain_map(registry,list(raw),purpose='clinical_release')
 

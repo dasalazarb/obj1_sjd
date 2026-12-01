@@ -1,4 +1,5 @@
 """Presentation metadata and integrity checks; never authorize disclosure."""
+from ..stage02.s02_feature_registry import CLINICAL
 from io import StringIO
 import json
 import pandas as pd
@@ -110,7 +111,7 @@ def select_n2_sources(matrix, safe, roles, validation, minimum_cell, provenance=
                 reason = 'INVALID_SELECTION_METADATA'
             elif names.count(source) != 1:
                 reason = 'DUPLICATE_SOURCE_SELECTION'
-            elif spec['clinical_domain'] not in {f'D{i:02d}' for i in range(1, 8)}:
+            elif spec['clinical_domain'] not in CLINICAL:
                 reason = 'INVALID_CLINICAL_DOMAIN'
             elif len(match) != 1 or match.iloc[0].tier != 'N2_RELATED':
                 reason = 'SOURCE_NOT_N2_FOR_REPRESENTATION'
@@ -215,8 +216,9 @@ def figure_qc(folder, expected_sources, provenance=None, *, protected_matrix=Non
                     'n_tested', 'n_unknown', 'n_not_tested', 'n_category', 'median', 'q25', 'q75', 'proportion']
                     if c in candidate and c in protected_matrix]
                 # Normalize CSV nulls/types on both sides without changing any values.
-                left = pd.read_csv(StringIO(candidate[columns].to_csv(index=False)))
-                right = pd.read_csv(StringIO(protected_matrix[columns].to_csv(index=False)))
+                identifiers = {name:'string' for name in [*keys,'category'] if name in columns}
+                left = pd.read_csv(StringIO(candidate[columns].to_csv(index=False)), dtype=identifiers)
+                right = pd.read_csv(StringIO(protected_matrix[columns].to_csv(index=False)), dtype=identifiers)
                 if left.merge(right.drop_duplicates(), on=columns, how='left', indicator=True)['_merge'].ne('both').any():
                     errors.append(f'CLINICAL_FIGURE_OUTSIDE_PROTECTED_VIEW:{name}')
         matches = inventory.loc[inventory.figure.eq(name)]

@@ -56,7 +56,7 @@ def _clean(series):
     return text.mask(text.eq(''))
 
 
-def _inputs(paths, issues):
+def _inputs(paths, issues, *, step10_frame=None):
     fields = {
         'eda_long': (EDA_REQUIRED - {'matched_clinical_episode_id', 'episode_match_ambiguous'}, EDA_FIELDS | {
             *NAME_FIELDS, 'specimen_date_origin', 'specimen_type', 'source_protocol'}),
@@ -67,10 +67,12 @@ def _inputs(paths, issues):
     tables = {}
     for name, (required, projected) in fields.items():
         try:
-            columns = set(pq.read_schema(paths[name]).names)
+            supplied = step10_frame if name=='step10' else None
+            columns = set(supplied) if supplied is not None else set(pq.read_schema(paths[name]).names)
             if not required <= columns:
                 raise ValueError('REQUIRED_COLUMNS_MISSING')
-            tables[name] = pd.read_parquet(paths[name], columns=sorted(projected & columns))
+            columns = sorted(projected & columns)
+            tables[name] = supplied.loc[:,columns].copy() if supplied is not None else pd.read_parquet(paths[name],columns=columns)
         except READ_ERRORS:
             issues.append(dict(status='DATA_UNAVAILABLE', artifact=name))
     return tables

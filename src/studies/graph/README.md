@@ -1,13 +1,13 @@
 # Graph 01, 02 y 03
 
 Graph02 descubre y evalúa topología basal. Graph03 caracteriza las comunidades
-publicadas por Graph02 mediante perfiles descriptivos N1/N2, contexto Pop y controles de calidad.
+publicadas por Graph02 mediante perfiles descriptivos N1/N2 y controles de calidad.
 Los resultados son **exploratorios**. Las fases 03c–03g están
 [archivadas](../../../old/graph03_n3/README.md).
 
 ## Ejecución completa sin flags
 
-Desde la raíz del repositorio, con los insumos Step10/Pharma00 ya producidos:
+Desde la raíz del repositorio, con el parquet Effective publicado:
 
 ```bash
 python src/studies/graph/run_graph_study.py
@@ -32,25 +32,31 @@ Graph02 y Graph03 publican las figuras y sus CSV asociados en
 publican en `outputs/tables/studies/graph/<etapa>/`. Los inventarios de 02 y 03
 registran las rutas de las figuras relativas al directorio de tablas.
 
-Un comando sin flags sigue necesitando fuentes reales válidas. No crea datos de
-ejemplo cuando falta Step10. El modo `clinical_release` requiere explícitamente las
-aprobaciones vigentes. Ejecuta Pharma00 antes de Graph01 y Graph02.
+El insumo clínico es
+`data/analytic/semantic_harmonization/10_integrated_longitudinal_clinical_episode_effective.parquet`.
+Graph01 y Graph02 comparten el catálogo tipado de ocho dominios. Para pacientes
+con menos de 5% de soporte clínico basal, se evalúa únicamente la siguiente
+visita clínica. La preparación guarda la cohorte completa en la auditoría y
+entrega a los modelos las filas elegibles sin imputar.
+
+Graph01 usa I0 (mediana o moda). Graph02 usa el presupuesto Full por defecto
+y conserva el panel común y el nativo para R0–R4. I1–I5 envían los residuos
+imputables al bootstrap bayesiano aproximado marginal (ABB) tras una ejecución
+válida. I6 aplica ABB directamente. I5 requiere R y missMDA para R0, R1 y R4.
+Graph03 lee el release I0/R0 congelado y usa la fecha del episodio seleccionado
+para medir el seguimiento.
 
 ```bash
-python src/studies/pharma/00_profile_labs.py
-python src/studies/graph/01_run_topological_phenotyping.py
-python src/studies/graph/02_graph_representation_sensitivity.py
+python src/studies/graph/02_graph_representation_sensitivity.py --preflight-only
+python src/studies/graph/02_graph_representation_sensitivity.py --profile screen
+python src/studies/graph/02_graph_representation_sensitivity.py --profile smoke --synthetic
 ```
 
-Pharma00 reemplaza sus CSV y JSON en
-`outputs/tables/studies/pharma/00_profile_labs/`. Graph01 y Graph02 leen
-el perfil actual y reconcilian los analitos, la selección y la cobertura basal
-con Step10. En modo exploratorio las versiones y huellas del perfil son
-informativas.
-
-## Graph02 v2 reconstruction profiles
-
-The Graph02 entrypoint accepts `--profile smoke|screen|full` for the versioned reconstruction and observation protocol. Smoke can generate its own fixture. The clinical profiles use the canonical Effective episode input and freeze a release that Graph03 can read explicitly. [Commands, inputs, and interpretation](../../../docs/implementation_notes.md).
+Revisa `02_baseline_selection.csv`, `02_graph_baseline_raw.csv`,
+`02_feature_manifest.csv`, `02_missingness_profile.csv`,
+`02_imputation_diagnostics.csv`, `02_imputation_benchmark.csv` y
+`02_graph_release_manifest.json` en el directorio de Graph02. Los artefactos con
+identificadores o mediciones clínicas se conservan en el entorno autorizado.
 
 ## Graph03 sobre el release congelado en Biowulf
 
@@ -145,7 +151,7 @@ El descriptor `02_graph_release_manifest.json` registra la referencia, las
 representaciones elegibles y el estado científico. Los archivos por paciente son
 de uso interno restringido.
 
-## Sensibilidad factorial de missingness en Graph02
+## Sensibilidad factorial histórica de missingness en Graph02
 
 `configs/missingness_methods_02.yaml` activa `factorial_missingness_v3` al
 ejecutar Graph02 o el ejecutor integral. Se ejecuta por separado para R0 y R2
@@ -308,7 +314,7 @@ La CLI histórica, incluidos `--config`, `--canonical-config`, `--quick-explorat
 y `--allow-without-lab`, sigue disponible explícitamente:
 
 ```bash
-python src/studies/graph/02_graph_representation_sensitivity.py --legacy --preflight-only
+python src/studies/graph/02_graph_representation_sensitivity.py --preflight-only
 ```
 
 Los CSV históricos no se sobrescriben. La ejecución completa conserva también los
@@ -332,7 +338,7 @@ en Biowulf siguen dependiendo de fuentes y revisión clínica reales.
 
 Ver [inventario y límites de implementación](../../../docs/graph02_03_implementation.md).
 
-## Sensibilidad transversal a datos faltantes (Graph02)
+## Sensibilidad transversal histórica a datos faltantes (Graph02)
 
 El comando sin flags ejecuta además `R0-I`, `R0-D`, `R0-M`, `R2-I`, `R2-D` y
 `R2-M`, definidos en [configs/missingness_methods_02.yaml](configs/missingness_methods_02.yaml).

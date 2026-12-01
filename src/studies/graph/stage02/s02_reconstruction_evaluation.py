@@ -8,7 +8,7 @@ from scipy.stats import chi2_contingency, wasserstein_distance
 from sklearn.metrics import cohen_kappa_score, f1_score
 from sklearn.model_selection import KFold
 
-from .s02_reconstruction import METHODS, TypedImputer, scales
+from .s02_reconstruction import COMMON_METHODS, REGRESSION_KINDS, STOCHASTIC_METHODS, TypedImputer, scales
 from .s02_reconstruction_data import child_seed
 
 
@@ -58,7 +58,7 @@ def score_target(raw, prediction, train, kind, levels):
                coverage=support/len(raw) if len(raw) else np.nan)
     if not support:
         return row
-    if kind=='continuous':
+    if kind in REGRESSION_KINDS:
         diff = (estimated-actual).to_numpy(float)
         scale = scales(train.dropna())
         row.update(mae=np.mean(abs(diff)), rmse=np.sqrt(np.mean(diff**2)), train_scale=scale,
@@ -110,9 +110,9 @@ def benchmark(bundle, settings, seed, *, fold_panels=None):
                                  reason='NO_SUPPORTED_FEATURES_IN_TRAINING_FOLD'))
             continue
         models = {}
-        for method in METHODS[:-1]:
+        for method in COMMON_METHODS:
             models[method] = []
-            for draw in range(settings['draws'] if method=='I1' else 1):
+            for draw in range(settings['draws'] if method in STOCHASTIC_METHODS else 1):
                 fitted_seed = child_seed(seed, 'benchmark_fit', fold, method, draw)
                 try:
                     fit = TypedImputer(method, settings, fitted_seed).fit(train)
@@ -145,17 +145,36 @@ def benchmark(bundle, settings, seed, *, fold_panels=None):
                         predictions.append(result.values)
                         n_targets = int(hidden.to_numpy().sum())
                         n_imputed = int((hidden & result.imputed_mask).to_numpy().sum())
-                        attempts.append(dict(kind='benchmark', **identity, status='PASS' if n_targets else 'NOT_ESTIMABLE',
-                                             reason='' if n_targets else 'NO_EVALUABLE_HIDDEN_TARGETS',
+                        attempts.append(dict(kind='benchmark', **identity, status='PASS' if n_targets and n_imputed==n_targets else 'PARTIAL' if n_imputed else 'NOT_ESTIMABLE',
+                                             reason='' if n_targets and n_imputed==n_targets else
+                                                    'INCOMPLETE_HIDDEN_TARGETS' if n_targets else 'NO_EVALUABLE_HIDDEN_TARGETS',
                                              n_evaluable=n_targets, n_imputed=n_imputed))
                         if method=='I0':
                             reference = result.values
-                        metrics.extend(_score_panel(test, train, hidden, result.values, identity, reference))
+                        for prediction in _score_panel(test, train, hidden, result.values, identity, reference):
+                            feature = prediction['feature']
+                            target = hidden[feature]
+                            codes = result.provenance.loc[target, feature]
+                            abb = codes.eq('MARGINAL_ABB')
+                            prediction['strategy'] = 'FINAL'
+                            prediction['n_abb'] = int(abb.sum())
+                            prediction['n_primary'] = prediction['n_imputed']-prediction['n_abb']
+                            metrics.append(prediction)
+                            for strategy, use in [('ABB', abb), ('PRIMARY', ~abb & result.imputed_mask.loc[target,feature])]:
+                                if use.any():
+                                    score = score_target(test.values.loc[use.index[use],feature],
+                                        result.values.loc[use.index[use],feature], train.values[feature].dropna(),
+                                        test.metadata.at[feature,'kind'], test.metadata.at[feature,'levels'])
+                                    metrics.append({**identity, **score, 'feature':feature,
+                                        'domain':prediction['domain'], 'family':prediction['family'],
+                                        'type':prediction['type'], 'strategy':strategy,
+                                        'n_abb':int(use.sum()) if strategy=='ABB' else 0,
+                                        'n_primary':int(use.sum()) if strategy=='PRIMARY' else 0})
                         if draw==0 and scenario=='MCAR' and repeat==0 and fraction==min(settings['mcar_rates'],key=lambda x:abs(x-.20)):
                             dependence.extend(association_deltas(test,hidden,result.values,identity))
                         diagnostics.extend({**identity, **row} for row in result.diagnostics
                                            if row['event']=='transform' or not (repeat or scenario!=scenarios[0][0] or fraction!=scenarios[0][1]))
-                    if method=='I1' and len(predictions)>1:
+                    if method in STOCHASTIC_METHODS and len(predictions)>1:
                         metrics.extend(_score_draws(test, train, hidden, predictions,
                             {**context,'method':method,'draw':'pooled'},reference))
     attempts.extend([dict(kind='benchmark',method='I5',status='SKIPPED_BY_GATE',reason='MISSMDA_TRANSDUCTIVE_NO_INDUCTIVE_PROJECTION'),
@@ -175,7 +194,7 @@ def _score_panel(test, train, hidden, predicted, context, reference=None):
             score['n_common_with_I0'] = int(common.sum())
             if len(actual):
                 value, ref = predicted.loc[common,name], reference.loc[common,name]
-                if meta.kind=='continuous':
+                if meta.kind in REGRESSION_KINDS:
                     score['paired_mae_difference_vs_I0'] = float((value-actual).abs().mean()-(ref-actual).abs().mean())
                 else:
                     score['paired_accuracy_difference_vs_I0'] = float((value==actual).mean()-(ref==actual).mean())
@@ -188,7 +207,7 @@ def _score_draws(test, train, hidden, predictions, context,reference):
     intervals = {}
     for name, meta in test.metadata.iterrows():
         draws = pd.concat([x[name] for x in predictions], axis=1)
-        if meta.kind=='continuous':
+        if meta.kind in REGRESSION_KINDS:
             pooled[name] = draws.median(axis=1)
             lo, hi = draws.quantile(.025,axis=1), draws.quantile(.975,axis=1)
             ok = hidden[name] & draws.notna().sum(axis=1).ge(2)
@@ -244,7 +263,10 @@ def aggregate_metrics(metrics):
     if frame.empty:
         return []
     dimensions = ['fold','scenario','fraction','repeat','method','draw']
-    counts = ['n_evaluable','n_imputed','n_unresolved']
+    if 'strategy' in frame:
+        frame['strategy'] = frame.strategy.fillna('POOLED')
+        dimensions.append('strategy')
+    counts = [name for name in ('n_evaluable','n_imputed','n_unresolved','n_abb','n_primary') if name in frame]
     numeric = [x for x in ['mae','rmse','normalized_mae','normalized_rmse','accuracy','macro_f1',
                             'balanced_accuracy','weighted_kappa','ordinal_mae','paired_mae_difference_vs_I0',
                             'paired_accuracy_difference_vs_I0'] if x in frame]

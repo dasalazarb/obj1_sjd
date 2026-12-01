@@ -260,7 +260,7 @@ def test_t19_profile_exclusions_do_not_become_candidates():
     assert not audit.loc["lab__descriptive__text", "present_in_pca"]
 
 
-@pytest.mark.parametrize("module,prefix", [(G1, "01_graph"), (G2, "02_graph")])
+@pytest.mark.parametrize("module,prefix", [(G2, "02_graph")])
 @pytest.mark.parametrize("policy", LAB.FEATURE_POLICIES)
 def test_t06_t20_preflight_writes_aggregate_audit_without_fitting(bundle, tmp_path, monkeypatch, module, prefix, policy):
     from test_graph_feature_catalog import bundle as expanded_bundle
@@ -296,7 +296,7 @@ def test_duplicate_stems_and_strict_false():
         LAB.validate_candidate_rows(episodes(), pd.DataFrame([candidate(), candidate()]))
 
 
-@pytest.mark.parametrize("module,prefix", [(G1, "01_graph"), (G2, "02_graph")])
+@pytest.mark.parametrize("module,prefix", [(G2, "02_graph")])
 def test_standard_run_blocks_pending_release_and_empty_labs(bundle, tmp_path, monkeypatch, module, prefix):
     from test_graph_feature_catalog import bundle as expanded_bundle
     _, ip, cp, mapping = expanded_bundle(tmp_path)

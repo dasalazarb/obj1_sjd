@@ -1,6 +1,5 @@
 """Public synthetic acceptance and failure-injection tests for the frozen study."""
 from copy import deepcopy
-import importlib.util
 import json
 from pathlib import Path
 import runpy
@@ -29,25 +28,30 @@ GRAPH=Path(__file__).parents[1]/'src/studies/graph'
 
 
 @pytest.fixture
-def configuration(tmp_path):
-    """Pharma00 real contract on synthetic patients; never relax source governance."""
+def configuration(tmp_path, monkeypatch):
+    """Invented Effective rows and lightweight frozen-release integration tests."""
+    from src.studies.graph.stage02 import s02_reconstruction_run
+
+    def release_inventory(study, directory, historical, *args):
+        # The reconstruction fixture tests exercise the full experiment matrix.
+        study.historical = historical
+        study.preflight()
+        return study.write(directory)
+
+    monkeypatch.setattr(s02_reconstruction_run.ReconstructionStudy,'run',release_inventory)
     rng=np.random.default_rng(919); n=36
     master=pd.DataFrame({'patient_id':[f'synthetic_{i}' for i in range(n)],
         'clinical_episode_id':[f'baseline_{i}' for i in range(n)],'clinical_anchor_date':pd.Timestamp('2020-01-01'),
         'clinical_baseline_date':pd.Timestamp('2020-01-01'),
         'clinical_visit_number':1,'clinical_visit':True,'is_clinical_baseline':True,
         'pop__status':['Pop1','Pop2','Pop3']*(n//3),'essdai__total':rng.uniform(0,10,n),'esspri__total':rng.uniform(0,10,n),
-        'pro__sf36_pcs':rng.normal(size=n),'pro__sf36_mcs':rng.normal(size=n),
+        'pro__sf36_pcs':rng.normal(45,6,n),'pro__sf36_mcs':rng.normal(45,6,n),
         'lab__albumin__value':rng.normal(4,.4,n),'lab__hemoglobin__value':rng.normal(12,2,n),
         'demo__protocol':['a','b']*(n//2),'demo__age_at_baseline':rng.uniform(30,70,n),'demo__sex':['female','male']*(n//2)})
     # Distinct irregular visits, before and after index; topology always baseline-only.
     follow=master.copy(); follow['clinical_episode_id']='follow_'+follow.clinical_episode_id
     follow['clinical_anchor_date']=pd.Timestamp('2021-02-01'); follow['is_clinical_baseline']=False; follow['clinical_visit_number']=2
     source=tmp_path/'source.parquet'; pd.concat([master,follow],ignore_index=True).to_parquet(source,index=False)
-    spec=importlib.util.spec_from_file_location('synthetic_pharma_for_graph',GRAPH.parent/'pharma/00_profile_labs.py')
-    pharma=importlib.util.module_from_spec(spec); spec.loader.exec_module(pharma)
-    profile=tmp_path/'profile'/'00_pharma_lab_profile.csv'
-    pharma.run(pharma.parse_args(['--integrated',str(source),'--output',str(profile)]))
     pipeline=yaml.safe_load(pipe.DEFAULT_CONFIG.read_text())
     for name,relative in list(pipeline['includes'].items()):
         p=(GRAPH/'configs'/relative).resolve()
@@ -76,8 +80,7 @@ def configuration(tmp_path):
             data=synthetic_policy(data,['clinical_episode_id'])
             data['minimum_group_patients']=2; data['effect_ci_replicates']=20
         out=tmp_path/f'{name}.yaml'; out.write_text(yaml.safe_dump(data)); pipeline['includes'][name]=str(out)
-    pipeline['paths'].update(integrated=str(source),pharma_candidates=str(profile.with_name(pharma.GRAPH_CANDIDATES_NAME)),
-        baseline_metrics=str(tmp_path/'absent_baseline.csv'),lab_group_map=str(legacy.DEFAULT_LAB_GROUP_MAP),clinical_release=str(GRAPH/'graph_lab_release.yaml'))
+    pipeline['paths'].update(integrated=str(source),lab_group_map=str(legacy.DEFAULT_LAB_GROUP_MAP))
     for stage in ['02','03','study']: pipeline['paths']['output_'+stage]=str(tmp_path/('output_'+stage))
     path=tmp_path/'pipeline.yaml'; path.write_text(yaml.safe_dump(pipeline))
     return pipe.load_pipeline(path)
@@ -92,77 +95,38 @@ def test_default_full_protocol_and_no_required_flags():
     assert set(cfg['experiments']['legacy_scenarios'])==set(legacy.SCENARIOS)
     assert cfg['experiments']['mapper_grid']['n_cubes']==[6,8,10]
     assert cfg['experiments']['mapper_grid']['perc_overlap']==[.3,.4,.5]
-    assert len(cfg['clinical_domains']['domains'])==9
+    from src.studies.graph._baseline_preparation import CLINICAL_DOMAINS
+    assert {name for name, domain in cfg['clinical_domains']['domains'].items() if domain['primary']} == CLINICAL_DOMAINS
     for name in ['run_graph_study.py','02_graph_representation_sensitivity.py','03_graph_community_characterization.py']:
         source=(GRAPH/name).read_text()
         assert 'required=True' not in source
 
 
 
-def test_pharma_graph_chain_without_flags_overwrites_canonical_artifacts(configuration, tmp_path, monkeypatch):
+def test_graph02_default_uses_canonical_effective_and_reconstruction(configuration,monkeypatch):
+    from src.studies.graph.stage02 import s02_reconstruction_run
     import common
 
-    tables = tmp_path / 'outputs/tables/studies'
-    profile_dir = tables / 'pharma/00_profile_labs'
-    graph01_dir = tables / 'graph/01_run_topological_phenotyping'
-    graph02_dir = tables / 'graph/02_graph_representation_sensitivity'
-    source = Path(configuration['paths']['integrated'])
-    original_source = source.read_bytes()
-    monkeypatch.setattr(common, 'EFFECTIVE_LONGITUDINAL_PARQUET', source)
-    monkeypatch.setattr(common, 'INTEGRATED_BASELINE_CSV', tmp_path / 'absent_baseline.csv')
-    monkeypatch.setattr(common, 'STUDIES_TABLES_DIR', tables)
-    for key in ('figures', 'qc', 'logs'):
-        monkeypatch.setattr(common, f'STUDIES_{key.upper()}_DIR', tmp_path / f'outputs/{key}/studies')
-    monkeypatch.setattr(common, 'STUDIES_ANALYTIC_DIR', tmp_path / 'data/analytic/studies')
+    cfg = configuration
+    source = Path(cfg['paths']['integrated'])
+    canonical = pipe.load_pipeline()
+    assert pipe.config_path(canonical['_path'],canonical['paths']['integrated']) == common.EFFECTIVE_LONGITUDINAL_PARQUET
+    requested = []
+    load = s02_reconstruction_run.load_protocol
 
-    path = Path(configuration['_path'])
-    pipeline = yaml.safe_load(path.read_text())
-    candidate = profile_dir / '00_pharma_graph_lab_candidates.csv'
-    pipeline['paths'].update(pharma_candidates=str(candidate), output_02=str(graph02_dir))
-    path.write_text(yaml.safe_dump(pipeline))
-    monkeypatch.setattr(pipe, 'DEFAULT_CONFIG', path)
+    def protocol(*args, **kwargs):
+        requested.append(kwargs['profile'])
+        return load(*args, **kwargs)
 
-    # The existing full-pipeline tests cover the extra sensitivities.
-    experiments = Path(pipeline['includes']['experiments'])
-    settings = yaml.safe_load(experiments.read_text())
-    for key in ('run_mapper_grid', 'run_domain_and_family_ablations', 'run_negative_controls',
-                'run_structural_comparators', 'run_lens_distance_sensitivity', 'run_observation_diagnostics'):
-        settings[key] = False
-    experiments.write_text(yaml.safe_dump(settings))
-    missingness = Path(pipeline['includes']['missingness_methods'])
-    settings = yaml.safe_load(missingness.read_text())
-    settings['enabled'] = False
-    missingness.write_text(yaml.safe_dump(settings))
-
-    scripts = (GRAPH.parent / 'pharma/00_profile_labs.py',
-               GRAPH / '01_run_topological_phenotyping.py',
-               GRAPH / '02_graph_representation_sensitivity.py')
-    directories = (profile_dir, graph01_dir, graph02_dir)
-    artifacts = (candidate, graph01_dir / '01_graph_community_membership.csv',
-                 graph02_dir / '02_graph_patient_membership.csv')
-
-    def run_chain(obsolete_metadata=False):
-        for script in scripts:
-            monkeypatch.setattr(sys, 'argv', [str(script)])
-            runpy.run_path(str(script), run_name='__main__')
-            if script == scripts[0] and obsolete_metadata:
-                summary_path = profile_dir / '00_pharma_profile_summary.json'
-                summary = json.loads(summary_path.read_text())
-                summary.update(feature_contract_version='obsolete', profile_contract_version='obsolete')
-                summary.pop('input_hashes')
-                summary_path.write_text(json.dumps(summary))
-
-    run_chain(obsolete_metadata=True)
-    expected_names = [{p.name for p in directory.iterdir()} for directory in directories]
-    expected_results = [artifact.read_bytes() for artifact in artifacts]
-    for artifact in artifacts:
-        artifact.write_text('stale result')
-    run_chain()
-    assert [artifact.read_bytes() for artifact in artifacts] == expected_results
-    assert [{p.name for p in directory.iterdir()} for directory in directories] == expected_names
-    assert not any(directory.is_dir() for stage in directories for directory in stage.iterdir())
-    assert source.read_bytes() == original_source
-
+    monkeypatch.setattr(s02_reconstruction_run,'load_protocol',protocol)
+    result = run02(cfg,preflight_only=True)
+    assert requested == ['full']
+    assert result['execution_status'] == 'PREFLIGHT_ONLY'
+    assert set(resolve_sources(cfg)) == {'integrated'}
+    assert not list(source.parent.glob('profile'))
+    summary = json.loads((result['run_dir']/'02_graph_preflight.json').read_text())
+    assert summary['effective_sha256'] == pipe.digest(source)
+    assert summary['baseline_selection']['n_eligible'] == 36
 
 
 def test_zero_argument_full_study_and_standalone_entries(configuration,monkeypatch,tmp_path):
@@ -226,9 +190,10 @@ def test_zero_argument_full_study_and_standalone_entries(configuration,monkeypat
     assert manifest['clinical_mapping']['review_status']=='pending_clinical_review'
     assert manifest['clinical_mapping']['selected_unmapped_count']==0
     assert manifest['coverage']['n_total']==36
-    for identifier in ['A5/context_excluded','N2a/missingness_only','N2b/administrative_only','N2c/missingness_plus_admin','N2d/domain_missingness_only','M1/value_plus_mask_sensitivity','N5/mask_row_permutation','N6/administrative_stratified_permutation']:
+    for identifier in ['N2a/missingness_only','N2b/administrative_only','N2c/missingness_plus_admin','N2d/domain_missingness_only','N5/mask_row_permutation','N6/administrative_stratified_permutation']:
         assert identifier in set(registry.experiment_id)
-    assert (registry.experiment_id.str.startswith('A1/') & registry.kind.eq('domain_ablation')).sum()==9
+    assert set(registry.loc[registry.kind.eq('domain_ablation'),'experiment_id']) == {
+        'A1/SYMPTOMS_QOL','A1/SYSTEMIC_LABS'}
     assert registry.loc[registry.kind.eq('mapper_grid')].shape[0]==4
     methods=pd.read_csv(path.parent/'02_graph_resampling_replications.csv')
     assert set(methods.method)=={'repeated_subsampling','classic_bootstrap'}
@@ -239,25 +204,12 @@ def test_zero_argument_full_study_and_standalone_entries(configuration,monkeypat
     assert set(figure_inventory.status)<= {'COMPLETE','NOT_ESTIMABLE'}
     assert all((path.parent/r.artifact).is_file() for r in figure_inventory.query("status=='COMPLETE'").itertuples())
     assert not pd.read_csv(path.parent / '02_graph_privacy_inventory.csv').shareable_export_allowed.any()
-    sensitivity=manifest['missingness_sensitivity']
-    assert sensitivity['graph03_defining'] is False
-    assert {'R0-DG','R2-DG'}<=set(sensitivity['statuses'])
-    assert not set(sensitivity['statuses'])&set(manifest['eligible_representation_ids'])
-    membership=pd.read_csv(path.parent/'02_graph_patient_membership.csv')
-    assert not membership.representation_id.str.contains('-DG').any()
-    for name in ['imputation_attempts','imputation_by_type','iterative_method_audit','sparse_graph_registry',
-                 'sparse_graph_support_summary','sparse_graph_stability','sparse_graph_comparisons','focal_fix_qc']:
-        artifact='02_graph_missingness_'+name+'.csv'
-        assert artifact in sensitivity['artifacts']
-        assert (path.parent / artifact).is_file()
-    for item in manifest['sensitivity_artifacts']:
-        assert item['graph03_defining'] is False
-    for name in ['imputation_diagnostics','sparse_graph_connectivity','focal_comparison']:
-        for extension in ['png','pdf','csv']:
-            suffix = '_source.csv' if extension == 'csv' else '.' + extension
-            artifact = figure02 / ('02_graph_missingness_' + name + suffix)
-            assert artifact.is_file()
-            assert artifact in {(path.parent / rel).resolve() for rel in sensitivity['artifacts']}
+    assert manifest['reconstruction_v2']['graph03_defining'] is False
+    assert set(manifest['source_inputs']) == {'integrated'}
+    assert set(manifest['baseline_artifacts']) == {
+        '02_baseline_selection.csv','02_graph_baseline_raw.csv','02_feature_manifest.csv'}
+    membership = pd.read_csv(path.parent/'02_graph_patient_membership.csv')
+    assert not membership.representation_id.str.contains('-').any()
     study = roots[2]
     assert {p.name for p in study.iterdir()} == {'graph_study_results_summary.md'}
     report = (study / 'graph_study_results_summary.md').read_text()
@@ -274,7 +226,7 @@ def test_zero_argument_full_study_and_standalone_entries(configuration,monkeypat
     for run in [roots[1]]:
         roles=pd.read_csv(run/'03_graph_clinical_feature_roles.csv')
         anchors=pd.read_csv(run/'03_graph_independent_anchor_validation.csv')
-        assert anchors.validation_role.eq('independent_baseline_anchor').all()
+        assert anchors.empty
         summary=json.loads((run/'03_graph_results_summary.json').read_text())
         assert Path(summary['graph02_directory']) == roots[0]
         assert summary['n3_inference_status'] == 'ARCHIVED'
@@ -362,7 +314,7 @@ def test_failed_run_preserves_current_graph_results(configuration, monkeypatch):
     members = pd.read_csv(artifact)
     members.loc[0, 'patient_id'] = 'outside_baseline'
     members.to_csv(artifact, index=False)
-    with pytest.raises(ValueError, match='patient IDs differ'):
+    with pytest.raises(ValueError, match='SHA_MISMATCH'):
         run03(configuration)
     assert graph03['manifest'].read_bytes() == summary
     assert (graph03['run_dir'] / '03_graph_failure.json').is_file()
@@ -372,25 +324,15 @@ def test_failed_run_preserves_current_graph_results(configuration, monkeypatch):
     assert (root / '02_graph_failure.json').is_file()
 
 
-def test_graph_reads_current_pharma_files_only(configuration, tmp_path):
+def test_effective_is_the_required_clinical_input(configuration, tmp_path):
     cfg = configuration
     sources = resolve_sources(cfg)
-    candidate = sources['pharma_candidates']
-    historical = candidate.parent / 'runs' / 'previous'
-    historical.mkdir(parents=True)
-    from shutil import copyfile
-    for path in candidate.parent.iterdir():
-        if path.is_file():
-            copyfile(path, historical / path.name)
-    cfg['paths']['source_manifest'] = str(tmp_path / 'obsolete-pin.json')
+    cfg['paths']['source_manifest'] = str(tmp_path/'obsolete-pin.json')
+    cfg['paths']['pharma_candidates'] = str(tmp_path/'absent_profile.csv')
     assert resolve_sources(cfg) == sources
-    candidate.unlink()
-    with pytest.raises(FileNotFoundError, match='Missing current Pharma00'):
-        resolve_sources(cfg)
-    with pytest.raises(FileNotFoundError, match='Missing current Pharma00'):
-        legacy.CANON.load_real_inputs(sources['integrated'], candidate)
-    cfg['paths']['pharma_candidates'] = str(historical / candidate.name)
-    with pytest.raises(ValueError, match='current Pharma00 files'):
+    path = sources['integrated']
+    path.unlink()
+    with pytest.raises(FileNotFoundError,match='Effective Parquet is required'):
         resolve_sources(cfg)
 
 
@@ -455,7 +397,9 @@ def test_circularity_includes_derived_proxies():
     features=pd.DataFrame({'representation_id':['R0','R2'],'source_column':['esspri__fatigue','pro__sf36_pcs'],
                            'feature':['esspri__fatigue','pro__sf36_pcs'],'included':[True,True]})
     baseline=pd.DataFrame({'patient_id':['synthetic_a'],'esspri__total':[5.],'esspri__fatigue':[4.],'pro__sf36_pcs':[35.]})
-    cfg=pipe.load_pipeline()['validation']; roles=feature_roles(features,baseline,cfg,['R0','R2'])
+    cfg = pipe.load_pipeline()['validation']
+    cfg['anchors'] = [dict(source_column='esspri__total',type='numeric',derived_from=['esspri__fatigue'])]
+    roles = feature_roles(features,baseline,cfg,['R0','R2'])
     assert roles.query("representation_id=='R0' and source_column=='esspri__total'").validation_role.iloc[0]=='derived_from_defining'
     assert roles.query("representation_id=='R2' and source_column=='esspri__total'").validation_role.iloc[0]=='independent_baseline_anchor'
     with pytest.raises(ValueError,match='Circular'): assert_independent(roles.query("validation_role=='derived_from_defining'"))
@@ -463,12 +407,14 @@ def test_circularity_includes_derived_proxies():
 
 def test_longitudinal_uses_strict_actual_post_index_dates():
     from tests.test_graph03_episode_resolution import synthetic_policy
-    cfg=synthetic_policy(pipe.load_pipeline()['validation'])
+    cfg = pipe.load_pipeline()['validation']
+    cfg['longitudinal_endpoints'] = ['pro__profad_total']
+    cfg = synthetic_policy(cfg)
     baseline=pd.DataFrame({'patient_id':['a'],'clinical_anchor_date':['2020-01-01']})
     master=pd.DataFrame({'patient_id':['a']*4,'clinical_anchor_date':['2019-12-31','2020-01-01','2020-02-01','2021-07-01'],
-        'is_clinical_baseline':[False,True,False,False],'essdai__total':[99.,88.,1.,2.]})
+        'is_clinical_baseline':[False,True,False,False],'pro__profad_total':[6.,5.,1.,2.]})
     members=pd.DataFrame({'patient_id':['a'],'community_id':['0']})
-    data=post_index_data(master,baseline,members,'essdai__total',cfg)
+    data=post_index_data(master,baseline,members,'pro__profad_total',cfg)
     assert data.value.tolist()==[1.,2.] and data.time_years.gt(0).all()
     assert data.time_years.iloc[1]>1
 
@@ -481,13 +427,8 @@ def test_release_status_rules(primary_qc,stable,mode,limitations,expected):
     assert status==expected
 
 
-def test_approved_synthetic_clinical_mfa_is_released_and_incomplete_s4_isolated(configuration,tmp_path):
+def test_unmapped_effective_labs_receive_r1_groups_and_r2_remains_provisional(configuration,tmp_path):
     cfg=configuration
-    mapping=deepcopy(cfg['clinical_domains']); mapping['mapping_review_status']='approved'
-    for row in mapping['features']:
-        row.update(approval='approved',temporal_validity='baseline',unit='SYNTHETIC_UNITS_ONLY',release_id='SYNTHETIC_TEST_ONLY')
-    cfg['clinical_domains']=mapping
-    # A missing historical S4 mapping blocks R1/S4, while R0/R2/Gower finish.
     map_path=tmp_path/'empty_s4.csv'
     pd.DataFrame(columns=['lab','s4_group','s4_subgroup','mapping_status']).to_csv(map_path,index=False)
     cfg['paths']['lab_group_map']=str(map_path)
@@ -495,7 +436,8 @@ def test_approved_synthetic_clinical_mfa_is_released_and_incomplete_s4_isolated(
     manifest,_=validate_release(result['manifest'])
     assert 'R2' in manifest['eligible_representation_ids']
     registry=pd.read_csv(result['run_dir']/'02_graph_experiment_registry.csv')
-    assert registry.query("experiment_id=='S4'").status.iloc[0]=='NOT_ESTIMABLE'
+    assert registry.query("experiment_id=='S4'").status.iloc[0]=='COMPLETE'
+    assert manifest['representations']['R2']['evidence_level']=='EXPLORATORY_PROVISIONAL'
     assert registry.query("experiment_id=='R2'").status.iloc[0]=='COMPLETE'
     weights=pd.read_csv(result['run_dir']/'02_graph_domain_weight_audit.csv')
     assert set(weights.query("representation_id=='R2'").level)=={'SUBDOMAIN','DOMAIN'}
@@ -513,7 +455,12 @@ def clinical_frames(n=90):
         'hard_assignment':True,'mapper_covered':True,'membership_tie':False,'supported':True,'structural_stability_status':'stable'})
     manifest={'eligible_representation_ids':['R0'],'release_status':'PARTIAL_OR_EXPLORATORY'}
     from tests.test_graph03_episode_resolution import synthetic_policy
-    config=synthetic_policy(pipe.load_pipeline()['validation']); config['confounders']=[]; config['effect_ci_replicates']=30
+    config = pipe.load_pipeline()['validation']
+    config.update(longitudinal_endpoints=['essdai__total','esspri__total'], confounders=[],
+        compare_populations=True, effect_ci_replicates=30)
+    config['anchors'] = [dict(source_column=name,type='numeric',unit='synthetic_units')
+                         for name in config['longitudinal_endpoints']]
+    config = synthetic_policy(config)
     features=pd.DataFrame({'representation_id':['R0'],'source_column':['pro__sf36_pcs'],'feature':['pro__sf36_pcs'],'included':[True]})
     from tests.test_graph_characterization_tiers import approve_synthetic
     for source in ['essdai__total','esspri__total']: approve_synthetic(config,source,'R0')
@@ -615,19 +562,14 @@ def test_all_observation_controls_execute_on_missing_synthetic_panel(configurati
     cfg=configuration; source=Path(cfg['paths']['integrated']); master=pd.read_parquet(source)
     rng=np.random.default_rng(772)
     for column in SOURCES:
-        master[column]=rng.normal(size=len(master))
+        master[column]=rng.uniform(.5,6,size=len(master))
         absent=rng.choice(36,5,replace=False)
         master.loc[absent,column]=np.nan
     master.to_parquet(source,index=False)
-    spec=importlib.util.spec_from_file_location('observation_fixture_pharma',GRAPH.parent/'pharma/00_profile_labs.py')
-    pharma=importlib.util.module_from_spec(spec); spec.loader.exec_module(pharma)
-    profile=tmp_path/'missing_panel_profile'/'00_pharma_lab_profile.csv'
-    cfg['paths']['pharma_candidates']=str(profile.with_name(pharma.GRAPH_CANDIDATES_NAME))
-    pharma.run(pharma.parse_args(['--integrated',str(source),'--output',str(profile)]))
     cfg['experiments'].update(observation_permutations=19,observation_cv_repeats=2)
     result=run02(cfg); manifest,path=validate_release(result['manifest'])
     registry=pd.read_csv(path.parent/'02_graph_experiment_registry.csv')
-    for identifier in ['N2a/missingness_only','N2b/administrative_only','N2c/missingness_plus_admin','N2d/domain_missingness_only','M1/value_plus_mask_sensitivity','A5/context_excluded']:
+    for identifier in ['N2a/missingness_only','N2b/administrative_only','N2c/missingness_plus_admin','N2d/domain_missingness_only']:
         row=registry.loc[registry.experiment_id.eq(identifier)].iloc[0]
         assert row.status=='COMPLETE',row.reason
     assert manifest['clinical_mapping']['selected_unmapped_count']==0
@@ -635,7 +577,7 @@ def test_all_observation_controls_execute_on_missing_synthetic_panel(configurati
     for name in ['missingness_domain_heatmap','missingness_coverage','missingness_topologies']:
         assert (path.parent/f'02_graph_{name}.png').is_file()
     masks=pd.read_csv(path.parent/'02_graph_patient_observation_masks.csv')
-    assert masks.patient_id.tolist()==master.loc[master.is_clinical_baseline,'patient_id'].tolist()
+    assert set(masks.patient_id)==set(master.loc[master.is_clinical_baseline,'patient_id'])
     sources=pd.read_csv(path.parent/'02_graph_missingness_source_manifest.csv')
     assert sources.loc[sources.included_in_mask,'clinical_domain'].ne('D09').all()
     artifact = path.parent / '02_graph_missingness_summary.csv'
@@ -643,37 +585,20 @@ def test_all_observation_controls_execute_on_missing_synthetic_panel(configurati
     validate_release(path)
 
 
-def test_transversal_variants_preserve_scientific_artifacts_and_graph03(configuration):
-    cfg=configuration
-    for key in ['run_mapper_grid','run_domain_and_family_ablations','run_negative_controls','run_structural_comparators','run_lens_distance_sensitivity']:
-        cfg['experiments'][key]=False
-    cfg['experiments']['run_observation_diagnostics']=False
-    cfg['missingness_methods']['enabled']=False
-    old = run02(cfg)
-    names = ['patient_membership', 'community_stability', 'feature_sets', 'scenario_patient_membership',
-             'representation_sensitivity_summary', 'patient_embedding', 'patient_distances', 'feature_role_manifest']
-    expected = {name: (old['run_dir'] / f'02_graph_{name}.csv').read_bytes() for name in names}
-    cfg['missingness_methods']['enabled'] = True
-    extended = run02(cfg)
-    assert old['run_dir'] == extended['run_dir']
-    assert expected == {name: (extended['run_dir'] / f'02_graph_{name}.csv').read_bytes() for name in names}
-    manifest,path,frames=read_release(cfg,extended['manifest'])
-    suite=manifest['missingness_sensitivity']
-    assert suite['graph03_defining'] is False and manifest['primary_reference_id']=='R0'
-    assert not set(suite['statuses'])&set(manifest['eligible_representation_ids'])
-    assert len(suite['artifacts'])>=28
-    factorial = suite['factorial_v3']
-    assert factorial['graph03_defining'] is False
-    assert not set(factorial['statuses']) & set(manifest['eligible_representation_ids'])
-    assert len(factorial['statuses']) == 6
-    comparisons = pd.read_csv(extended['run_dir'] / '02_graph_missingness_factorial_comparisons.csv')
-    assert len(comparisons) == 40
-    assert all(r['analysis_role']=='sensitivity' for r in manifest['sensitivity_artifacts'])
-    assert set(frames['membership'].representation_id)<=set(['R0','R1','R2','R3','R4','S0','S1','S2','S3','S4'])
-    artifact = path.parent / '02_graph_missingness_method_registry.csv'
-    artifact.unlink()
-    with pytest.raises(ValueError, match='Missing or escaping'):
-        read_release(cfg, path)
+def test_frozen_baseline_and_reconstruction_hashes_are_verified(configuration):
+    cfg = configuration
+    for key in ('run_mapper_grid','run_domain_and_family_ablations','run_negative_controls',
+                'run_structural_comparators','run_lens_distance_sensitivity','run_observation_diagnostics'):
+        cfg['experiments'][key] = False
+    result = run02(cfg)
+    manifest,path,frames = read_release(cfg,result['manifest'])
+    assert manifest['primary_reference_id']=='R0'
+    assert manifest['reconstruction_v2']['graph03_defining'] is False
+    assert set(frames['baseline_raw'].patient_id) == set(frames['baseline_selection'].patient_id)
+    selection = path.parent/'02_baseline_selection.csv'
+    selection.write_text(selection.read_text()+'\n')
+    with pytest.raises(ValueError,match='BASELINE_ARTIFACT_SHA_MISMATCH'):
+        read_release(cfg,path)
 
 
 def test_publication_rolls_back_replacements_and_prunes_only_owned_files(tmp_path, monkeypatch):

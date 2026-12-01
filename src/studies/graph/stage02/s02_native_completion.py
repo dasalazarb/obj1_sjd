@@ -8,11 +8,12 @@ import numpy as np
 import pandas as pd
 
 from . import s02_legacy as legacy
-from .s02_reconstruction import Reconstruction, validate_completion
+from .s02_reconstruction import finish_completion, project_to_support
+from .._baseline_preparation import DISCRETE
 from .s02_reconstruction_data import NotEstimable, encode_completed
 
 
-def native_completion(bundle, representation, selected, family, lab_groups, feature_to_lab, settings, seed):
+def native_completion(bundle, representation, selected, family, lab_groups, feature_to_lab, settings, seed, *, weights=None):
     if representation=='R2':
         raise NotEstimable('NO_VALIDATED_HIERARCHICAL_MFA_COMPLETION')
     if representation=='R3':
@@ -32,7 +33,8 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
     if not raw.notna().any(axis=1).all():
         raise NotEstimable('PATIENT_WITHOUT_FACTORIAL_SCORES')
     if not raw.isna().any().any():
-        return Reconstruction(raw.copy(), bundle.observed & False, [dict(event='native', reason='COMPLETE_INPUT')])
+        return finish_completion(bundle, raw.copy(), bundle, eligible, method='I5', seed=seed,
+                                 diagnostics=[dict(event='native', reason='COMPLETE_INPUT')])
     if representation=='R4':
         matrix = raw.copy()
         nominal = []
@@ -51,7 +53,7 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
         # Use the historical scaler and first-singular-value balance, and
         # recover its diagonal affine transform from observed cells only.
         transformed, _, _ = legacy.prepare_matrix(encoded, family, True, representation=='R1',
-                                                   lab_groups, feature_to_lab, scenario)
+                                                   lab_groups, feature_to_lab, scenario, weights=weights)
         center = encoded.median()
         slope = {}
         for j, name in enumerate(encoded):
@@ -98,12 +100,10 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
             continue
         else:
             estimate = rebuilt.loc[missing,info.encoded[0]].to_numpy()
-        if info.kind in {'binary','ordinal'}:
-            levels = np.asarray(info.levels)
-            good = np.isfinite(estimate)
-            estimate[good] = levels[np.abs(estimate[good,None]-levels).argmin(axis=1)]
+        if info.kind in {'binary'} | DISCRETE:
+            estimate = project_to_support(estimate, raw[source].dropna().unique())
         completed.loc[missing,source] = estimate
-    mask = validate_completion(bundle, completed, eligible)
     last = process.stdout.strip().splitlines()[-1].split() if process.stdout.strip() else []
-    return Reconstruction(completed, mask, [dict(event='native', native_method=method, inference='TRANSDUCTIVE',
-        rank=last[0] if len(last)==2 else None, missmda_version=last[1] if len(last)==2 else None)])
+    return finish_completion(bundle, completed, bundle, eligible, method='I5', seed=seed,
+        diagnostics=[dict(event='native', native_method=method, inference='TRANSDUCTIVE',
+            rank=last[0] if len(last)==2 else None, missmda_version=last[1] if len(last)==2 else None)])

@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 from scipy.stats import mannwhitneyu, fisher_exact
+from ..stage02.s02_feature_registry import CLINICAL
 from .s03_statistics import bh_qvalues, cliffs_delta, odds_ratio_2x2
 from .s03_release_reader import hard_members
 
@@ -68,8 +69,10 @@ def profile_tables(baseline,membership,roles,manifest,validation,seed):
             'n_unclassifiable_definition':'DEPRECATED_historical_missing_community_count_not_Pop',
             'n_missing_community_id':int(membership.loc[membership.representation_id.eq(identifier)].groupby('patient_id').community_id.count().eq(0).sum()),
             'stability_interpretation':'frozen_Graph02_label_not_clinical_bootstrap_robustness',
-            **{k:v for k,v in pop_counts(frame,validation['pop_column']).items() if k!='n_denominator'},
-            **{'n_all_baseline_'+k[2:]:v for k,v in pop_counts(baseline,validation['pop_column']).items() if k!='n_denominator'},
+            **({k:v for k,v in pop_counts(frame,validation['pop_column']).items() if k!='n_denominator'}
+               if validation.get('compare_populations', True) else {}),
+            **({'n_all_baseline_'+k[2:]:v for k,v in pop_counts(baseline,validation['pop_column']).items() if k!='n_denominator'}
+               if validation.get('compare_populations', True) else {}),
             'denominator_n_patients':len(baseline)})
         if members.empty:
             for source in validation['anchors']:
@@ -171,7 +174,7 @@ def clinical_domains(baseline,membership,roles,registry,manifest,minimum_cell):
     rows=[]
     if registry.empty or not {'source_column','clinical_domain'}<=set(registry):
         return pd.DataFrame([{'status':'NOT_ESTIMABLE','reason':'FROZEN_CLINICAL_DOMAIN_MAP_UNAVAILABLE'}])
-    metadata=registry.loc[registry.clinical_domain.isin([f'D{i:02d}' for i in range(1,8)])].drop_duplicates('source_column')
+    metadata=registry.loc[registry.clinical_domain.isin(CLINICAL)].drop_duplicates('source_column')
     for identifier in manifest['eligible_representation_ids']:
         members=hard_members(membership,identifier)
         data=members.merge(baseline,on='patient_id',validate='one_to_one')

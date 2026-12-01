@@ -2,8 +2,8 @@
 from argparse import ArgumentParser
 from contextlib import nullcontext
 from copy import deepcopy
-import importlib.util
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 
 import numpy as np
@@ -31,10 +31,9 @@ def add_arguments(parser: ArgumentParser):
 
 
 def synthetic_config(cfg, directory):
-    """Generate a known mixed/missing fixture through the same Pharma00 contract."""
+    """Generate a mixed Effective fixture without external clinical data."""
     cfg.pop('_semantic_source',None)
     cfg['analysis']['mode'] = 'exploratory'
-    graph = Path(__file__).parents[1]
     rng = np.random.default_rng(919)
     n = 42
     signal = np.repeat([-1.,1.],n//2)
@@ -47,13 +46,14 @@ def synthetic_config(cfg, directory):
         clinical_visit_number=1,clinical_visit=True,is_clinical_baseline=True,
         essdai__total=4+latent(1.),esspri__total=4+latent(.6),
         pro__sf36_pcs=45+3*latent(1.2),pro__sf36_mcs=50+3*latent(.8),
-        pro__fixture_category=rng.choice(['alpha','beta','gamma'],size=n),
         lab__albumin__value=4+.25*latent(.9),lab__hemoglobin__value=12+.7*latent(.7),
         ext__ocular_schirmer_min=np.maximum(0,9+3*latent(.8)),
         demo__age_at_baseline=48+7*latent(.5),demo__protocol=['protocol_a','protocol_b']*(n//2),
+        demo__age_at_visit=48+7*latent(.5), demo__race=['white','asian','black']*(n//3),
+        demo__ethnicity=['non-hispanic','hispanic']*(n//2),
         demo__sex=['female','male','female']*(n//3),pop__status=['Pop1','Pop2','Pop3']*(n//3),
     ))
-    for feature in ['lab__albumin__value','lab__hemoglobin__value','pro__sf36_pcs','ext__ocular_schirmer_min','demo__sex','pro__fixture_category']:
+    for feature in ['lab__albumin__value','lab__hemoglobin__value','pro__sf36_pcs','ext__ocular_schirmer_min','demo__sex']:
         baseline.loc[rng.choice(n,size=5,replace=False),feature] = np.nan
     follow = baseline.copy()
     follow['clinical_episode_id'] = 'follow_'+follow.clinical_episode_id
@@ -64,24 +64,10 @@ def synthetic_config(cfg, directory):
         follow.loc[rng.choice(n,size=7,replace=False),feature] = np.nan
     source = directory/'synthetic.parquet'
     pd.concat([baseline,follow],ignore_index=True).to_parquet(source,index=False)
-    profile_source = graph.parent/'pharma/00_profile_labs.py'
-    spec = importlib.util.spec_from_file_location('graph02_synthetic_pharma',profile_source)
-    pharma = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pharma)
-    profile = directory/'pharma'/'00_pharma_lab_profile.csv'
-    pharma.run(pharma.parse_args(['--integrated',str(source),'--output',str(profile)]))
-    cfg['paths'].update(integrated=str(source), pharma_candidates=str(profile.with_name(pharma.GRAPH_CANDIDATES_NAME)),
-                        baseline_metrics=str(directory/'unused.csv'))
+    cfg['paths']['integrated'] = str(source)
     for name in ('canonical','sensitivity'):
-        cfg[name]['feature_metadata']['pro__fixture_category'] = {
-            'encoding':'nominal','categories':['alpha','beta','gamma']}
         cfg[name]['mapper'].update(n_cubes=2,perc_overlap=.5,min_samples=2,minimum_node_support=2)
         cfg[name]['community_detection']['minimum_patients'] = 2
-    cfg['clinical_domains']['features'].append(dict(source_column='pro__fixture_category',
-        semantic_feature_id='pro__fixture_category',family='PRO',clinical_domain='D06',
-        subdomain='SF36_DOMAINS',role='discovery_candidate',approval='pending',
-        temporal_validity='baseline',unit='category',missingness_origin='synthetic_fixture',
-        release_id='synthetic_fixture'))
     # With the fixture, collection opportunities and direct observation are known.
     features = ['lab__albumin__value','lab__hemoglobin__value','pro__sf36_pcs']
     evidence = []
@@ -89,13 +75,12 @@ def synthetic_config(cfg, directory):
         for feature in features:
             if pd.notna(row[feature]):
                 reason, opportunity = 'OBSERVED',True
-            elif feature=='lab__albumin__value' and i%2==0:
-                reason, opportunity = 'PROTOCOL_DESIGN',False
             elif feature=='pro__sf36_pcs' and i%2==0:
                 reason, opportunity = 'POTENTIALLY_INFORMATIVE',True
             else:
                 reason, opportunity = 'INDETERMINATE',pd.NA
-            evidence.append(dict(patient_id=row.patient_id,feature=feature,applicability='APPLICABLE',
+            evidence.append(dict(patient_id=row.patient_id,clinical_episode_id=row.clinical_episode_id,
+                                  feature=feature,applicability='APPLICABLE',
                                   collection_opportunity=opportunity,missing_reason=reason))
     observation = directory/'observation.parquet'
     pd.DataFrame(evidence).to_parquet(observation,index=False)
@@ -113,12 +98,8 @@ def synthetic_config(cfg, directory):
 
 def source_fingerprints(cfg, sources, protocol):
     files = {**sources,**protocol.input}
-    for role in ('baseline_metrics','lab_group_map','clinical_release'):
+    for role in ('lab_group_map',):
         files[role] = config_path(cfg['_path'],cfg['paths'][role])
-    candidate_path = sources['pharma_candidates']
-    files['pharma_selection_audit'] = candidate_path.with_name('00_pharma_graph_lab_selection_audit.csv')
-    if not protocol.synthetic:
-        files['pharma_summary'] = candidate_path.with_name('00_pharma_profile_summary.json')
     checksums = {p:digest(p) if p.is_file() else 'SOURCE_UNAVAILABLE' for p in set(files.values())}
     return {role:checksums[path] for role,path in files.items()}
 
@@ -134,18 +115,32 @@ def run_profile(cfg, args):
     stage = 'preflight' if args.preflight_only or args.dry_run else args.stage
     protocol = load_protocol(args.config or DEFAULT_CONFIG,profile=profile,seed=args.seed,stage=stage,
                              synthetic=args.synthetic,resume=args.resume)
+    root = (args.output_dir or (common.PROJECT_ROOT/'outputs'/'graph02_reconstruction')).resolve()
     working = TemporaryDirectory(prefix='graph02-synthetic-') if protocol.synthetic else nullcontext()
     with working as scratch:
         if protocol.synthetic:
             source,observation,temporal = synthetic_config(cfg,Path(scratch))
-            protocol.input.update(effective_path=source,observation_evidence=observation,temporal_evidence=temporal)
+            fixture = root/'synthetic'/'.inputs'/fingerprint(*(digest(p) for p in (source,observation,temporal)))
+            fixture.mkdir(parents=True,exist_ok=True,mode=0o700)
+            with output_lock(fixture):
+                for artifact in (source,observation,temporal):
+                    target = fixture/artifact.name
+                    if not target.exists():
+                        with TemporaryDirectory(dir=fixture) as tmp:
+                            staged = Path(tmp)/artifact.name
+                            shutil.copyfile(artifact,staged)
+                            staged.replace(target)
+                    if digest(target) != digest(artifact):
+                        raise ValueError('SYNTHETIC_FIXTURE_SHA_MISMATCH')
+            protocol.input.update(effective_path=fixture/source.name,observation_evidence=fixture/observation.name,
+                                  temporal_evidence=fixture/temporal.name)
         elif args.input:
             protocol.input['effective_path'] = args.input.resolve()
         if path := protocol.input.get('effective_path'):
             cfg['paths']['integrated'] = str(path)
-        source_path = common.resolve_effective_longitudinal_input(config_path(cfg['_path'],cfg['paths']['integrated']))
+        source_path = config_path(cfg['_path'],cfg['paths']['integrated'])
         if not source_path.is_file() and not cfg.get('_semantic_source'):
-            raise FileNotFoundError('Graph02 requires the canonical Effective Parquet. Publish it in the authorized environment or supply --input and its matching Pharma00 profile.')
+            raise FileNotFoundError('Graph02 requires the canonical Effective Parquet. Publish it in the authorized environment or supply --input.')
         sources = resolve_sources(cfg)
         protocol.source_hashes = source_fingerprints(cfg,sources,protocol)
         cfg['_reconstruction'] = protocol
@@ -162,10 +157,9 @@ def run_profile(cfg, args):
             settings['observation_permutations'] = protocol.settings['permutations']
             settings['observation_cv_repeats'] = min(settings['observation_cv_repeats'],2)
             settings['minimum_success_fraction'] = min(.5,settings['minimum_success_fraction']) if protocol.synthetic else settings['minimum_success_fraction']
-        root = (args.output_dir or common.PROJECT_ROOT/'outputs'/'graph02_reconstruction').resolve()
         folder = 'synthetic' if protocol.synthetic else 'clinical'
         relevant = Path(__file__).parent
-        code = {p.name:digest(p) for p in sorted(relevant.glob('s02_*')) if p.is_file()}
+        code = {p.name:digest(p) for p in sorted([*relevant.glob('s02_*'), *relevant.parent.glob('_*.py')]) if p.is_file()}
         run_id = fingerprint(protocol.source_hashes,cfg['_config_sha256'],protocol.sha256,profile,
                              protocol.seed,git_commit(),code,dependency_versions())[:24]
         if protocol.resume:

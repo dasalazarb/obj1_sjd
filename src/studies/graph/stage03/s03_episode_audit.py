@@ -125,9 +125,18 @@ def resolve_endpoint_episodes(master, baseline, endpoint, config):
     visits = visits.merge(index, on='patient_id', validate='many_to_one')
     visits['time_years'] = (visits.visit_date-visits.index_date).dt.total_seconds()/(365.25*86400)
     visits = visits.loc[visits.time_years.gt(0)].copy()
+    if index_field in visits and index_field!=date:
+        episode_dates = pd.to_datetime(visits[index_field], errors='coerce', utc=True)
+        visits = visits.loc[episode_dates.gt(visits.index_date)].copy()
     flag = config.get('baseline_flag')
     if flag in visits:
         visits = visits.loc[~visits[flag].fillna(False).astype(bool)].copy()
+    if 'clinical_visit' in visits:
+        visits = visits.loc[visits.clinical_visit.ne(False)].copy()
+    if 'clinical_episode_id' in visits and 'clinical_episode_id' in baseline:
+        selected_ids = baseline.set_index('patient_id').clinical_episode_id
+        selected = visits.patient_id.map(selected_ids).astype('string')
+        visits = visits.loc[~visits.clinical_episode_id.astype('string').eq(selected).fillna(False)].copy()
     unresolved = pd.concat(exclusions, ignore_index=True) if exclusions else raw.iloc[:0].assign(reason=pd.Series(dtype=str))
     if not unresolved.empty:
         unresolved = unresolved.merge(index, on='patient_id', validate='many_to_one')
@@ -168,5 +177,8 @@ def resolve_endpoint_episodes(master, baseline, endpoint, config):
 
 
 def resolve_all_endpoints(master, baseline, config):
+    endpoints = list(config['longitudinal_endpoints'])
+    if config.get('compare_populations', True) and config.get('pop_column'):
+        endpoints.append(config['pop_column'])
     return {endpoint:resolve_endpoint_episodes(master,baseline,endpoint,config)
-            for endpoint in dict.fromkeys([*config['longitudinal_endpoints'],config['pop_column']])}
+            for endpoint in dict.fromkeys(endpoints)}

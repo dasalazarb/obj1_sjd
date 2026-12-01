@@ -266,6 +266,16 @@ def select_features(all_values: dict[str, pd.Series], families: dict[str, str],
                     scenario: str, config: dict, manifest: pd.DataFrame
                     ) -> tuple[dict[str, pd.Series], pd.DataFrame, pd.DataFrame]:
     settings = SCENARIOS[scenario]
+    if 'threshold' in manifest:
+        # Domain coverage and construct redundancy were applied before baseline
+        # reassignment and once again on the selected visits.
+        if len(all_values) < 2:
+            raise ValueError(f"{scenario} has fewer than two features after selection")
+        audit = pd.DataFrame([
+            dict(feature=name, family=families[name], coverage_before=series.notna().mean(),
+                 included_after_coverage_filter=True, exclusion_reason='')
+            for name, series in all_values.items()])
+        return dict(all_values), audit, pd.DataFrame(columns=['feature_removed', 'feature_kept'])
     values = dict(all_values)
     if settings["coverage"]:
         values, audit = coverage_filter(values, families, config)
@@ -391,7 +401,7 @@ def _first_singular_value(block: np.ndarray, name: str) -> float:
 
 
 def scale_mfa_block(block: pd.DataFrame, block_name: str, *,
-                    allow_zero: bool = False) -> tuple[np.ndarray, float]:
+                    allow_zero: bool = False, weights=None) -> tuple[np.ndarray, float]:
     medians = block.median(axis=0)
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise BlockNotEstimable(f"{block_name}: features lack a finite median")
@@ -399,6 +409,8 @@ def scale_mfa_block(block: pd.DataFrame, block_name: str, *,
     if not np.isfinite(filled).all():
         raise BlockNotEstimable(f"{block_name}: invalid non-finite input after imputation")
     scaled = RobustScaler().fit_transform(filled)
+    if weights:
+        scaled *= [weights.get(column,1.) for column in block]
     sigma1 = _first_singular_value(scaled, block_name)
     if sigma1 == 0:
         if allow_zero:
@@ -418,7 +430,7 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
                    lab_group_balance: bool = False,
                    lab_group_by_lab: dict[str, str] | None = None,
                    feature_to_lab: dict[str, str] | None = None,
-                   scenario: str = "") -> tuple[np.ndarray, list[str], pd.DataFrame]:
+                   scenario: str = "", *, weights=None) -> tuple[np.ndarray, list[str], pd.DataFrame]:
     """Refit imputation and MFA; constant LAB groups contribute zero, never epsilon."""
     blocks, names, audit = [], [], []
     if lab_group_balance and not any(families.get(name) == "LAB" for name in raw):
@@ -454,7 +466,7 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
                 for group in sorted(grouped):
                     group_columns = grouped[group]
                     try:
-                        weighted, sigma = scale_mfa_block(raw[group_columns], f"LAB_GROUP:{group}", allow_zero=True)
+                        weighted, sigma = scale_mfa_block(raw[group_columns], f"LAB_GROUP:{group}", allow_zero=True, weights=weights)
                     except (BlockNotEstimable, np.linalg.LinAlgError):
                         record("LAB_GROUP", group, group_columns, np.nan, "invalid")
                         raise
@@ -472,13 +484,15 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
                 for row in audit[group_audit_start:]:
                     row["effective_weight"] *= 1.0 / sigma
             elif balance:
-                scaled, sigma = scale_mfa_block(raw[columns], family)
+                scaled, sigma = scale_mfa_block(raw[columns], family, weights=weights)
                 active = 1
             else:
                 medians = raw[columns].median(axis=0)
                 if not np.isfinite(medians.to_numpy(dtype=float)).all():
                     raise BlockNotEstimable("Features lack a finite median")
                 scaled = RobustScaler().fit_transform(raw[columns].fillna(medians))
+                if weights:
+                    scaled *= [weights.get(column,1.) for column in columns]
                 if _first_singular_value(scaled, "ALL") == 0:
                     raise BlockNotEstimable("ALL: ZERO_VARIANCE_BLOCK; no active signal")
                 sigma = np.nan
@@ -508,7 +522,7 @@ def fit_embedding(raw: pd.DataFrame, families: dict[str, str], scenario: str,
     transformed, names, balance_audit = prepare_matrix(
         raw, families, SCENARIOS[scenario]["balance"],
         SCENARIOS[scenario]["lab_group_balance"], lab_group_by_lab,
-        feature_to_lab, scenario)
+        feature_to_lab, scenario, weights=config.get('construct_weights'))
     try:
         max_possible = min(len(raw) - 1, transformed.shape[1])
         if max_possible < 2:
@@ -669,9 +683,8 @@ def bootstrap_stability(all_values: dict[str, pd.Series], families: dict[str, st
     return BootstrapResult(matches, requested, success, minimum, audit, block_audit)
 
 
-def patient_membership(scenario: str, baseline: pd.DataFrame, mapped: dict) -> pd.DataFrame:
+def patient_membership(scenario: str, baseline: pd.DataFrame, mapped: dict, *, include_population=True) -> pd.DataFrame:
     """Create the common patient-level assignment contract for one scenario."""
-    pop_column = resolve_concept(baseline, "pop")
     hard, probabilities = mapped["hard"], mapped["probabilities"]
     result = pd.DataFrame({
         "scenario": scenario, "patient_id": baseline["patient_id"].to_numpy(),
@@ -681,8 +694,9 @@ def patient_membership(scenario: str, baseline: pd.DataFrame, mapped: dict) -> p
                                 if np.isfinite(value) else False for value in hard],
         "max_community_membership": (probabilities.max(axis=1)
                                      if probabilities.shape[1] else np.nan),
-        "baseline_pop": baseline[pop_column].to_numpy(),
     })
+    if include_population:
+        result["baseline_pop"] = baseline[resolve_concept(baseline, "pop")].to_numpy()
     for community in range(probabilities.shape[1]):
         result[f"pi_community_{community}"] = probabilities[:, community]
     return result

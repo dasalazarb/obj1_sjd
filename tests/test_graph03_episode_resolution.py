@@ -20,8 +20,9 @@ def synthetic_policy(config, keys=None):
 
 
 def fixture():
-    cfg=synthetic_policy(pipe.load_pipeline()['validation'],['clinical_episode_id'])
-    cfg['longitudinal_endpoints']=['essdai__total','esspri__total']; cfg['confounders']=[]
+    config = pipe.load_pipeline()['validation']
+    config.update(longitudinal_endpoints=['essdai__total','esspri__total'], confounders=[], compare_populations=True)
+    cfg = synthetic_policy(config,['clinical_episode_id'])
     baseline=pd.DataFrame(dict(patient_id=['invented_a','invented_b'],clinical_anchor_date=['2020-01-01']*2,pop__status=['Pop1','Pop2']))
     master=pd.DataFrame(dict(patient_id=['invented_a']*5+['invented_b'],
         clinical_episode_id=['pre','base','v1','v1','v2','v3'],
@@ -192,3 +193,22 @@ def test_unavailable_date_field_is_not_estimable_not_an_unhandled_timezone_error
     else: master=master.drop(columns=column)
     result=resolve_endpoint_episodes(master,baseline,'essdai__total',cfg)
     assert result.reason=='ENDPOINT_OR_INDEX_DATE_UNAVAILABLE' and result.observations.empty
+
+
+
+def test_selected_episode_is_excluded_even_with_a_later_measurement_date():
+    config = pipe.load_pipeline()['validation']
+    endpoint = 'pro__profad_total'
+    config['longitudinal_endpoints'] = [endpoint]
+    config = synthetic_policy(config, ['clinical_episode_id'])
+    config['temporal_resolution']['endpoint_policies'][endpoint]['date_field'] = 'measurement_date'
+    baseline = pd.DataFrame({'patient_id':['p'], 'clinical_episode_id':['selected'],
+                             'clinical_anchor_date':['2020-02-01']})
+    master = pd.DataFrame({'patient_id':['p']*4,
+        'clinical_episode_id':['original','selected','admin','follow'],
+        'measurement_date':['2020-01-01','2020-02-02','2020-03-01','2020-04-01'],
+        'clinical_visit':[True, True, False, True], endpoint:[1., 2., 3., 4.]})
+    result = resolve_all_endpoints(master,baseline,config)
+    assert set(result) == {endpoint}
+    assert result[endpoint].observations.clinical_episode_id.tolist() == ['follow']
+    assert result[endpoint].observations.time_years.iloc[0] == pytest.approx(60/365.25)

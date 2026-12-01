@@ -1,4 +1,5 @@
 """Baseline observation process diagnostics; never infer disease or MCAR/MAR/MNAR."""
+from .s02_feature_registry import CLINICAL
 import numpy as np
 import pandas as pd
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, pairwise_distances, roc_auc_score
@@ -301,7 +302,8 @@ def run_observation_diagnostics(raw, registry, baseline, reference, config, sett
     save_table(run_dir/'02_graph_missingness_by_community.csv',grouped_observation(mask,labels,minimum))
     save_table(run_dir/'02_graph_missingness_by_coverage.csv',grouped_observation(mask,pd.Series(reference['covered'],index=mask.index).map({True:'covered',False:'uncovered'}),minimum))
     pop=next((c for c in ['pop__status','pop_status'] if c in baseline),None)
-    save_table(run_dir/'02_graph_missingness_by_pop.csv',grouped_observation(mask,baseline[pop],minimum) if pop else [dict(status='NOT_ESTIMABLE',reason='SOURCE_UNAVAILABLE')])
+    if pop:
+        save_table(run_dir/'02_graph_missingness_by_pop.csv',grouped_observation(mask,baseline[pop],minimum))
     patterns=mask.astype(int).astype(str).agg(''.join,axis=1).value_counts()
     save_table(run_dir/'02_graph_missingness_pattern_summary.csv',[
         dict(n_patients=int(count),n_patterns=int((patterns==count).sum()),pattern_identity='suppressed_patient_privacy',status='COMPLETE' if count>=minimum else 'NOT_ESTIMABLE',reason='' if count>=minimum else 'SMALL_PUBLICATION_CELL') for count in sorted(patterns.unique())])
@@ -335,7 +337,7 @@ def run_observation_diagnostics(raw, registry, baseline, reference, config, sett
             comparisons.append(record(identifier,'observation_control','NOT_ESTIMABLE',str(exc)))
     # Same fixed baseline universe, with explicit alternative panels; these do
     # not replace the principal R0-selected clinical mask or choose a graph.
-    clinical_domains={f'D{i:02d}' for i in range(1,8)}
+    clinical_domains=CLINICAL
     panels=[('clinical_core',clinical_domains)]+[(domain,{domain}) for domain in sorted(set(source.clinical_domain)&clinical_domains)]
     panel_rows=[]
     for name,domains in panels:
