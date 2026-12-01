@@ -3,12 +3,12 @@ import numpy as np
 import pandas as pd
 import pytest
 from temporal_spline_fixtures import fixture, evaluated
-from src.block_A.temporal_spline_config import SplineConfig
-from src.block_A.temporal_spline_feasibility import evaluate
-from src.block_A.temporal_spline_models import fit_family
-from src.block_A.temporal_spline_contrasts import characterize
-from src.block_A.temporal_spline_inference import adjust_fdr, separation_intervals
-from src.block_A.secondary_trajectory_analysis import ContractError
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models import fit_family
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import characterize
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr, separation_intervals
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError
 
 
 def test_six_pairs_distinct_estimands_and_joint_bands():
@@ -80,7 +80,7 @@ def test_unsupported_semantics_inventory_without_models(kwargs):
 
 
 def test_sup_t_null_coverage_and_reproducibility():
-    from src.block_A.temporal_spline_inference import simultaneous_critical
+    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import simultaneous_critical
     rng = np.random.default_rng(1710)
     gradients = rng.normal(size=(90, 8))
     cov = np.eye(8)
@@ -93,8 +93,8 @@ def test_sup_t_null_coverage_and_reproducibility():
 
 
 def test_patient_bootstrap_shortlist_uses_same_family(monkeypatch):
-    import src.block_A.temporal_spline_models as models
-    from src.block_A.temporal_spline_sensitivity import bootstrap_patients
+    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
+    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import bootstrap_patients
     # GEE provides a deterministic quick validation; each resample retains full histories.
     def no_mixed(*args, **kwargs):
         raise np.linalg.LinAlgError('use robust family for bootstrap validation')

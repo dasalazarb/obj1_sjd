@@ -4,11 +4,11 @@ import pandas as pd
 import pytest
 
 from secondary_comparison_fixtures import synthetic
-from src.block_A.secondary_comparison_config import ComparisonConfig
-from src.block_A.secondary_comparison_feasibility import feasibility
-from src.block_A.secondary_comparison_descriptive import changes, profiles
-from src.block_A.secondary_comparison_contract import inference_frame
-from src.block_A.secondary_trajectory_analysis import support_table
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_config import ComparisonConfig
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_feasibility import feasibility
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_descriptive import changes, profiles
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_contract import inference_frame
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import support_table
 
 
 def test_support_matches_step15_and_gate_keeps_four_groups():

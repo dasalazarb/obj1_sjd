@@ -159,6 +159,12 @@ validation does not establish real-cohort or institutional closure.
 - `src/`: analysis and processing scripts
 - `outputs/`: generated results
 
+Block A commands live in `src/block_A/`. Their helper modules live in
+`src/block_A/_internal/`, with one directory per owning command. Each directory
+uses the script's filename stem with a leading underscore so Python can import it.
+For example, `13_disease_activity_progression.py` uses
+`_internal/_13_disease_activity_progression/`.
+
 ## Important note
 
 Do not edit the original raw data. Keep all changes reproducible through scripts.

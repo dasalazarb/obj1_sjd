@@ -6,14 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 from temporal_spline_fixtures import cli, fixture, evaluated
-from src.block_A.secondary_trajectory_analysis import ContractError
-from src.block_A.temporal_spline_config import SplineConfig, C_SUPPORT_POLICY, VERSION, ANALYSIS_ROLE
-from src.block_A.temporal_spline_contract import metadata
-from src.block_A.temporal_spline_design import FrozenBasis
-from src.block_A.temporal_spline_feasibility import evaluate
-from src.block_A.temporal_spline_outputs import annotate, directories, preflight, safe_table
-from src.block_A.temporal_spline_results import classify, TEST_MODELS
-from src.block_A.temporal_spline_inference import adjust_fdr
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig, C_SUPPORT_POLICY, VERSION, ANALYSIS_ROLE
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import metadata
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_design import FrozenBasis
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import annotate, directories, preflight, safe_table
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_results import classify, TEST_MODELS
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr
 
 
 def meta_for(spec, cfg, total):
@@ -62,7 +62,7 @@ def two_date_histories(n=26):
 
 @pytest.mark.parametrize('threshold,domain', [(3, 'labs'), (5, 'serology')])
 def test_short_individual_histories_allow_identifiable_C(threshold, domain, monkeypatch):
-    import src.block_A.temporal_spline_models as models
+    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
     monkeypatch.setattr(models, 'mixed_fit', lambda *a: (_ for _ in ()).throw(ValueError('GEE validation')))
     data, groups, spec = two_date_histories()
     data['threshold_abs'] = threshold
@@ -107,8 +107,8 @@ def test_four_points_with_span_under_year_rejected():
 
 
 def test_two_regions_two_windows_are_sufficient_and_gaps_unpublished(monkeypatch):
-    import src.block_A.temporal_spline_models as models
-    from src.block_A.temporal_spline_contrasts import characterize
+    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
+    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import characterize
     monkeypatch.setattr(models, 'mixed_fit', lambda *a: (_ for _ in ()).throw(ValueError('GEE validation')))
     ev, spec, cfg = restricted_support(1.25)
     gate = ev['gate']
@@ -143,7 +143,7 @@ def test_invalid_C_design_blocks_C_without_blocking_AB(monkeypatch, failure):
 
 @pytest.mark.parametrize('failure', ['covariance', 'convergence', 'B_failure'])
 def test_fit_failures_never_publish_C_tests(monkeypatch, failure):
-    import src.block_A.temporal_spline_models as models
+    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
     monkeypatch.setattr(models, 'mixed_fit', lambda *a: (_ for _ in ()).throw(ValueError('GEE validation')))
     original = models.gee_fit
     def bad_fit(y, matrix, ids, binary):
@@ -170,7 +170,7 @@ def test_fit_failures_never_publish_C_tests(monkeypatch, failure):
 
 
 def test_AB_retained_and_numerically_unchanged_by_annotation(monkeypatch):
-    import src.block_A.temporal_spline_models as models
+    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
     monkeypatch.setattr(models, 'mixed_fit', lambda *a: (_ for _ in ()).throw(ValueError('GEE validation')))
     data, groups, spec = fixture(n=14)
     cfg = SplineConfig(simulations=600, grid_step=1.5)
@@ -275,8 +275,8 @@ def test_local_support_counts_distinct_patients_at_every_published_point():
 
 
 def test_homonym_sensitivity_matches_only_same_canonical_outcome():
-    from src.block_A.temporal_spline_sensitivity import consistency
-    from src.block_A.temporal_spline_outputs import TABLES
+    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import consistency
+    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import TABLES
     rows = []
     for domain, p in [('labs', .01), ('serology', .20)]:
         for threshold in (3, 5):

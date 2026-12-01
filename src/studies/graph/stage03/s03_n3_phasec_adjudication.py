@@ -57,6 +57,7 @@ LINEAGE = {
         'biopsy_pathology__f_score', 'numeric_parse;discordant_delimited_results_masked'),
 }
 LAB_REFERENCE = 'src/block_A/01_serological_profile.py:select_episode_analytes'
+OBSERVED_PATTERNS_SOURCE = 'src/block_A/_internal/_13_disease_activity_progression/observed_patterns.py'
 DOCUMENTARY_FILES = [
     'src/studies/graph/stage03/s03_construct_validation.py',
     'src/studies/graph/stage03/s03_n3_candidate_audit.py',
@@ -68,7 +69,7 @@ DOCUMENTARY_FILES = [
     'src/block_A/01_serological_profile.py',
     'src/block_A/10_build_integrated_longitudinal_dataset.py',
     'src/block_A/11_integrated_baseline_characterization.py',
-    'src/block_A/observed_patterns.py', 'src/00_build_visit_spine.py',
+    OBSERVED_PATTERNS_SOURCE, 'src/00_build_visit_spine.py',
     'src/studies/_shared.py', 'src/studies/graph/stage02/s02_missingness.py',
     'src/studies/graph/stage03/s03_profiles.py',
     'src/studies/graph/stage03/s03_n3_phasec_adjudication.py',

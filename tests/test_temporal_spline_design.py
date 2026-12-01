@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from src.block_A.temporal_spline_design import FrozenBasis
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_design import FrozenBasis
 from temporal_spline_fixtures import evaluated
 
 

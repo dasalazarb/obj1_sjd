@@ -2137,10 +2137,10 @@ def write_output_manifest(dirs, root):
 def main(args=None):
     args = args or parse_args()
     if getattr(args, "explainwhy_inclusive_main", False):
-        from src.block_A.explainwhy_inclusive_run import run_inclusive
+        from src.block_A._internal._14_risk_factors_progression.explainwhy_inclusive_run import run_inclusive
         return run_inclusive(args, sys.modules[__name__])
     if getattr(args, "explainwhy_audit_only", False):
-        from src.block_A.explainwhy_feasibility import run_feasibility_audit
+        from src.block_A._internal._14_risk_factors_progression.explainwhy_feasibility import run_feasibility_audit
         decisions = run_feasibility_audit(args, sys.modules[__name__])
         print(decisions.to_string(index=False))
         if decisions.loc[decisions.gate.eq("G0"), "status"].eq("BLOCKED").any():

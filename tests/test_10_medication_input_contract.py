@@ -2,9 +2,9 @@ import json
 import pandas as pd
 import pytest
 from medications_synthetic import sources,producer
-from src.block_A._internal.step10_medications import load_contract
-from src.block_A._internal.medications.persistence import manifest_path,sha256
-from src.block_A._internal.medications.contracts import COLUMNS
+from src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_medications import load_contract
+from src.block_A._internal._08_build_medications.persistence import manifest_path,sha256
+from src.block_A._internal._08_build_medications.contracts import COLUMNS
 
 
 def test_reader_only_opens_contract_manifest_lock_and_configured_spine(tmp_path,monkeypatch):

@@ -1436,7 +1436,7 @@ def main(args=None):
     if getattr(args, "observed_patterns_v2", False) and getattr(args, "legacy_only", False):
         raise ValueError("--observed-patterns-v2 and --legacy-only cannot be combined")
     if getattr(args, "observed_patterns_v2", False):
-        from src.block_A.observed_patterns_v2 import run_observed_patterns_v2
+        from src.block_A._internal._13_disease_activity_progression.observed_patterns_v2 import run_observed_patterns_v2
         return run_observed_patterns_v2(args, sys.modules[__name__])
     tables = args.output_root/"outputs/tables/blockA"/STEM
     figures = args.output_root/"outputs/figures/blockA"/STEM
@@ -1512,7 +1512,7 @@ def main(args=None):
 
     prog = patient_progression(df)
     write_absolute_change_outputs(df, prog, tables, figures, qc, analytic)
-    from src.block_A.observed_patterns import write_observed_pattern_outputs
+    from src.block_A._internal._13_disease_activity_progression.observed_patterns import write_observed_pattern_outputs
     write_observed_pattern_outputs(df, baseline, build_patient_absolute_change_endpoints(df),
         tables, figures, qc, analytic, getattr(args, "input_origin", "canonical"))
     prog.to_csv(tables/"13_essdai_baseline_to_last_status.csv", index=False)
@@ -1644,7 +1644,7 @@ def main(args=None):
         "n_official_baselines": len(base_rows), "baseline_essdai_available": int(base_rows[ESSDAI].notna().sum()),
         "baseline_essdai_missing": int(base_rows[ESSDAI].isna().sum()), **pop_checks}]).to_csv(qc/"13_progression_qc.csv", index=False)
     if not getattr(args, "legacy_only", False):
-        from src.block_A.observed_patterns_v2 import write_observed_pattern_outputs_v2
+        from src.block_A._internal._13_disease_activity_progression.observed_patterns_v2 import write_observed_pattern_outputs_v2
         write_observed_pattern_outputs_v2(
             df, baseline, build_patient_absolute_change_endpoints(df), args.output_root,
             input_origin=getattr(args, "input_origin", "canonical"),

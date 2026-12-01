@@ -21,18 +21,18 @@ import pandas as pd
 import scipy
 import statsmodels
 import common
-from src.block_A.secondary_trajectory_analysis import ContractError, fixed_groups
-from src.block_A.temporal_spline_config import VERSION, STEM, C_SUPPORT_POLICY, BASIS_SPECIFICATIONS, SplineConfig
-from src.block_A.temporal_spline_contract import (
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, fixed_groups
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import VERSION, STEM, C_SUPPORT_POLICY, BASIS_SPECIFICATIONS, SplineConfig
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import (
     code_paths, fingerprints, git_identity, load_inputs, measurements, metadata, sample_fingerprint, verify_unchanged,
 )
-from src.block_A.temporal_spline_feasibility import evaluate
-from src.block_A.temporal_spline_models import fit_family
-from src.block_A.temporal_spline_sensitivity import bootstrap_patients
-from src.block_A.temporal_spline_outputs import (
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models import fit_family
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import bootstrap_patients
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import (
     artifact_manifest, preflight, install_bundle, write_manifest, write_table,
 )
-from src.block_A import temporal_spline_validation as v
+from src.block_A._internal._17_validate_temporal_heterogeneity import temporal_spline_validation as v
 
 
 def parse_args(argv=None):

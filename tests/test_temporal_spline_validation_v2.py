@@ -8,8 +8,8 @@ import pytest
 
 from test_temporal_spline_validation import fake_fit, candidate
 from temporal_spline_fixtures import evaluated
-from src.block_A import temporal_spline_validation as v
-from src.block_A.temporal_spline_sensitivity import resample_patients
+from src.block_A._internal._17_validate_temporal_heterogeneity import temporal_spline_validation as v
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import resample_patients
 
 
 @pytest.mark.parametrize('model', list('ABC'))

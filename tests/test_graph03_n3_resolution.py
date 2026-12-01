@@ -418,6 +418,18 @@ def test_code_drift_reports_and_blocks_or_rejects(tmp_path):
         run(paths, tmp_path / 'rejected')
 
 
+def test_code_provenance_resolves_pre_move_observed_patterns_path(monkeypatch):
+    legacy_path = 'src/block_A/observed_patterns.py'
+    current_path = D.OBSERVED_PATTERNS_SOURCE
+    monkeypatch.setattr(D, 'CODE_FILES', [current_path])
+    before = '0' * 64
+    rows = D._code_provenance(ROOT, {'phasec_qc': {'documentary_source_sha256': {legacy_path: before}}})
+    assert len(rows) == 1
+    assert rows[0]['relative_path'] == current_path
+    assert rows[0]['phasec_recorded_sha256'] == before
+    assert rows[0]['code_drift_status'] == 'CHANGED'
+
+
 @pytest.mark.skip(reason='Archived Graph03 N3 workflow. Run this test at tag graph03-n3-prearchive-2026-11-24.')
 def test_no_fit_refit_projection_or_pipeline_imports_and_cli_explains_missing_dependency(tmp_path, monkeypatch):
     script = ROOT / 'src/studies/graph/03d_graph_n3_resolution_preflight.py'

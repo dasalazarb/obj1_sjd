@@ -17,11 +17,11 @@ import pandas as pd
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 import common
-from src.block_A._internal.medications import contracts, source_inputs
-from src.block_A._internal.medications.episode_linkage import match
-from src.block_A._internal.medications.episode_features import build
-from src.block_A._internal.medications.persistence import publish, sha256, manifest_path
-from src.block_A._internal.step10_medications import load_contract
+from src.block_A._internal._08_build_medications import contracts, source_inputs
+from src.block_A._internal._08_build_medications.episode_linkage import match
+from src.block_A._internal._08_build_medications.episode_features import build
+from src.block_A._internal._08_build_medications.persistence import publish, sha256, manifest_path
+from src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_medications import load_contract
 
 
 def run(args):
@@ -34,7 +34,7 @@ def run(args):
     if not key_path.is_file(): raise FileNotFoundError('Existing compatible HMAC key required: --pseudonym-key')
     secret=key_path.read_bytes()
     if len(secret)<32: raise ValueError('HMAC key must contain at least 32 bytes')
-    from src.block_A._internal.medications.documentation import pseudonym
+    from src.block_A._internal._08_build_medications.documentation import pseudonym
     key_check=args.audit_root/'restricted/08_key_compatibility.json'
     if key_check.is_file() and json.loads(key_check.read_text()).get('scope')!=pseudonym(secret,'compatibility','08-medications'):
         raise ValueError('pseudonym key changed; use the original compatible key or a separate reviewed audit root')
@@ -54,7 +54,7 @@ def run(args):
             raise ValueError('validated reuse requires medication CSV; run --force-rebuild')
         prior=json.loads(manifest_path(args.output).read_text())
         key_check=args.audit_root/'restricted/08_key_compatibility.json'
-        from src.block_A._internal.medications.documentation import pseudonym
+        from src.block_A._internal._08_build_medications.documentation import pseudonym
         if (prior.get('inputs_sha256')!=fingerprints or not key_check.is_file()
                 or json.loads(key_check.read_text()).get('scope')!=pseudonym(secret,'compatibility','08-medications')):
             raise ValueError('validated inputs or pseudonym key changed; force rebuild after review')
@@ -99,7 +99,7 @@ def run(args):
         n_unresolved_episode_candidate_relations=len(unresolved),
         n_unresolved_candidate_documents=int(unresolved.documentation_record_id.nunique()),
         analytic_names_only_validated_canonical=True)
-    from src.block_A._internal.medications.dates import exact_day
+    from src.block_A._internal._08_build_medications.dates import exact_day
     unassigned=catalog.loc[~catalog.documentation_record_id.isin(links.documentation_record_id)].copy()
     unassigned['unassigned_reason']=[
         'original_nonclinical_episode' if r.source_kind=='CTDB' else
@@ -138,8 +138,8 @@ def run(args):
         'confirmed_medication_exposure':False,'consent_is_not_medication_date':True,
         'qc':qc}
     publish(features,manifest,args.output,tables,qc,args.audit_root)
-    from src.block_A._internal.medications.persistence import private_json
-    from src.block_A._internal.medications.documentation import pseudonym
+    from src.block_A._internal._08_build_medications.persistence import private_json
+    from src.block_A._internal._08_build_medications.documentation import pseudonym
     private_json(args.audit_root/'restricted/08_key_compatibility.json',
                  {'scope':pseudonym(secret,'compatibility','08-medications')})
     return dict(qc,status='published')

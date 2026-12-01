@@ -19,19 +19,19 @@ import numpy as np
 import pandas as pd
 import statsmodels
 import common
-from src.block_A.secondary_trajectory_analysis import ContractError, WARNINGS, fixed_groups
-from src.block_A.secondary_comparison_config import STEM, VERSION, load_config
-from src.block_A.secondary_comparison_contract import (
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, WARNINGS, fixed_groups
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_config import STEM, VERSION, load_config
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_contract import (
     code_paths, fingerprints, git_identity, inference_frame, load_inputs, measurements, metadata, verify_unchanged,
 )
-from src.block_A.secondary_comparison_feasibility import feasibility
-from src.block_A.secondary_comparison_descriptive import changes, profiles
-from src.block_A.secondary_comparison_models import longitudinal
-from src.block_A.secondary_comparison_sensitivity import adjust_tests, discovery, scenarios, threshold_consistency
-from src.block_A.secondary_comparison_outputs import (
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_feasibility import feasibility
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_descriptive import changes, profiles
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_models import longitudinal
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_sensitivity import adjust_tests, discovery, scenarios, threshold_consistency
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_outputs import (
     artifact_manifest, directories, install_bundle, preflight, write_manifest, write_table,
 )
-from src.block_A import secondary_comparison_figures as figures
+from src.block_A._internal._16_compare_secondary_trajectories import secondary_comparison_figures as figures
 
 
 def parse_args(argv=None):

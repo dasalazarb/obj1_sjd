@@ -9,14 +9,14 @@ import pandas as pd
 import pytest
 from PIL import Image
 
-from src.block_A import intermittent_medication_analysis as a
-from src.block_A import observed_patterns_v2 as v2
-from src.block_A.secondary_trajectory_analysis import ContractError, sha256
-from src.block_A._internal.medications import contracts
-from src.block_A._internal.medications.documentation import pseudonym
-from src.block_A._internal.medications.episode_linkage import match
-from src.block_A._internal.medications.episode_features import build
-from src.block_A._internal.medications.persistence import publish, private_json
+from src.block_A._internal._15_intermittent_essdai_medication_review import intermittent_medication_analysis as a
+from src.block_A._internal._13_disease_activity_progression import observed_patterns_v2 as v2
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, sha256
+from src.block_A._internal._08_build_medications import contracts
+from src.block_A._internal._08_build_medications.documentation import pseudonym
+from src.block_A._internal._08_build_medications.episode_linkage import match
+from src.block_A._internal._08_build_medications.episode_features import build
+from src.block_A._internal._08_build_medications.persistence import publish, private_json
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -145,7 +145,7 @@ def data(u, k=3):
 
 
 def a_verified(u):
-    from src.block_A.secondary_trajectory_analysis import verified_manifest
+    from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import verified_manifest
     return verified_manifest(u["manifest"], u["patterns"], u["integrated"], u["baseline"], "synthetic_validation")
 
 
@@ -355,7 +355,7 @@ def test_empty_documentation_is_unknown_and_explicit_in_denominators(upstream):
 
 
 def test_failed_render_rolls_back_entire_private_run(upstream, tmp_path, monkeypatch):
-    from src.block_A import intermittent_medication_figures as figures
+    from src.block_A._internal._15_intermittent_essdai_medication_review import intermittent_medication_figures as figures
     def broken(*args, **kwargs):
         raise RuntimeError("synthetic rendering failure")
     monkeypatch.setattr(figures, "timeline", broken)

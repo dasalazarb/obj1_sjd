@@ -265,7 +265,7 @@ def protocol(value):
     return "unverified_protocol" if present(value) else "protocol_missing"
 
 
-from src.block_A._internal.medications.dates import parse_date
+from src.block_A._internal._08_build_medications.dates import parse_date
 
 
 def compare_dates(left, right):

@@ -1,6 +1,6 @@
 # Step 08 medication documentation contract
 
-`src/block_A/08_build_medications.py` is the sole productive Step 08 entrypoint. It reads the recovered cohort-filtered BTRIS 11D/15D CSVs, the longitudinal cohort, original CTDB visits and row map, and both authoritative Step 00 spines. It does not read Step 10 or import archived scripts. Productive functions under `_internal/medications/` reuse the audited identifier normalization, HMAC namespaces, literal CTDB slot definitions, classification and duplicate/date QC rules.
+`src/block_A/08_build_medications.py` is the sole productive Step 08 entrypoint. It reads the recovered cohort-filtered BTRIS 11D/15D CSVs, the longitudinal cohort, original CTDB visits and row map, and both authoritative Step 00 spines. It does not read Step 10 or import archived scripts. Productive functions under `_internal/_08_build_medications/` reuse the audited identifier normalization, HMAC namespaces, literal CTDB slot definitions, classification and duplicate/date QC rules.
 
 The existing NIH HMAC key is required. A missing/short key or a changed key scope fails; no key is generated. Supply `--pseudonym-key` pointing to the established protected key when moving from an older audit root. Reconcile its scope with that root before the first NIH run.
 

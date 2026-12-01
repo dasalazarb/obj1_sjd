@@ -6,14 +6,14 @@ import json
 import math
 from collections import Counter
 import numpy as np
-from src.block_A.temporal_spline_validation import (
+from src.block_A._internal._17_validate_temporal_heterogeneity.temporal_spline_validation import (
     target_family, target_values, original_times, supported_times, family_name,
     simultaneous_critical, fit_fixed_family,
 )
 
 def bootstrap_summary(evaluation, fit, spec, cfg, seed=None):
     """Fixed-family stratified patient bootstrap, joint over model-specific family."""
-    from src.block_A.temporal_spline_sensitivity import resample_patients
+    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import resample_patients
     seed = cfg.seed if seed is None else seed
     requested = cfg.bootstrap_replicates
     base = dict(model=fit.model, n_requested=requested, n_attempted=0, n_successful=0, n_failed=0,

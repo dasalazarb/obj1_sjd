@@ -70,7 +70,7 @@ Archivos activos en `data/analytic/semantic_harmonization/`:
 - `10_integrated_longitudinal_clinical_episode_effective.parquet`
 - `10_integrated_longitudinal_clinical_episode_effective.csv` y su esquema JSON
 - `to_share.csv`, creado directamente a partir del Effective final con
-  `src.block_A._internal.step10_share.build_share_dataset`.
+  `src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_share.build_share_dataset`.
 
 El export de intercambio conserva la estrategia de Step 10: identificadores ptN,
 desplazamiento de fechas por paciente, exclusión de identificadores y campos

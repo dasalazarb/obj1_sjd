@@ -1,14 +1,15 @@
 """Synthetic-only interpretability and no-prior-access regression tests."""
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from test_explainwhy_inclusive_v2 import (step14, bundle, runner, inc, models,
+from test_explainwhy_inclusive_v2 import (step14, bundle, runner, inc, models, v2,
     composition, composition_fixture, composition_parts)
-from src.block_A.explainwhy_inclusive_interpretability import pns_support_summary
+from src.block_A._internal._14_risk_factors_progression.explainwhy_inclusive_interpretability import pns_support_summary
 
 
 def pns_task(n_exposed=5, missing=False):
@@ -124,7 +125,7 @@ def test_verified_composition_pair_stays_matched_and_outside_primary_fdr():
 def test_invalid_declared_authorization_never_falls_back(bundle, field, value):
     _, paths = bundle
     manifest = json.loads(paths["manifest"].read_text())
-    producer = "src/block_A/observed_patterns_v2.py"
+    producer = Path(v2.__file__).relative_to(step14.ROOT).as_posix()
     auth = dict(author="synthetic", protocol="synthetic-only", source_role="step10",
         source_sha256=inc.sha256(paths["step10"]), producer_path=producer,
         producer_sha256=inc.sha256(step14.ROOT/producer), producer_commit=manifest["code_commit"],

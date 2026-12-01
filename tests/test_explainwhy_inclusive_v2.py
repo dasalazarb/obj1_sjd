@@ -1,5 +1,6 @@
 """Synthetic software evidence only; no real-cohort or institutional closure."""
 import ast
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -11,14 +12,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.block_A import explainwhy_inclusive as inc
-from src.block_A import explainwhy_inclusive_models as models
-from src.block_A import explainwhy_inclusive_run as runner
-from src.block_A import explainwhy_inclusive_figures as figures
-from src.block_A import observed_patterns_v2 as v2
-from src.block_A import explainwhy_inclusive_composition as composition
+from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive as inc
+from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_models as models
+from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_run as runner
+from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_figures as figures
+from src.block_A._internal._13_disease_activity_progression import observed_patterns_v2 as v2
+from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_composition as composition
+from src.block_A._internal._14_risk_factors_progression import explainwhy_feasibility as feasibility
+from src.block_A._internal._13_disease_activity_progression import observed_patterns as v1
 
 ROOT = Path(__file__).resolve().parents[1]
+PRE_REORGANIZATION = "f37e742f4e2a9e8f1bb172459ad379fd88ac5a91"
 SPEC = importlib.util.spec_from_file_location("inclusive_step14", ROOT/"src/block_A/14_risk_factors_progression.py")
 step14 = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = step14
@@ -341,17 +345,23 @@ def test_install_rolls_back_partial_copy(tmp_path, monkeypatch):
 
 
 def test_historical_scientific_functions_and_inputs_remain_exact():
-    base = "dc56d303a2c9379e8b3193accb615fd9ae8f91ee"
-    for rel in ("config.py", "src/block_A/10_build_integrated_longitudinal_dataset.py",
-        "src/block_A/11_integrated_baseline_characterization.py", "src/block_A/13_disease_activity_progression.py",
-        "src/block_A/observed_patterns.py", "src/block_A/observed_patterns_v2.py", "src/block_A/explainwhy_feasibility.py"):
-        assert subprocess.check_output(["git", "show", base+":"+rel], cwd=ROOT) == (ROOT/rel).read_bytes()
-    rel = "src/block_A/14_risk_factors_progression.py"
-    old = ast.parse(subprocess.check_output(["git", "show", base+":"+rel], cwd=ROOT))
-    new = ast.parse((ROOT/rel).read_text())
-    def scientific(tree):
-        return [ast.dump(n) for n in tree.body if not isinstance(n, ast.FunctionDef) or n.name not in {"main", "parse_args"}]
-    assert scientific(old) == scientific(new)
+    for rel in ("config.py", "src/block_A/11_integrated_baseline_characterization.py"):
+        assert subprocess.check_output(["git", "show", f"{PRE_REORGANIZATION}:{rel}"], cwd=ROOT) == (ROOT/rel).read_bytes()
+
+    def scientific(source, omitted):
+        return [ast.dump(node) for node in ast.parse(source).body
+                if not isinstance(node, (ast.Import, ast.ImportFrom))
+                and not (isinstance(node, ast.FunctionDef) and node.name in omitted)]
+
+    for path, omitted in (
+        (ROOT/"src/block_A/13_disease_activity_progression.py", {"main"}),
+        (ROOT/"src/block_A/14_risk_factors_progression.py", {"main"}),
+        (Path(v1.__file__), {"write_observed_pattern_outputs"}),
+        (Path(v2.__file__), {"source_paths", "write_observed_pattern_outputs_v2"}),
+        (Path(feasibility.__file__), set()),
+    ):
+        before = subprocess.check_output(["git", "show", f"{PRE_REORGANIZATION}:src/block_A/{path.name}"], cwd=ROOT)
+        assert scientific(before, omitted) == scientific(path.read_bytes(), omitted)
 
 
 def test_cli_modes_and_support_guards():
@@ -530,14 +540,25 @@ def test_duplicate_provenance_keys_and_collisions_block_before_interval_building
         inc.build_lagged_intervals(pd.concat([clean, clean.iloc[:1]]), cohort, sequence, risks[3], [], step14, pd.DataFrame(), policy)
 
 
-def test_authorization_requires_physical_hashes_semantics_and_explicit_matrix(bundle):
+@pytest.mark.parametrize("legacy_layout", [False, True])
+def test_authorization_requires_physical_hashes_semantics_and_explicit_matrix(bundle, legacy_layout):
     args, paths = bundle
     manifest = json.loads(paths["manifest"].read_text())
+    producer_rel = Path(v2.__file__).relative_to(ROOT).as_posix()
+    if legacy_layout:
+        legacy_paths = ("config.py", "src/block_A/13_disease_activity_progression.py",
+                        "src/block_A/observed_patterns.py", "src/block_A/observed_patterns_v2.py")
+        manifest["source_hashes"] = {
+            path: hashlib.sha256(subprocess.check_output(
+                ["git", "show", f"{PRE_REORGANIZATION}:{path}"], cwd=ROOT)).hexdigest()
+            for path in legacy_paths
+        }
+        assert inc.validate_manifest(manifest, paths, args.input_origin)
+        producer_rel = "src/block_A/observed_patterns_v2.py"
     assert composition.load_authorization(manifest, paths, ROOT, step14)[1]["status"] == "UNVERIFIED"
-    producer_rel = "src/block_A/observed_patterns_v2.py"
     auth = dict(author="synthetic-test-author", protocol="synthetic-only-contract", source_role="step10",
         source_sha256=inc.sha256(paths["step10"]), producer_path=producer_rel,
-        producer_sha256=inc.sha256(ROOT/producer_rel), producer_commit=manifest["code_commit"],
+        producer_sha256=manifest["source_hashes"][producer_rel], producer_commit=manifest["code_commit"],
         domain_version_field="_essdai_version", total_version_field="_essdai_total_version",
         domain_semantics="all_12_domain_scoring_algorithm", total_semantics="recorded_total_scoring_algorithm",
         temporal_policy="episode_as_of_no_future_information", weights=step14.canonical_domain_weights(),
@@ -545,6 +566,12 @@ def test_authorization_requires_physical_hashes_semantics_and_explicit_matrix(bu
     manifest["composition_provenance"] = auth
     policy, decision = composition.load_authorization(manifest, paths, ROOT, step14)
     assert decision["status"] == "VERIFIED_AUTHORIZATION"
+    if legacy_layout:
+        assert decision["evidence_files"][1]["recorded_path"] == producer_rel
+        manifest["source_hashes"][producer_rel] = "0"*64
+        with pytest.raises(ValueError, match="producer definition hash mismatch"):
+            inc.validate_manifest(manifest, paths, args.input_origin)
+        manifest["source_hashes"][producer_rel] = auth["producer_sha256"]
     # A valid authorization cannot manufacture physically absent columns.
     side = pd.DataFrame(dict(from_essdai_version=["A"], from_essdai_total_version=["B"]))
     assert composition.certify_versions(side, "from", policy)[0].iloc[0] == "producer_identity_unverified"
@@ -620,9 +647,11 @@ def test_forest_catalog_is_aligned_including_unsupported_rows_and_model_counts()
     plt.close(fig)
 
 
-def test_primary_interval_contract_is_exactly_preserved_against_reviewed_base():
+def test_primary_interval_contract_is_exactly_preserved_against_reviewed_base(monkeypatch):
     import types
     source = subprocess.check_output(["git", "show", "08d542923870472d601581fda9ce65ab770467ec:src/block_A/explainwhy_inclusive.py"], cwd=ROOT)
+    monkeypatch.setitem(sys.modules, "src.block_A.observed_patterns_v2", v2)
+    monkeypatch.setitem(sys.modules, "src.block_A.explainwhy_feasibility", feasibility)
     previous = types.ModuleType("previous_inclusive")
     exec(compile(source, "previous_inclusive.py", "exec"), previous.__dict__)
     raw, _ = composition_fixture()

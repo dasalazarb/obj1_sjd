@@ -5,7 +5,7 @@ import sys
 import pandas as pd
 import pytest
 from medications_synthetic import sources,producer,ROOT
-from src.block_A._internal.medications.contracts import COLUMNS,KEYS
+from src.block_A._internal._08_build_medications.contracts import COLUMNS,KEYS
 
 spec=importlib.util.spec_from_file_location('step10_master_medications',ROOT/'src/block_A/10_build_integrated_longitudinal_dataset.py')
 m=importlib.util.module_from_spec(spec);sys.modules[spec.name]=m;spec.loader.exec_module(m)

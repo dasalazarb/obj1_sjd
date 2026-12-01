@@ -5,8 +5,8 @@ import sys
 import numpy as np
 import pandas as pd
 from secondary_comparison_fixtures import synthetic
-from src.block_A.temporal_spline_config import SplineConfig
-from src.block_A.temporal_spline_feasibility import evaluate
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig
+from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('step17', ROOT/'src/block_A/17_nonlinear_temporal_heterogeneity.py')

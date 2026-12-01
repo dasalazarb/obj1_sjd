@@ -21,13 +21,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import common
 import config
-from src.block_A.secondary_trajectory_analysis import (
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import (
     ContractError, DEFINITION, STEM, WARNINGS, attach_context, fixed_groups,
     observations, read_table, sha256, summarize, support_table, validate_inputs, verified_manifest,
 )
-from src.block_A.secondary_trajectory_catalog import build_catalog
-from src.block_A.secondary_trajectory_figures import plot_variable
-from src.block_A.observed_patterns_v2_figures import LABELS
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import build_catalog
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_figures import plot_variable
+from src.block_A._internal._13_disease_activity_progression.observed_patterns_v2_figures import LABELS
 
 
 def parse_args(argv=None):
@@ -155,7 +155,7 @@ def _run(args, cleanup, runtime):
     input_hashes = {role: dict(path=str(p), sha256=sha256(p)) for role, p in inputs.items()}
     # Check code provenance before expensive rendering: /data and /vf/users
     # can refer to the same Biowulf directory but differ as lexical paths.
-    source_files = [Path(__file__), *Path(__file__).parent.glob("secondary_trajectory_*.py")]
+    source_files = [Path(__file__), *ROOT.glob("src/block_A/_internal/_15_secondary_trajectories_by_essdai_pattern/*.py")]
     source_sha256 = source_code_hashes(source_files, ROOT)
     code_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     runtime.mark("Read / validate inputs")

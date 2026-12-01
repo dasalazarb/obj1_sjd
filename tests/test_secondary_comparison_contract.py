@@ -5,11 +5,11 @@ import pytest
 
 from test_secondary_trajectories_by_essdai_pattern import upstream
 from secondary_comparison_fixtures import args_for, cli
-from src.block_A.secondary_comparison_config import ComparisonConfig, load_config
-from src.block_A.secondary_comparison_contract import (
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_config import ComparisonConfig, load_config
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_contract import (
     code_paths, fingerprints, load_inputs, measurements, verify_unchanged,
 )
-from src.block_A.secondary_trajectory_analysis import ContractError, fixed_groups, sha256
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, fixed_groups, sha256
 
 
 def test_consumes_protected_contract_without_reclassifying(upstream, tmp_path):
@@ -41,7 +41,7 @@ def test_catalog_flags_counts_and_cumulative_history(upstream, tmp_path):
     _, _, _, specs, _, _, _ = load_inputs(args_for(upstream, tmp_path/'output', '--dry-run'))
     assert specs['ovl__status'].is_essdai_derived
     assert not specs['sero__anti_ro_ssa__ever_positive_through_episode'].expected_longitudinal
-    from src.block_A.secondary_trajectory_catalog import infer_registered
+    from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import infer_registered
     assert infer_registered('ovl__n_glandular_manifestations_active').type == 'numeric'
 
 
@@ -52,7 +52,7 @@ def test_symlink_code_keys_are_canonical(tmp_path):
     actual, linked = code_paths(root), code_paths(alias)
     assert actual == linked
     assert all(not Path(key).is_absolute() for key in actual)
-    assert 'src/block_A/secondary_comparison_models.py' in actual
+    assert 'src/block_A/_internal/_16_compare_secondary_trajectories/secondary_comparison_models.py' in actual
 
 
 @pytest.mark.parametrize('changes', [dict(minimum_patients_per_group=0), dict(window_years=float('inf')),
@@ -63,7 +63,7 @@ def test_config_rejects_invalid_support(changes):
 
 
 def test_artifact_mutation_between_verification_and_snapshot_is_blocked(upstream, tmp_path, monkeypatch):
-    from src.block_A import secondary_comparison_contract as contract
+    from src.block_A._internal._16_compare_secondary_trajectories import secondary_comparison_contract as contract
     copied = tmp_path/'copy'
     shutil.copytree(upstream['root'], copied)
     u = dict(upstream)

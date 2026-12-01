@@ -2,8 +2,8 @@ import json
 import pandas as pd
 import pytest
 from medications_synthetic import sources,producer
-from src.block_A._internal.medications.contracts import validate,COLUMNS,KEYS
-from src.block_A._internal.medications.persistence import publish,manifest_path
+from src.block_A._internal._08_build_medications.contracts import validate,COLUMNS,KEYS
+from src.block_A._internal._08_build_medications.persistence import publish,manifest_path
 
 
 def test_empty_categories_are_missing_and_names_are_deterministic(tmp_path):
@@ -19,7 +19,7 @@ def test_empty_categories_are_missing_and_names_are_deterministic(tmp_path):
 
 
 def test_publication_rollback_keeps_old_complete_pair(tmp_path,monkeypatch):
-    from src.block_A._internal.medications import persistence
+    from src.block_A._internal._08_build_medications import persistence
     args,_=sources(tmp_path);module=producer();module.run(args)
     original=(args.output.read_bytes(),manifest_path(args.output).read_bytes())
     replace=persistence.os.replace
@@ -33,8 +33,8 @@ def test_publication_rollback_keeps_old_complete_pair(tmp_path,monkeypatch):
 
 
 def test_spine_grain_is_data_driven_including_empty_episodes():
-    from src.block_A._internal.medications.episode_features import build
-    from src.block_A._internal.medications.episode_linkage import LINK_COLUMNS
+    from src.block_A._internal._08_build_medications.episode_features import build
+    from src.block_A._internal._08_build_medications.episode_linkage import LINK_COLUMNS
     # This is an invented size-regression fixture, never evidence of real-cohort validation.
     spine=pd.DataFrame({'patient_id':[f'SYNTHETIC_{i%159}' for i in range(497)],
                         'clinical_episode_id':[f'SYNTHETIC_E_{i}' for i in range(497)]})

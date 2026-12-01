@@ -9,9 +9,9 @@ import pandas as pd
 import pytest
 
 from test_secondary_trajectories_by_essdai_pattern import upstream, args_for, cli, measure
-from src.block_A import secondary_trajectory_analysis as analysis
-from src.block_A import secondary_trajectory_figures as figures
-from src.block_A.secondary_trajectory_catalog import build_catalog
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern import secondary_trajectory_analysis as analysis
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern import secondary_trajectory_figures as figures
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import build_catalog
 from step15_reference import reference
 
 

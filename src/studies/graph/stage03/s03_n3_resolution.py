@@ -24,7 +24,7 @@ from .s03_construct_validation import _dependencies, _paths
 from .s03_n3_candidate_audit import _proxy_alerts
 from .s03_n3_phasec_adjudication import (
     CANDIDATES, DOCUMENTARY_FILES, LINEAGE, LAB_REFERENCE, PROTOCOL_ALIASES,
-    load_phasec_inputs,
+    OBSERVED_PATTERNS_SOURCE, load_phasec_inputs,
 )
 from .s03_n3_resolution_support import support_diagnostics
 from .s03_release_reader import hard_members
@@ -465,7 +465,7 @@ def build_tables(inputs, config, root, validation):
                     transformation_scope='DERIVED_COPY_ONLY_FROZEN_VALUES_UNCHANGED',
                     decision_status='SIGNED_CROSSWALK_DERIVED_COPY' if crosswalk_valid else 'PENDING_REVIEW',
                     code_reference='src/block_A/01_pop_distribution.py:DISPLAY',
-                    verification_reference='src/block_A/observed_patterns.py:verified_baseline_pop'))
+                    verification_reference=f'{OBSERVED_PATTERNS_SOURCE}:verified_baseline_pop'))
         defining = set(features.loc[features.representation_id.eq(rep) & features.included, 'source_column'])
         rep_features = features.loc[features.representation_id.eq(rep)]
         adjustments = pd.DataFrame(index=frame.index)
@@ -664,7 +664,10 @@ def _privacy_check(payload, baseline):
 
 
 def _code_provenance(root, inputs):
-    recorded = inputs['phasec_qc'].get('documentary_source_sha256', {})
+    recorded = dict(inputs['phasec_qc'].get('documentary_source_sha256', {}))
+    legacy = 'src/block_A/observed_patterns.py'
+    if legacy in recorded:
+        recorded.setdefault(OBSERVED_PATTERNS_SOURCE, recorded.pop(legacy))
     rows = []
     for name in sorted(set(CODE_FILES) | set(recorded)):
         path = safe_artifact(root, name)

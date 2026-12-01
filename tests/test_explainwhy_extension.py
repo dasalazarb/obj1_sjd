@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.block_A import observed_patterns as patterns
-from src.block_A import explainwhy_feasibility as audit
+from src.block_A._internal._13_disease_activity_progression import observed_patterns as patterns
+from src.block_A._internal._14_risk_factors_progression import explainwhy_feasibility as audit
 
 ROOT = Path(__file__).parents[1]
 SPEC = importlib.util.spec_from_file_location("explainwhy_step14", ROOT/"src/block_A/14_risk_factors_progression.py")

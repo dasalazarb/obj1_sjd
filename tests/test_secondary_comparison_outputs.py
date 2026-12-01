@@ -7,10 +7,10 @@ import pytest
 
 from test_secondary_trajectories_by_essdai_pattern import upstream
 from secondary_comparison_fixtures import args_for, cli
-from src.block_A.secondary_comparison_config import STEM
-from src.block_A.secondary_comparison_contract import fingerprints
-from src.block_A.secondary_comparison_outputs import directories, install_bundle, preflight, safe_table
-from src.block_A.secondary_trajectory_analysis import ContractError, sha256
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_config import STEM
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_contract import fingerprints
+from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_outputs import directories, install_bundle, preflight, safe_table
+from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, sha256
 
 
 def test_dry_run_is_fast_feasibility_only_zero_writes(upstream, tmp_path, monkeypatch):
@@ -150,7 +150,7 @@ def test_estimable_end_to_end_models_figures_and_real_hashes(upstream, tmp_path)
     """Run the real v2 producer on fictional data, then consume it without writes upstream."""
     import numpy as np
     from test_secondary_trajectories_by_essdai_pattern import step13
-    from src.block_A import observed_patterns_v2 as v2
+    from src.block_A._internal._13_disease_activity_progression import observed_patterns_v2 as v2
     from PIL import Image
     rng = np.random.default_rng(1601)
     pieces = []

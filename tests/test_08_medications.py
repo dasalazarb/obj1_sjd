@@ -3,7 +3,7 @@ import os
 import pandas as pd
 import pytest
 from medications_synthetic import sources,producer
-from src.block_A._internal.medications.contracts import COLUMNS,KEYS
+from src.block_A._internal._08_build_medications.contracts import COLUMNS,KEYS
 
 
 def test_full_pipeline_without_step10_preserves_all_documents(tmp_path):
@@ -82,7 +82,7 @@ def test_reuse_checks_inputs_code_key_and_rebuild_is_deterministic(tmp_path):
 
 
 def test_default_rerun_reuses_and_rebuilds_changed_inputs(tmp_path):
-    from src.block_A._internal.medications.persistence import manifest_path
+    from src.block_A._internal._08_build_medications.persistence import manifest_path
     args, _ = sources(tmp_path)
     module = producer()
     assert module.run(args)['status'] == 'published'
@@ -114,7 +114,7 @@ def test_identity_and_source_safety_fail_closed(tmp_path,failure):
 
 
 def test_unmapped_ingredient_and_free_text_sanitization():
-    from src.block_A._internal.medications.episode_features import review_name, canonical_name
+    from src.block_A._internal._08_build_medications.episode_features import review_name, canonical_name
     assert review_name('unmapped','New synthetic compound','unmapped')=='new synthetic compound'
     assert canonical_name('unmapped','unmapped') == ''
     assert canonical_name('rituximab','candidate_review') == ''

@@ -10,7 +10,7 @@ import re
 import pandas as pd
 
 import common
-from src.block_A._internal.step10_share import build_share_dataset
+from src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_share import build_share_dataset
 from .inventory import check_keys
 
 SUBJECT = "ids__subject_number"

@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 import common  # noqa: E402
-from src.block_A._internal.step10_share import (  # noqa: E402
+from src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_share import (  # noqa: E402
     build_share_dataset, harmonize_interval_names, organize_analytic_columns,
 )
 
@@ -1043,8 +1043,8 @@ def _write_audits(build: CuratedBuild, output: Path, qc_dir: Path) -> dict:
 def _integrate_medication_context(build: CuratedBuild, *, medication_input: Path,
                                   clinical_spine_path: Path) -> tuple[CuratedBuild, dict]:
     """Merge the sole validated episode-name contract into both published products."""
-    from src.block_A._internal.step10_medications import load_contract
-    from src.block_A._internal.medications.contracts import COLUMNS, key_set
+    from src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_medications import load_contract
+    from src.block_A._internal._08_build_medications.contracts import COLUMNS, key_set
     features, qc = load_contract(medication_input, build.analytic, clinical_spine_path)
     if key_set(build.context) != key_set(build.analytic):
         raise CurationContractError("Medication master/context episode keys differ")
