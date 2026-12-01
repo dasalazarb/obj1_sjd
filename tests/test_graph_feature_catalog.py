@@ -57,7 +57,7 @@ def frame(n=36):
 
 
 def test_all_columns_and_exact_names_177_stems_485_columns():
-    from test_pharma_lab_profile_integration import schema_shaped_frame
+    from tests.test_pharma_lab_profile_integration import schema_shaped_frame
     master = schema_shaped_frame()
     baseline = master.loc[master.is_clinical_baseline].reset_index(drop=True)
     manifest, values, _, _ = C.build_catalog(baseline, pd.DataFrame())
