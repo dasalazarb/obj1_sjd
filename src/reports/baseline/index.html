@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sjögren’s disease | Baseline &amp; follow-up explorer</title>
+  <link rel="stylesheet" href="/static/report.css">
+  <script defer src="/static/plotly.min.js"></script>
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="topbar">
+      <div><p class="eyebrow">CLINICAL RESEARCH / PRIMARY OBJECTIVE 1</p>
+        <h1>Sjögren’s disease <span>Baseline &amp; follow-up explorer</span></h1></div>
+      <div class="actions">
+        <button id="reset" type="button">Reset filters</button>
+        <button id="export" type="button">Export summary</button>
+        <button id="present" type="button" aria-pressed="false">Present</button>
+        <button id="refresh" type="button">Refresh sources</button>
+      </div>
+    </div>
+    <div class="release-line"><strong>Official clinical baseline</strong><span id="release"></span><span class="badge" id="status">Validating</span></div>
+    <nav id="navigation" aria-label="Report sections">
+      <button data-page="overview" aria-current="page">Overview &amp; methods</button>
+      <button data-page="baseline">Baseline phenotype</button>
+      <button data-page="followup">Follow-up</button>
+      <button data-page="lab">Laboratory profiles</button>
+      <button data-page="table">Table 1 &amp; QC</button>
+      <button data-page="explore">Explore</button>
+    </nav>
+  </header>
+  <div id="notice" role="status" hidden></div>
+  <div class="app-shell" id="shell" hidden>
+    <aside id="sidebar">
+      <details open><summary>Cohort filters</summary>
+        <p class="muted" id="selection-count" aria-live="polite"></p>
+        <fieldset><legend>Baseline population</legend><div id="pop-filters"></div></fieldset>
+        <label for="field-search">Find a clinical variable</label>
+        <input id="field-search" type="search" placeholder="e.g. Schirmer or IgG">
+        <label for="block-filter">Clinical block</label><select id="block-filter"></select>
+        <div id="catalog" aria-label="Clinical variables"></div>
+      </details>
+    </aside>
+    <main id="main">
+      <div id="chips" aria-label="Active filters"></div>
+      <section id="intro" aria-labelledby="page-title">
+        <p class="eyebrow" id="page-kicker"></p>
+        <h2 id="page-title"></h2>
+        <p id="page-description"></p>
+        <div id="overview-extra">
+          <div class="kpis" id="kpis" aria-label="Release indicators"></div>
+          <details class="methods">
+            <summary>How assessments become a clinical episode</summary>
+            <p>The official baseline is day 0 for this report. Diagnosis can occur at a different time. Assessments around a clinic encounter are harmonized upstream, and research-only activities are excluded from clinical visit counts.</p>
+            <button id="toggle-episode" aria-pressed="false">Show illustrative raw dates</button>
+            <div id="episode-diagram" aria-live="polite"></div>
+            <p>Pop1 denotes systemic activity at or above ESSDAI 5 in the conceptual definition. Pop2 and Pop3 have ESSDAI below 5 and are split at ESSPRI 5. The explorer uses released population labels, including Unclassifiable.</p>
+          </details>
+        </div>
+      </section>
+      <section id="workspace" aria-labelledby="workspace-title">
+        <div class="toolbar"><div><h2 id="workspace-title">Analytical workspace</h2><p id="slot-count" class="muted"></p></div>
+          <div class="actions"><label for="preset">Layout</label><select id="preset">
+            <option value="custom">Custom exploration</option><option value="baseline">Baseline presentation</option>
+            <option value="followup">Follow-up</option><option value="lab">Laboratory profiles</option>
+          </select><button id="save-layout">Save layout</button><button class="primary" id="add-plot">Add plot</button></div>
+        </div>
+        <div id="slots"></div>
+      </section>
+      <section id="tables" aria-labelledby="table-title">
+        <div class="toolbar"><h2 id="table-title">Table 1</h2><div class="actions">
+          <label class="visually-hidden" for="table-view">Summary table</label>
+          <select id="table-view"><option value="overall">Overall</option><option value="by_pop">By Pop</option>
+            <option value="followup">Follow-up summary</option></select>
+          <label class="visually-hidden" for="table-search">Search summary</label>
+          <input id="table-search" type="search" placeholder="Search summary"></div></div>
+        <div id="table-content" aria-live="polite"></div>
+        <details id="qc"><summary>Data quality &amp; release checks</summary><div id="qc-content"></div></details>
+      </section>
+    </main>
+  </div>
+  <dialog id="inspector" aria-labelledby="inspect-title">
+    <div class="dialog-heading"><div><p class="eyebrow">AGGREGATE INSPECTION</p><h2 id="inspect-title"></h2></div><button id="close-inspector" aria-label="Close inspector">Close</button></div>
+    <div id="inspect-content"></div>
+    <div id="inspect-actions" class="actions"></div>
+  </dialog>
+  <dialog id="plot-picker" aria-labelledby="picker-title">
+    <div class="dialog-heading"><h2 id="picker-title">Choose a plot</h2><button id="close-picker" aria-label="Close plot picker">Close</button></div>
+    <label for="plot-search">Search analytical questions or variables</label><input id="plot-search" type="search">
+    <div id="plot-options"></div>
+  </dialog>
+  <noscript>This report requires JavaScript to display aggregate results.</noscript>
+</body>
+</html>

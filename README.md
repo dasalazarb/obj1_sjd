@@ -22,6 +22,9 @@ baseline, Table 1, availability, and baseline QC; Step 12 independently
 describes longitudinal follow-up from the same Step 10 product. Downstream
 analyses must consume the Step 11 baseline rather than reconstructing one.
 
+The [interactive baseline and follow-up explorer](src/reports/baseline/README.md)
+uses the published Step 11, Step 12 and Step 01 descriptive artifacts.
+
 [Semantic harmonization](src/semantic_harmonization/README.md) runs after Step 10
 and publishes the canonical Effective episode parquet directly in
 `data/analytic/semantic_harmonization/`, together with its CSV and a
