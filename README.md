@@ -158,7 +158,6 @@ validation does not establish real-cohort or institutional closure.
 - `data/`: project data files
 - `src/`: analysis and processing scripts
 - `outputs/`: generated results
-- `dashboard/`: local Streamlit explorer for published aggregate results
 
 ## Important note
 
@@ -286,24 +285,6 @@ Section 5 now treats the project Codebook as the source of truth for variable se
 
 The required Section 5 outputs are grouped by producing script under `outputs/tables/blockA/<script>`, `outputs/figures/blockA/<script>`, `outputs/qc/blockA/<script>`, and `outputs/logs/<script>`. Generated intermediate and analytic data follow the same `<script>` subdirectory convention under `data/`. Scripts whose names begin with `00_` retain their shared bootstrap paths. The legacy comorbidity event-rate outputs are intentionally not produced.
 
-
-## Local research dashboard
-
-The Streamlit app lives in [dashboard/](dashboard/README.md). Install its separate
-Python environment and run it on your PC using the Windows or macOS/Linux commands
-in that README. With the dashboard environment active, run from the repository
-root:
-
-```bash
-python dashboard/run_dashboard.py
-```
-
-Open http://localhost:8501. The app reads this checkout's registered aggregate
-outputs and curated figures without executing analysis scripts. Generated results
-are not included in GitHub; missing files are reported explicitly.
-
-Repository-root `pytest` remains scoped to the analysis tests in `tests/`.
-Run the dashboard's separate software suite from `dashboard/` using its environment.
 
 ### Step 16: comparative secondary trajectories
 
