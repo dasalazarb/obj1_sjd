@@ -97,9 +97,11 @@ def observed_distance(bundle, settings, *, weights=None, min_weight=None, spans=
     for domain, part in bundle.metadata.loc[active].groupby('domain'):
         has_domain = np.zeros(result.shape, dtype=bool)
         for feature in part.index:
-            observed = values[feature].notna().to_numpy()
+            observed = values[feature].notna().to_numpy(dtype=bool)
             has_domain |= observed[:, None] & observed[None, :]
-            eligible = possible[feature].to_numpy()
+            # Nullable pandas booleans can otherwise become object arrays.
+            # Unknown opportunity is already retained by possible above.
+            eligible = possible[feature].to_numpy(dtype=bool, na_value=False)
             total_weight += (eligible[:, None] & eligible[None, :])*weights[feature]
         if domain!='UNMAPPED':
             domains += has_domain
