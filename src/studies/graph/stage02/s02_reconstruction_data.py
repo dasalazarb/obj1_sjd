@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .._feature_catalog import clean
+from .._baseline_preparation import DISCRETE
 from . import s02_legacy as legacy
 
 REPRESENTATIONS = ('R0', 'R1', 'R2', 'R3', 'R4')
@@ -65,7 +66,7 @@ class ClinicalInputBundle:
             if feature.kind == 'continuous':
                 if not pd.api.types.is_numeric_dtype(x[name]) or not np.isfinite(observed).all():
                     raise ValueError('INVALID_CONTINUOUS_FEATURE')
-            elif feature.kind not in {'binary', 'ordinal', 'nominal'} or not observed.isin(feature.levels).all():
+            elif feature.kind not in {'binary', 'nominal'} | DISCRETE or not observed.isin(feature.levels).all():
                 raise ValueError('INVALID_TYPED_FEATURE')
 
     @property
@@ -145,27 +146,38 @@ def typed_panel(values, registry, baseline, columns, evidence=None):
         levels = ()
         if enc.startswith('one_hot'):
             valid = values.loc[:, list(names)].notna().all(axis=1)
-            tokens = clean(baseline[source]).where(valid)
-            levels = tuple(sorted(tokens.dropna().unique()))
-            mapping = {name: level for level in levels for name in names
-                       if name == source + '__cat_' + re.sub(r'[^a-z0-9]+', '_', level)}
-            encoding = tuple(mapping[name] for name in names)
-            numeric = tokens.astype('string')
+            if 'category' in group and group.category.notna().all():
+                encoding = tuple(group.category)
+                levels = tuple(sorted(encoding))
+                block = values.loc[:,list(names)]
+                categories = np.asarray(encoding, dtype=object)
+                codes = block.fillna(0).to_numpy().argmax(axis=1)
+                valid &= block.sum(axis=1).eq(1)
+                numeric = pd.Series(categories[codes], index=values.index, dtype='string').where(valid)
+            else:
+                tokens = clean(baseline[source]).where(valid)
+                levels = tuple(sorted(clean(baseline[source]).dropna().unique()))
+                mapping = {name: level for level in levels for name in names
+                           if name == source + '__cat_' + re.sub(r'[^a-z0-9]+', '_', level)}
+                encoding = tuple(mapping[name] for name in names)
+                numeric = tokens.astype('string')
             kind = 'nominal'
         else:
             if len(names) != 1:
                 raise ValueError('AMBIGUOUS_SOURCE_ENCODING')
             numeric = values[names[0]]
-            kind = enc if enc in {'binary', 'ordinal'} else 'continuous'
-            levels = (0., 1.) if kind == 'binary' else tuple(sorted(numeric.dropna().unique())) if kind == 'ordinal' else ()
+            kind = enc if enc in {'binary'} | DISCRETE else 'continuous'
+            levels = (0., 1.) if kind == 'binary' else tuple(sorted(numeric.dropna().unique())) if kind in DISCRETE else ()
             encoding = ()
         typed[source] = pd.Series(numeric.array, index=index)
         metadata.append(dict(feature=source, kind=kind, levels=levels, encoded=names, encoding=encoding,
                              family=feature.technical_family, domain=feature.clinical_domain,
-                             role=feature.role, units=feature.unit))
+                             role=feature.role, units=feature.unit,
+                             construct=feature.get('derivation_group', source),
+                             subdomain=feature.get('subdomain', feature.clinical_domain)))
     frame = pd.DataFrame(typed, index=index)
     meta = pd.DataFrame(metadata, columns=['feature', 'kind', 'levels', 'encoded', 'encoding',
-                                           'family', 'domain', 'role', 'units']).set_index('feature')
+                                           'family', 'domain', 'role', 'units', 'construct', 'subdomain']).set_index('feature')
     if evidence is None:
         return make_bundle(frame, meta)
     return make_bundle(frame, meta, **{name: matrix.loc[index, frame.columns] for name, matrix in evidence.items()})
@@ -213,6 +225,18 @@ def supported_columns(bundle, settings):
     summary = bundle.support()
     ok = ((summary.n_observed >= settings['min_observations'])
           & (summary.observed_fraction >= settings['min_fraction'])
-          & (summary.n_levels >= 2)
-          & bundle.eligible(settings['allow_unknown']).all())
+          & (summary.n_levels >= 2))
     return list(summary.index[ok])
+
+
+
+def complete_i0(bundle, selected):
+    """Common deterministic typed I0 for Graph01 and the frozen Graph02 reference."""
+    from .s02_reconstruction import TypedImputer
+
+    settings = {'min_observations':1, 'min_fraction':0., 'allow_unknown':True}
+    result = TypedImputer('I0', settings, 0).fit(bundle).transform(bundle)
+    encoded = encode_completed(bundle, result.values, selected)
+    if not np.isfinite(encoded.to_numpy()).all():
+        raise NotEstimable('INCOMPLETE_TYPED_I0_REFERENCE')
+    return result.values, encoded

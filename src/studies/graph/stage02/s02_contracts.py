@@ -2,8 +2,6 @@
 from pathlib import Path
 import json
 from .._pipeline import digest, config_path
-import common
-from .. import _lab_contract as LAB
 
 SCHEMA='graph02_release_v1'
 STATUSES={'VALIDATED_TOPOLOGICAL_STRUCTURE','PARTIAL_OR_EXPLORATORY','NO_STABLE_STRUCTURE','QC_FAILED'}
@@ -21,21 +19,10 @@ CURRENT_ARTIFACTS = {'membership':'02_graph_patient_membership.csv','feature_rol
         'refit_membership':'02_graph_refit_membership.csv','release_qc':'02_graph_release_qc.json','alignment':'02_graph_cross_representation_alignment.csv'}
 
 def resolve_sources(cfg):
-    paths = cfg['paths']
-    integrated = config_path(cfg['_path'], paths['integrated'])
-    if selected := cfg.get("_semantic_source"):
-        selected.select("integrated", integrated, default=common.EFFECTIVE_LONGITUDINAL_PARQUET)
-        profile = (Path(cfg["_path"]).parent / paths["pharma_candidates"]).resolve()
-        default_profile = (common.STUDIES_TABLES_DIR / "pharma" / "00_profile_labs"
-                           / "00_pharma_graph_lab_candidates.csv")
-        selected.select("pharma_candidates", profile, default=default_profile)
-        return {"integrated": selected.require("integrated"),
-                "pharma_candidates": selected.require("pharma_candidates")}
-    integrated = common.resolve_effective_longitudinal_input(integrated)
+    integrated = config_path(cfg['_path'], cfg['paths']['integrated'])
     if not integrated.is_file():
-        raise FileNotFoundError('Missing integrated baseline source; run the authorized upstream pipeline first')
-    candidates = LAB.current_profile_path(Path(cfg['_path']).parent / paths['pharma_candidates'])
-    return {'integrated': integrated, 'pharma_candidates': candidates}
+        raise FileNotFoundError(f'Effective Parquet is required: {integrated}')
+    return {'integrated': integrated}
 
 
 def safe_artifact(root,relative):
@@ -162,7 +149,7 @@ def validate_reconstruction_release(directory, entry, *, baseline_only=False):
         raise ValueError('GRAPH02_RECONSTRUCTION_DESCRIPTOR_MISMATCH')
     sidecar = json.loads(descriptor.read_text())
     if (sidecar.get('schema_version')!='graph02.reconstruction.v2' or
-            sidecar.get('reference_config_id')!='R0/HISTORICAL_REFERENCE' or
+            sidecar.get('reference_config_id') not in {'R0/HISTORICAL_REFERENCE','R0/I0/NATIVE'} or
             sidecar.get('release_status')!=entry['release_status'] or sidecar.get('scientific_status')!=entry['scientific_status']):
         raise ValueError('INVALID_GRAPH02_RECONSTRUCTION_DESCRIPTOR')
     hashes = entry['sha256_by_current_artifact']

@@ -9,7 +9,13 @@ from sklearn.linear_model import LogisticRegression, Ridge
 
 from .s02_reconstruction_data import NotEstimable, child_seed
 
-METHODS = ('I0', 'I1', 'I2', 'I3', 'I4', 'I5')
+from .._baseline_preparation import DISCRETE
+
+METHODS = ('I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6')
+COMMON_METHODS = tuple(method for method in METHODS if method!='I5')
+STOCHASTIC_METHODS = {'I1','I2','I3','I4','I6'}
+REGRESSION_KINDS = {'continuous', 'count', 'quantized', 'discrete_score'}
+PMM_KINDS = REGRESSION_KINDS | {'ordinal'}
 
 
 @dataclass
@@ -17,6 +23,7 @@ class Reconstruction:
     values: pd.DataFrame
     imputed_mask: pd.DataFrame
     diagnostics: list
+    provenance: pd.DataFrame | None = None
 
 
 def scales(x):
@@ -30,12 +37,68 @@ def scales(x):
 def marginal(x, kind):
     if x.empty:
         return None
-    return x.median() if kind=='continuous' else x.mode().sort_values().iloc[0]
+    if kind=='continuous':
+        return x.median()
+    if kind in DISCRETE - {'ordinal'}:
+        return project_to_support(np.asarray([x.median()]), x.unique())[0]
+    # The sorted first mode is deterministic, including ties.
+    return x.mode().sort_values().iloc[0]
+
+
+def project_to_support(estimates, donors):
+    values = np.sort(np.asarray(donors, dtype=float))
+    result = np.asarray(estimates, dtype=float).copy()
+    valid = np.isfinite(result)
+    if len(values):
+        result[valid] = values[np.abs(result[valid,None]-values).argmin(axis=1)]
+    return result
+
+
+def finish_completion(bundle, completed, train, eligible, *, method, seed, diagnostics):
+    """Preserve primary predictions and run ABB on eligible residuals only."""
+    primary = validate_completion(bundle, completed, eligible)
+    observed = bundle.observed
+    donors_observed = train.observed
+    structural = bundle.applicability.eq('NOT_APPLICABLE')
+    provenance = pd.DataFrame('UNRESOLVED', index=completed.index, columns=completed.columns)
+    provenance = provenance.mask(observed, 'OBSERVED').mask(structural, 'STRUCTURAL_NOT_APPLICABLE')
+    provenance = provenance.mask(primary, {'I0':'MEDIAN_MODE_IMPUTED', 'I5':'FACTORIAL_IMPUTED'}.get(
+        method, 'MULTIVARIATE_IMPUTED'))
+    counts = []
+    for feature, meta in bundle.metadata.iterrows():
+        pool = train.values.loc[donors_observed[feature], feature]
+        targets = eligible[feature] & ~observed[feature] & completed[feature].isna()
+        if method!='I0' and not pool.empty and targets.any():
+            rng = np.random.default_rng(child_seed(seed, 'abb', feature))
+            bootstrap = rng.choice(pool.to_numpy(), size=len(pool), replace=True)
+            completed.loc[targets, feature] = rng.choice(bootstrap, size=int(targets.sum()), replace=True)
+            provenance.loc[targets, feature] = 'MARGINAL_ABB'
+        abb = provenance[feature].eq('MARGINAL_ABB')
+        missing = eligible[feature] & ~observed[feature]
+        unresolved = missing & completed[feature].isna()
+        n_missing = int(missing.sum())
+        counts.append(dict(feature=feature, domain=meta.domain, event='transform',
+            n_observed=int(observed[feature].sum()), n_eligible_missing=n_missing,
+            n_primary=int(primary[feature].sum()), n_abb=int(abb.sum()),
+            n_imputed=int(primary[feature].sum()+abb.sum()), n_unresolved=int(unresolved.sum()),
+            n_structural=int(structural[feature].sum()), n_valid_donors=len(pool),
+            n_donor_levels=int(pool.nunique()), abb_fraction_missing=float(abb.sum()/n_missing) if n_missing else 0.,
+            abb_fraction_all=float(abb.mean()), reason=(
+                'NO_VALID_TRAINING_DONORS' if unresolved.any() and pool.empty
+                else 'INSUFFICIENT_TRAINING_SUPPORT' if unresolved.any()
+                else 'SINGLE_DONOR_LEVEL' if abb.any() and pool.nunique()==1 else ''),
+            donor_class_counts=pool.value_counts().to_json() if meta.kind in {'binary','ordinal','nominal'} else None))
+    mask = validate_completion(bundle, completed, eligible)
+    return Reconstruction(completed, mask, [*diagnostics, *counts], provenance)
 
 
 def family_weights(meta):
-    sizes = meta.groupby('family', dropna=False).family.transform('size')
-    return (1 / sizes).to_dict()
+    group = 'domain' if 'subdomain' in meta else 'family'
+    if group == 'family':
+        return (1/meta.groupby(group,dropna=False).family.transform('size')).to_dict()
+    sizes = meta.groupby(['domain','subdomain'],dropna=False).domain.transform('size')
+    subdomains = meta.groupby('domain',dropna=False).subdomain.transform('nunique')
+    return (1/(sizes*subdomains)).to_dict()
 
 
 def pairwise_gower(left, right, meta, *, weights=None, spans=None, comparable=None):
@@ -60,7 +123,7 @@ def pairwise_gower(left, right, meta, *, weights=None, spans=None, comparable=No
                 continue
             delta = np.abs(av[:, None]-bv[None, :]) / span
         weight = weights[feature]
-        numerator += np.where(valid, delta, 0.) * weight
+        numerator += np.where(valid, np.minimum(delta,1.), 0.) * weight
         support += valid * weight
         active.append(feature)
     distance = np.divide(numerator, support, out=np.full(shape, np.nan), where=support>0)
@@ -71,7 +134,7 @@ class TypedImputer:
     """Fit once per training set and draw, then reconstruct aligned visible targets."""
 
     def __init__(self, method, settings, seed):
-        if method not in METHODS[:-1]:
+        if method not in COMMON_METHODS:
             raise ValueError('UNKNOWN_COMMON_IMPUTER')
         self.method = method
         self.settings = settings
@@ -92,7 +155,8 @@ class TypedImputer:
             reason = ''
             if row.n_observed < self.settings['min_observations'] or not row.observed_fraction >= self.settings['min_fraction']:
                 reason = 'INSUFFICIENT_TRAINING_OBSERVATIONS'
-            elif self.method in {'I1', 'I3'} and meta.kind != 'continuous':
+            elif ((self.method=='I1' and meta.kind not in PMM_KINDS)
+                  or (self.method=='I3' and meta.kind not in REGRESSION_KINDS)):
                 if observed.nunique()<2 or observed.value_counts().min()<self.settings['min_class']:
                     reason = 'INSUFFICIENT_TRAINING_CLASS_SUPPORT'
             self.reasons[feature] = reason
@@ -102,7 +166,10 @@ class TypedImputer:
         elif self.method=='I2':
             self._fit_low_rank()
         self.diagnostics.append(dict(event='fit', seconds=monotonic()-started, seed=self.seed,
-                                     variant='I2_NUMERIC_PLUS_I0' if self.method=='I2' else self.method))
+                                     variant='I2_NUMERIC_PLUS_ABB' if self.method=='I2' else self.method,
+                                     variation={'I0':'deterministic','I1':'likelihood_bootstrap_PMM_ABB',
+                                                'I2':'residual_ABB','I3':'forest_bootstrap_ABB',
+                                                'I4':'residual_ABB','I6':'ABB'}.get(self.method)))
         return self
 
     def _initial(self, raw):
@@ -113,7 +180,9 @@ class TypedImputer:
         reference = x[feature].notna()
         scores = []
         for name, meta in self.train.metadata.iterrows():
-            if name==feature or self.reasons[name] or len(self.levels[name])<2:
+            constructs = self.train.metadata.get('construct')
+            if (name==feature or self.reasons[name] or len(self.levels[name])<2 or
+                (constructs is not None and constructs[name]==constructs[feature])):
                 continue
             if meta.role in {'administrative_confounder', 'post_baseline_outcome', 'independent_baseline_anchor'}:
                 continue
@@ -158,9 +227,10 @@ class TypedImputer:
                 seen = raw[feature].notna().to_numpy()
                 kind = self.train.metadata.at[feature, 'kind']
                 values = raw.loc[seen,feature].to_numpy()
-                levels = np.asarray(self.levels[feature]) if kind!='continuous' else None
+                regression = kind in (PMM_KINDS if self.method=='I1' else REGRESSION_KINDS)
+                levels = None if regression else np.asarray(self.levels[feature])
                 y = np.searchsorted(levels,values) if levels is not None else values
-                if kind=='continuous' and np.ptp(y)==0:
+                if regression and np.ptp(y)==0:
                     continue
                 observed_features = self._design(filled.loc[seen], names)
                 center, scale = observed_features.mean(axis=0), observed_features.std(axis=0)
@@ -169,7 +239,7 @@ class TypedImputer:
                 indices = np.arange(len(y))
                 options = {}
                 if self.method=='I1':
-                    if kind=='continuous':
+                    if regression:
                         indices = rng.choice(indices, size=len(indices), replace=True)
                         model = Ridge(alpha=self.settings['ridge'])
                     else:
@@ -180,13 +250,13 @@ class TypedImputer:
                     params = dict(n_estimators=self.settings['forest_trees'], max_features='sqrt',
                                   min_samples_leaf=self.settings['forest_leaf'], n_jobs=1,
                                   random_state=child_seed(self.seed, feature, sweep))
-                    model = RandomForestRegressor(**params) if kind=='continuous' else RandomForestClassifier(**params)
+                    model = RandomForestRegressor(**params) if regression else RandomForestClassifier(**params)
                 model.fit(x[indices], y[indices], **options)
                 if isinstance(model, LogisticRegression) and model.n_iter_.max()>=model.max_iter:
                     self.diagnostics.append(dict(feature=feature, event='chain', iteration=sweep,
                                                  reason='LOGISTIC_NONCONVERGENCE'))
                     continue
-                donors = (model.predict(x), y) if self.method=='I1' and kind=='continuous' else None
+                donors = (model.predict(x), y) if self.method=='I1' and regression else None
                 if donors is not None and len(y)<2:
                     continue
                 step = (feature, kind, names, center, scale, model, donors, levels)
@@ -197,7 +267,7 @@ class TypedImputer:
                     n_predictors=x.shape[1], n_training_targets=len(y),
                     n_donors=len(y) if donors else None,
                     pmm_k=min(self.settings['pmm_donors'],len(y)) if donors else None,
-                    fit_error=float(np.mean(np.abs(model.predict(x)-y))) if kind=='continuous'
+                    fit_error=float(np.mean(np.abs(model.predict(x)-y))) if regression
                               else float(np.mean(model.predict(x)!=y)),
                     mean=float(target.mean()) if kind=='continuous' else None,
                     sd=float(target.std()) if kind=='continuous' else None))
@@ -241,12 +311,14 @@ class TypedImputer:
             k = min(self.settings['pmm_donors'], len(values))
             nearest = np.argsort(distance, axis=1, kind='stable')[:, :k]
             predicted = values[nearest[np.arange(len(x)), rng.integers(k, size=len(x))]]
-        elif self.method=='I1' and kind!='continuous':
+        elif self.method=='I1' and levels is not None:
             probabilities = model.predict_proba(x)
             selected = (rng.random(size=(len(x), 1)) > probabilities.cumsum(axis=1)).sum(axis=1)
             predicted = model.classes_[np.minimum(selected, len(model.classes_)-1)]
         else:
             predicted = model.predict(x)
+        if levels is None and kind in DISCRETE and donors is None:
+            predicted = project_to_support(predicted, self.levels[feature])
         filled.loc[rows, feature] = levels[predicted] if levels is not None else predicted
         return rows
 
@@ -276,7 +348,7 @@ class TypedImputer:
 
     def _fit_low_rank(self):
         names = [c for c, row in self.train.metadata.iterrows()
-                 if row.kind=='continuous' and not self.reasons[c] and len(self.levels[c])>1]
+                 if row.kind in REGRESSION_KINDS and not self.reasons[c] and len(self.levels[c])>1]
         raw = self.train.values[names]
         self.low_rank = None
         limit = min(raw.shape)-1
@@ -351,10 +423,20 @@ class TypedImputer:
             donors = train.loc[train[feature].notna()]
             if not predictors:
                 continue
+            spans = {c: train[c].max()-train[c].min() for c in predictors
+                     if self.train.metadata.at[c,'kind']!='nominal'}
             distance, support, active = pairwise_gower(raw.loc[target, predictors], donors[predictors],
-                self.train.metadata.loc[predictors], weights=weights)
+                self.train.metadata.loc[predictors], weights=weights, spans=spans)
+            for i, patient in enumerate(raw.index[target]):
+                distance[i, donors.index==patient] = np.nan
             total = sum(weights[c] for c in active)
             valid = np.isfinite(distance) & (support>=self.settings['knn_overlap']*total)
+            shared_domains = np.zeros(distance.shape,dtype=int)
+            for _, names in self.train.metadata.loc[active].groupby('domain').groups.items():
+                left = raw.loc[target,names].notna().to_numpy()
+                right = donors.loc[:,names].notna().to_numpy()
+                shared_domains += (left[:,None,:] & right[None,:,:]).any(axis=2)
+            valid &= shared_domains >= self.settings['min_shared_domains']
             for row, dist, mask in zip(raw.index[target], distance, valid):
                 idx = np.flatnonzero(mask)
                 nearest = idx[np.argsort(dist[idx], kind='stable')[:self.settings['knn_k']]]
@@ -384,29 +466,25 @@ class TypedImputer:
                     completed.loc[rows, step[0]] = filled.loc[rows, step[0]]
         elif self.method=='I4':
             completed = self._neighbors(bundle, eligible)
-        else:
-            filled = self._initial(raw)
-            if self.method=='I2':
-                numeric = list(bundle.metadata.index[bundle.metadata.kind.eq('continuous')])
-                filled[numeric] = raw[numeric]
-                if self.low_rank is not None:
-                    estimate = self._project(raw, self.low_rank)
-                    filled[estimate.columns] = raw[estimate.columns].fillna(estimate)
-            for feature in raw:
-                if not self.reasons[feature]:
-                    rows = eligible[feature] & raw[feature].isna()
-                    completed.loc[rows, feature] = filled.loc[rows, feature]
-        mask = validate_completion(bundle, completed, eligible)
-        diagnostics = self.diagnostics + [
-            dict(feature=c, event='transform', n_imputed=int(mask[c].sum()),
-                 n_unresolved=int((eligible[c] & completed[c].isna()).sum()),
-                 reason=self.reasons[c] or ('UNSUPPORTED_RECONSTRUCTION' if (eligible[c] & completed[c].isna()).any() else ''))
-            for c in completed]
-        return Reconstruction(completed, mask, diagnostics)
+        elif self.method=='I0':
+            completed = raw.fillna({name:value for name,value in self.marginals.items()
+                                    if value is not None}).where(eligible | bundle.observed)
+        elif self.method=='I2' and self.low_rank is not None:
+            estimate = self._project(raw, self.low_rank)
+            for feature in estimate:
+                rows = eligible[feature] & raw[feature].isna()
+                values = estimate.loc[rows, feature].to_numpy()
+                if bundle.metadata.at[feature,'kind'] in DISCRETE:
+                    values = project_to_support(values, self.levels[feature])
+                completed.loc[rows,feature] = values
+        return finish_completion(bundle, completed, self.train, eligible, method=self.method,
+            seed=child_seed(self.seed, 'completion', draw), diagnostics=self.diagnostics)
 
 
 def validate_completion(bundle, completed, eligible):
     raw = bundle.values
+    if not completed.index.equals(raw.index) or not completed.columns.equals(raw.columns):
+        raise ValueError('MISALIGNED_RECONSTRUCTION_AXES')
     if not completed.dtypes.equals(raw.dtypes) or not completed.where(bundle.observed).equals(raw):
         raise ValueError('RECONSTRUCTION_CHANGED_OBSERVED_VALUES_OR_TYPES')
     mask = completed.notna() & ~bundle.observed

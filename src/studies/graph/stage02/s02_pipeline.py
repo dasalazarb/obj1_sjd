@@ -12,7 +12,7 @@ from .._pipeline import (load_pipeline, config_path, output_root, scoped_output,
                          staged_artifact_paths, save_table, write_json, utc_now, base_parser, digest)
 from . import s02_legacy as legacy
 from .s02_contracts import CURRENT_SCHEMA, MANIFEST, resolve_sources, validate_release
-from .s02_feature_registry import clinical_registry, domain_coverage, eligible_domain_map, verify_observed_baseline_dates, mapping_counts, RESERVED, CLINICAL
+from .s02_feature_registry import clinical_registry, construct_weights, domain_coverage, eligible_domain_map, mapping_counts, CLINICAL
 from .s02_representations import build_space, Space, hierarchical_mfa
 from .s02_mapper_engine import analyze, frozen_membership
 from .s02_resampling import resample, match_sets
@@ -25,44 +25,31 @@ from .s02_reporting import diagnostic_figures, results_summary, privacy_inventor
 
 
 def prepare_inputs(cfg):
-    sources=resolve_sources(cfg)
-    master,candidates,contract=legacy.CANON.load_real_inputs(sources['integrated'],sources['pharma_candidates'],
-        cfg['analysis']['mode'])
-    baseline=legacy.CANON.select_baseline(master)
-    if baseline.patient_id.isna().any(): raise ValueError('Missing baseline patient IDs')
-    baseline['patient_id']=baseline.patient_id.astype(str)
-    age_path=config_path(cfg['_path'],cfg['paths']['baseline_metrics'])
-    age=legacy.CANON.load_age_at_diagnosis(age_path)
-    age['patient_id']=age.patient_id.astype(str)
-    baseline=baseline.merge(age,on='patient_id',how='left',validate='one_to_one',suffixes=('','_blockA'))
-    if 'age_dx_blockA' in baseline: baseline['age_dx']=baseline.pop('age_dx_blockA')
-    config=deepcopy(cfg['sensitivity'])
-    config['analysis_mode']=cfg['analysis']['mode']; config['feature_policy']=cfg['analysis']['feature_policy']
-    canonical=deepcopy(cfg['canonical']); canonical['feature_policy']=config['feature_policy']
-    from types import SimpleNamespace
-    legacy.validate_canonical_config(config,canonical,SimpleNamespace(canonical_config='pipeline canonical'))
-    manifest,values,_,_=legacy.CANON.build_feature_manifest(baseline,candidates,
-        float(config['feature_selection']['minimum_baseline_coverage']),analysis_mode=cfg['analysis']['mode'],
-        feature_policy=cfg['analysis']['feature_policy'],metadata=config.get('feature_metadata',{}),source_hash=contract.get('input_hash', ''))
-    verify_observed_baseline_dates(baseline,manifest,cfg['validation']['date_column'])
-    governance=legacy.CANON.enforce_lab_mode(manifest,analysis_mode=cfg['analysis']['mode'],
-        release_path=config_path(cfg['_path'],cfg['paths']['clinical_release']),
-        integrated_path=sources['integrated'],candidates_path=sources['pharma_candidates'])
-    for name in values:
-        if np.isinf(pd.to_numeric(values[name]).to_numpy(float)).any():
-            raise ValueError('Infinite feature input')
-    return master,baseline,candidates,manifest,values,config,sources,governance
+    from .._baseline_preparation import read_preparation
+
+    sources = resolve_sources(cfg)
+    source_hash = digest(sources['integrated'])
+    preparation = read_preparation(
+        sources['integrated'], config_path(cfg['_path'], cfg['paths']['lab_group_map']),
+        cfg['sensitivity'].get('feature_metadata'))
+    config = deepcopy(cfg['sensitivity'])
+    config['analysis_mode'] = cfg['analysis']['mode']
+    config['feature_policy'] = cfg['analysis']['feature_policy']
+    if config['analysis_mode']=='clinical_release':
+        raise ValueError('EFFECTIVE_CLINICAL_RELEASE_APPROVAL_NOT_ESTABLISHED')
+    if digest(sources['integrated']) != source_hash:
+        raise ValueError('EFFECTIVE_CHANGED_DURING_PREPARATION')
+    return preparation, config, sources, source_hash
 
 
 def run(cfg, *, root=None, preflight_only=False):
-    protocol = cfg.get('_reconstruction')
-    if protocol:
-        from .s02_reconstruction_run import OWNED
-        root = Path(root).resolve()
-        destinations = {'stage':root}
-    else:
-        root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '02')
-        destinations = stage_destinations(root, include_figures=not preflight_only)
+    from .s02_reconstruction_run import OWNED, load_protocol
+
+    cfg = dict(cfg)
+    if '_reconstruction' not in cfg:
+        cfg['_reconstruction'] = load_protocol(profile='full', stage='preflight' if preflight_only else 'release')
+    root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '02')
+    destinations = stage_destinations(root, include_figures=not preflight_only)
     figure_prefix = Path(relpath(destinations.get('figures', root), root))
 
     def owned(kind, name):
@@ -72,40 +59,49 @@ def run(cfg, *, root=None, preflight_only=False):
             '02_graph_stable_core_overlap.png',
         }:
             return False
-        return name.startswith('02_graph_') or name == 'latest_completed_02.json' or (protocol and name in OWNED)
+        return name.startswith('02_graph_') or name in {'latest_completed_02.json', '02_baseline_selection.csv'} or name in OWNED
 
-    if not protocol:
-        from .s02_factorial_study import checked_policy, historical_failure_audit
-    factorial_enabled = not protocol and checked_policy(cfg) is not None
     with stage_outputs(destinations, owned, failure=('stage', '02_graph_failure.json'),
-                       completion=root / ('02_release_manifest.json' if protocol else MANIFEST), diagnostic=preflight_only, obsolete_dirs=('figures', 'logs')) as staging:
-        prior = historical_failure_audit(root) if factorial_enabled else None
+                       completion=root/'02_release_manifest.json', diagnostic=preflight_only,
+                       obsolete_dirs=('figures','logs')) as staging:
         status = _execute(cfg, staging['stage'], preflight_only,
-                          staging.get('figures', staging['stage']), figure_prefix, prior)
+                          staging.get('figures', staging['stage']), figure_prefix)
     manifest = root / MANIFEST if not preflight_only and (root / MANIFEST).is_file() else None
     print(f'Graph02 {status}; results: {root}')
     return {'run_dir': root, 'manifest': manifest, 'execution_status': status}
 
 
-def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None):
-    master,baseline,candidates,manifest,values,config,sources,governance=prepare_inputs(cfg)
-    settings=cfg['experiments']; seed=int(config['random_seed']); n=len(baseline)
+def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
+    from .._baseline_preparation import BASELINE_DEFINITION, FORBIDDEN
+    from .s02_reconstruction_data import typed_panel, complete_i0
+
+    preparation, config, sources, input_hash = prepare_inputs(cfg)
+    master, baseline = preparation.master, preparation.baseline
+    baseline = baseline.drop(columns=[c for c in baseline if FORBIDDEN.search(c)])
+    manifest, values = preparation.manifest, preparation.values
+    governance = {'clinical_validation':'not_established'}
+    baseline_summary = preparation.summary()
+    save_table(run_dir/'02_baseline_selection.csv', preparation.selection)
+    snapshot_columns = ['patient_id','clinical_episode_id','clinical_baseline_episode_id',
+        'clinical_anchor_date','clinical_baseline_date','clinical_visit_number','is_clinical_baseline','graph_baseline_selected',
+        'demo__protocol', *preparation.typed, *cfg['validation']['longitudinal_endpoints']]
+    snapshot = baseline.loc[:, [c for c in dict.fromkeys(snapshot_columns) if c in baseline]]
+    save_table(run_dir/'02_graph_baseline_raw.csv', snapshot)
+    protocol = cfg['_reconstruction']
+    settings = cfg['experiments']
+    seed = config['random_seed'] = protocol.seed
+    n = len(baseline)
     families={row.feature:legacy.family_name(row.family) for row in manifest.loc[manifest.included].itertuples()}
-    protocol = cfg.get('_reconstruction')
     try:
         primary,_,_=legacy.select_features(values,families,'S3',config,manifest)
     except ValueError as exc:
-        if not protocol or 'fewer than two features after selection' not in str(exc):
+        if 'fewer than two features after selection' not in str(exc):
             raise
         primary = ()
     registry=clinical_registry(manifest,cfg['clinical_domains'],primary)
     write_json(run_dir/'02_graph_preflight.json',{'status':'PASS','n_patients':n,'n_features':len(values),
         'analysis_mode':cfg['analysis']['mode'],'feature_policy':cfg['analysis']['feature_policy'],
-        **({'semantic_source': cfg['_semantic_source'].provenance()} if cfg.get('_semantic_source') else {}), **governance})
-    if preflight_only and not protocol:
-        if prior is not None:
-            save_table(run_dir/'02_graph_missingness_preflight_historical_failure_audit.csv', prior)
-        return 'PREFLIGHT_ONLY'
+        'effective_sha256':input_hash, 'baseline_selection':baseline_summary, **governance})
     save_table(run_dir/'02_graph_clinical_domain_registry.csv',registry)
     mapping_error=None
     try:
@@ -114,15 +110,27 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
     except (OSError,ValueError) as exc:
         mapping_error=str(exc); lab_groups={}
         lab_frame=pd.DataFrame(columns=['lab','s4_group','s4_subgroup','mapping_status'])
-    feature_to_lab={r.feature:legacy.canonical_lab_name(r.lab) for r in manifest.loc[manifest.family.eq('lab')].itertuples()}
-    if protocol:
-        from .s02_reconstruction_run import ReconstructionStudy
-        reconstruction = ReconstructionStudy(protocol,values,baseline,master,registry,manifest,families,
-            config,lab_frame,lab_groups,feature_to_lab,sources,cfg['_config_sha256'])
-        if preflight_only:
-            reconstruction.preflight()
-            reconstruction.write(run_dir)
-            return 'PREFLIGHT_ONLY'
+    selected_labs = manifest.loc[manifest.family.eq('lab') & manifest.included]
+    feature_to_lab = {r.feature:legacy.canonical_lab_name(r.lab) for r in selected_labs.itertuples()}
+    new_groups = {feature_to_lab[r.feature]: r.lab_group for r in selected_labs.itertuples()}
+    lab_frame = lab_frame.loc[~lab_frame.lab.isin(new_groups)]
+    lab_frame = pd.concat([lab_frame, pd.DataFrame([
+        dict(lab=lab, s4_group=group, s4_subgroup=group, mapping_status='MAPPED')
+        for lab,group in sorted(new_groups.items())])], ignore_index=True)
+    lab_groups.update(new_groups)
+    from .s02_reconstruction_run import ReconstructionStudy, attach_evidence
+    if not protocol.source_hashes:
+        protocol.source_hashes.update(integrated=input_hash,
+            lab_group_map=digest(config_path(cfg['_path'],cfg['paths']['lab_group_map'])))
+    reconstruction = ReconstructionStudy(protocol,values,baseline,master,registry,manifest,families,
+        config,lab_frame,lab_groups,feature_to_lab,sources,cfg['_config_sha256'],preparation)
+    if preflight_only:
+        reconstruction.preflight()
+        reconstruction.write(run_dir)
+        return 'PREFLIGHT_ONLY'
+    if not protocol.includes('release'):
+        reconstruction.run(run_dir, {}, [], [], figure_dir, figure_prefix, settings['mapper_grid'])
+        return 'PARTIAL_OR_EXPLORATORY'
 
     experiments=[]; results={}; selection=[]; feature_sets=[]; weights=[]; coverage=[]
     attempts=[]; stability=[]; matches=[]; refit_membership=[]; legacy_members=[]; member_rows=[]; negative=[]; comparator_rows=[]
@@ -154,7 +162,19 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
         if scenario=='S4':
             if mapping_error: raise ValueError('S4_MAPPING_NOT_AVAILABLE')
             legacy.validate_s4_mapping(source,families,lab_frame,feature_to_lab,set(chosen),require_all=True)
-        space=build_space(identifier,raw,families,effective_config,registry,manifest,sample_baseline,lab_groups,feature_to_lab)
+        # The frozen reference and its refits use I0 on typed constructs.
+        fit_baseline = sample_baseline.assign(patient_id=sample_baseline.index.astype(str))
+        bundle = typed_panel(raw, registry, fit_baseline, list(raw))
+        if reconstruction.evidence is not None:
+            identities = pd.DataFrame({'patient_id':sample_baseline.patient_id,
+                                       'refit_row':fit_baseline.patient_id})
+            evidence = identities.merge(reconstruction.evidence, on='patient_id', how='inner')
+            evidence = evidence.drop(columns='patient_id').rename(columns={'refit_row':'patient_id'})
+            bundle = attach_evidence(bundle, evidence)
+        completed, encoded = complete_i0(bundle, list(raw))
+        space=build_space(identifier,encoded.reset_index(drop=True),families,effective_config,registry,manifest,
+                          completed.reset_index(drop=True),lab_groups,feature_to_lab)
+        space.raw = raw[space.features]
         return space,cov,red
 
     def refit(identifier,**kwargs):
@@ -221,7 +241,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
                 dictionary.append({'representation_id':identifier,'community_id':c,'n_patients_node_union':len(group),
                     'supported':bool(mapped['supported'][c]),'structural_stability_status':statuses.get(c,'not_evaluated'),
                     'object_type':'community','branch_algorithm':None})
-            legacy_frame=legacy.patient_membership(identifier,baseline,mapped)
+            legacy_frame=legacy.patient_membership(identifier,baseline,mapped,include_population=False)
             memberships[identifier]=legacy_frame
             legacy_members.append(legacy_frame)
             for node,patients in mapped['nodes'].items():
@@ -235,11 +255,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             if identifier in {'R0','R2'} and settings['run_separate_classic_bootstrap_sensitivity']:
                 evaluate_resampling(identifier,space,mapped,method='classic_bootstrap',budget=int(settings['bootstrap_replicates']))
         except (ValueError,np.linalg.LinAlgError) as exc:
-            if identifier=='R0' and not protocol: raise ValueError('PRIMARY_REFERENCE_NOT_ESTIMABLE') from exc
             record(identifier,'representation','NOT_ESTIMABLE',str(exc))
     if 'R0' not in results:
-        if not protocol:
-            raise ValueError('PRIMARY_REFERENCE_NOT_BUILT')
         reconstruction.run(run_dir,results,[],experiments,figure_dir,figure_prefix,settings['mapper_grid'])
         return 'PARTIAL_OR_EXPLORATORY'
 
@@ -264,15 +281,9 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             evaluate_resampling(identifier,space,mapped,fit=fit,budget=int(settings['secondary_subsampling_replicates']))
         return row
 
-    # Context exclusions happen before every selection/imputation/scaling/PCA fit.
-    contextual=set(registry.loc[registry.clinical_domain.isin(['D08','D09']) | registry.role.isin(RESERVED),'feature'])
-    try:
-        space,_,_=select_and_fit('R0',exclude=contextual)
-        perturbation('A5/context_excluded',space,kind='context_exclusion',fit=refit('R0',exclude=contextual))
-    except (ValueError,np.linalg.LinAlgError) as exc:
-        record('A5/context_excluded','context_exclusion','NOT_ESTIMABLE',str(exc))
-
     if settings['run_lens_distance_sensitivity']:
+        completed_reference = base_space.legacy_rep.raw
+        reference_weights = construct_weights(registry,completed_reference.columns)
         perturbation('D1',base_space,base_map,'lens_distance')
         for identifier in ('D2','D3','D4','D5','D6'):
             try:
@@ -280,12 +291,12 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
                     meta=eligible_domain_map(registry,list(base_space.raw),purpose=cfg['analysis']['mode'])
                     scores=[]
                     for _,part in meta.groupby('clinical_domain'):
-                        block=base_space.raw[part.index]
+                        block=completed_reference[part.index]
                         scores.append(block.sub(block.mean()).div(block.std().replace(0,np.nan)).mean(axis=1).fillna(0).to_numpy())
                     if len(scores)<2: raise ValueError('DOMAIN_LENS_REQUIRES_TWO_ELIGIBLE_DOMAINS')
                     mapped=analyze(base_space,config,lens=np.column_stack(scores)[:,:2])
                 elif identifier=='D3':
-                    full,_,_=legacy.prepare_matrix(base_space.raw,families,True)
+                    full,_,_=legacy.prepare_matrix(completed_reference,families,True,weights=reference_weights)
                     mapped=analyze(base_space,config,distance=pairwise_distances(full))
                 elif identifier=='D4':
                     if 'R3' not in results: raise ValueError('GOWER_NOT_ESTIMABLE')
@@ -299,7 +310,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
                     continue
                 else:
                     for dimension in settings['pca_dimensions']:
-                        matrix,_,_=legacy.prepare_matrix(base_space.raw,families,True)
+                        matrix,_,_=legacy.prepare_matrix(completed_reference,families,True,weights=reference_weights)
                         dim=min(int(dimension),len(matrix)-1,matrix.shape[1])
                         x=PCA(n_components=dim,random_state=seed).fit_transform(matrix)
                         space=Space(base_space.raw,x[:,:2],x,pairwise_distances(x),pd.DataFrame(),'PCA_fixed',list(base_space.raw))
@@ -332,24 +343,30 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             try: perturbation(f'T/local_{i}',base_space,analyze(base_space,effective),'mapper_local')
             except ValueError as exc: record(f'T/local_{i}','mapper_local','NOT_ESTIMABLE',str(exc))
     if settings['run_domain_and_family_ablations']:
+        demography = set(registry.loc[registry.clinical_domain.eq('DEMOGRAPHY'),'feature'])
         for family in legacy.FAMILY_ORDER:
-            excluded={c for c in values if families[c]==family}
+            excluded={c for c in values if families[c]==family and c not in demography}
             try:
                 if not excluded: raise ValueError('FAMILY_ABSENT')
                 space,_,_=select_and_fit('R0',exclude=excluded)
                 perturbation(f'A2/{family}',space,kind='family_ablation',fit=refit('R0',exclude=excluded))
             except (ValueError,np.linalg.LinAlgError) as exc: record(f'A2/{family}','family_ablation','NOT_ESTIMABLE',str(exc))
-        for domain in cfg['clinical_domains']['domains']:
+        for domain in sorted(set(registry.clinical_domain) & CLINICAL - {'DEMOGRAPHY'}):
             excluded=set(registry.loc[registry.clinical_domain.eq(domain),'feature'])
             try:
                 if not excluded: raise ValueError('DOMAIN_ABSENT_OR_UNMAPPED')
-                if domain not in CLINICAL: raise ValueError('CONTEXT_DOMAIN_AUDITED_IN_A5')
+                if domain not in CLINICAL: continue
                 eligible_domain_map(registry,sorted(excluded),purpose=cfg['analysis']['mode'])
                 space,_,_=select_and_fit('R0',exclude=excluded)
                 perturbation(f'A1/{domain}',space,kind='domain_ablation',fit=refit('R0',exclude=excluded))
             except (ValueError,np.linalg.LinAlgError) as exc: record(f'A1/{domain}','domain_ablation','NOT_ESTIMABLE',str(exc))
-        for construct in ['unstimulated_whole_saliva','ocular_schirmer','SF36_INSTRUMENT']:
-            excluded=set(registry.loc[registry.derivation_group.eq(construct),'feature'])
+        constructs = {
+            'unstimulated_whole_saliva':registry.source_column.eq('ext__salivary_flow_unstimulated'),
+            'ocular_schirmer':registry.source_column.eq('ext__ocular_schirmer_min'),
+            'SF36_INSTRUMENT':registry.subdomain.eq('SF36'),
+        }
+        for construct, selected in constructs.items():
+            excluded = set(registry.loc[selected,'feature'])
             try:
                 if not excluded.intersection(base_space.features): raise ValueError('CONSTRUCT_ABSENT_FROM_REFERENCE')
                 space,_,_=select_and_fit('R0',exclude=excluded)
@@ -366,6 +383,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             try: perturbation('A4/diagnostic_features',select_and_fit('R0',exclude=diagnostic)[0],kind='diagnostic_ablation')
             except ValueError as exc: record('A4/diagnostic_features','diagnostic_ablation','NOT_ESTIMABLE',str(exc))
         else: record('A4/diagnostic_features','diagnostic_ablation','NOT_ESTIMABLE','NO_APPROVED_DIAGNOSTIC_FEATURE_ROLE_MAP')
+    observation_validation = {**cfg['validation'], 'confounders':['demo__protocol']}
     if settings['run_negative_controls']:
         for r in range(int(settings['negative_control_replicates'])):
             identifier=f'N1/permutation_{r}'
@@ -382,14 +400,14 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             date=cfg['validation']['date_column']
             if date in baseline:
                 baseline['graph__era']=pd.to_datetime(baseline[date],errors='coerce').dt.year//5*5
-            raw=mask_control(base_space.raw,baseline,[*cfg['validation']['confounders'],'graph__era'])
+            raw=mask_control(base_space.raw,baseline,[*observation_validation['confounders'],'graph__era'])
             if len(raw.columns)<2: raise ValueError('NO_VARIABLE_OBSERVATION_PROCESS')
             rep=legacy.fit_embedding(raw,{c:'CLINICAL' for c in raw},'S2',config)
             space=Space(raw,rep.embedding[:,:2],rep.embedding,pairwise_distances(rep.embedding),pd.DataFrame(),'missingness_admin',list(raw),rep)
             negative.append(perturbation('N2/missingness_protocol_era',space,kind='legacy_mixed_observation_admin_control'))
         except ValueError as exc: negative.append(record('N2/missingness_protocol_era','negative_control','NOT_ESTIMABLE',str(exc)))
         date=cfg['validation']['date_column']
-        admin,_,admin_sources=administrative_frame(baseline,cfg['validation']['confounders'],date)
+        admin,_,admin_sources=administrative_frame(baseline,observation_validation['confounders'],date)
         for item in admin_sources.loc[admin_sources.status.eq('NOT_ESTIMABLE')].to_dict('records'):
             negative.append(record('N3/'+item['requested'],'administrative_stratum','NOT_ESTIMABLE',item['reason']))
         for column in admin:
@@ -406,14 +424,13 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
                 except ValueError as exc: negative.append(record(identifier,'administrative_stratum','NOT_ESTIMABLE',str(exc)))
         record('N4/selection_knowledge_date','administrative_control','NOT_ESTIMABLE','NO_APPROVED_BASELINE_SELECTION_KNOWLEDGE_DATE_CONTRAST')
     observation=run_observation_diagnostics(base_space.raw,registry,baseline,base_map,config,settings,
-        cfg['validation'],run_dir,perturbation,record,refit('R0'),legacy_fusion=not protocol)
+        observation_validation,run_dir,perturbation,record,refit('R0'),legacy_fusion=False)
     for identifier,item in results.items():
         if identifier=='R0': continue
         comparison=compare_coverage(base_map,item['mapped'],int(settings.get('minimum_comparison_patients',10)))
         comparisons.append({'experiment_id':identifier,**comparison})
     save_table(run_dir/'02_graph_comparison_denominators.csv',comparisons)
     save_table(run_dir/'02_graph_domain_ablation_summary.csv',[r for r in experiments if r['experiment_id'].startswith(('A1/','A2/','A6/'))])
-    save_table(run_dir/'02_graph_context_exclusion_comparison.csv',[r for r in experiments if r['experiment_id']=='A5/context_excluded'])
     registry['included_R2']=registry.feature.isin(results['R2']['space'].features if 'R2' in results else [])
     registry.loc[registry.exploratory_technical_eligible & ~registry.included_R2,'exclusion_reason']='NOT_SELECTED_IN_R2_REFIT_OR_REPRESENTATION_NOT_ESTIMABLE'
     save_table(run_dir/'02_graph_clinical_feature_mapping_audit.csv',registry)
@@ -437,20 +454,11 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
         alignments.extend({'reference_representation_id':'R0','representation_id':identifier,**row,'n_patients_common':n} for row in matched)
     # Additive sensitivity suite uses frozen full-reference panels and its own
     # refits/artifacts. Historical memberships, summaries and budgets stay intact.
-    if protocol:
-        reconstruction_release = reconstruction.run(run_dir,results,negative,experiments,figure_dir,figure_prefix,settings['mapper_grid'])
-        missingness_study = {'enabled':False,'analysis_role':'sensitivity','graph03_defining':False,
-                             'estimator_version':'graph02.reconstruction.v2','schema_version':'graph02.reconstruction.v2',
-                             'statuses':{},'artifacts':[],'experiments':[]}
-    else:
-        from .s02_missingness_study import run_missingness_study
-        missingness_study=run_missingness_study(results,registry,manifest,baseline,families,config,cfg,
-            run_dir,lab_groups,feature_to_lab,figure_dir=figure_dir,figure_prefix=figure_prefix,
-            historical_audit=prior,graph_experiments=experiments,
-            source_hashes={role: digest(path) for role,path in sources.items()} if prior is not None else None)
-        for row in missingness_study['experiments']:
-            record(row['experiment_id'],row['kind'],row['status'],row['reason'],analysis_role='sensitivity',reference_id=row['reference_id'],
-                **{k:row[k] for k in ['graph03_defining','method','method_type','is_mapper','estimator','panel_hash'] if k in row})
+    reconstruction_release = reconstruction.run(
+        run_dir,results,negative,experiments,figure_dir,figure_prefix,settings['mapper_grid'])
+    missingness_study = {'enabled':False,'analysis_role':'sensitivity','graph03_defining':False,
+                         'estimator_version':'graph02.reconstruction.v2','schema_version':'graph02.reconstruction.v2',
+                         'statuses':{},'artifacts':[]}
     primary_rows=[r for r in stability if r['representation_id']=='R0' and r['method']=='repeated_subsampling' and r['phase']=='final']
     stable_count=sum(r['stable'] and base_map['supported'][r['community_id']] for r in primary_rows)
     primary_qc=qc_by_id.get('R0',False)
@@ -470,8 +478,6 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
     release_status,reasons=release_decision(primary_built=True,primary_qc=primary_qc,stable_count=stable_count,
         mode=cfg['analysis']['mode'],limitations=limitations,artifact_risk=artifact_risk)
     if release_status=='QC_FAILED':
-        if not protocol:
-            raise ValueError('PRIMARY_REFERENCE_QC_FAILED')
         from .s02_reconstruction_run import MANIFEST as RECONSTRUCTION_MANIFEST
         reconstruction_release.update(release_status='PARTIAL_OR_EXPLORATORY',reference_status='QC_FAILED',
                                       reference_reasons=reasons)
@@ -479,15 +485,6 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
         return 'PARTIAL_OR_EXPLORATORY'
     eligible=[i for i in ['R0','R2','R1','R3','R4'] if i in results and qc_by_id.get(i,False)]
     execution_status='PARTIAL' if any(r['status']=='FAILED' for r in experiments) else 'COMPLETE_WITH_LIMITATIONS' if limitations else 'COMPLETE'
-    factorial = missingness_study.pop('factorial', None)
-    if factorial:
-        for row in factorial.pop('experiments'):
-            record(row['experiment_id'],row['kind'],row['status'],row['reason'],analysis_role='sensitivity',
-                   reference_id=row['reference_id'], graph03_defining=False, panel_hash=row.get('panel_hash',''))
-    # Freeze raw observed baseline sources and encoded values, without refitting in 03.
-    snapshot=baseline.copy()
-    for c,s in values.items(): snapshot[c]=s.to_numpy()
-    save_table(run_dir/'02_graph_baseline_raw.csv',snapshot)
     save_table(run_dir/'02_graph_feature_sets.csv',feature_sets)
     role_rows=[]
     for row in feature_sets:
@@ -516,6 +513,9 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             cols=[c for c in base_space.raw if families[c]==family]
             legacy_observation.append({'patient_id':p,'representation_id':'R0','family':family,'n_features':len(cols),
                 'n_observed':int(base_space.raw.iloc[i][cols].notna().sum()),'mapper_covered':bool(base_map['covered'][i])})
+    for row in preparation.selection.loc[~preparation.selection.eligible].itertuples():
+        legacy_observation.append(dict(representation_id='R0', patient_id=row.patient_id,
+                             status='NOT_ELIGIBLE_CLINICAL_SUPPORT', reason=row.reason))
     save_table(run_dir/'02_graph_coverage_and_missingness.csv',legacy_observation)
     decision=[{'gate':'primary_refit_qc','passed':primary_qc},{'gate':'primary_coverage','passed':base_map['covered'].mean()>=settings['minimum_mapper_coverage']},
         {'gate':'stable_supported_communities','passed':stable_count>0},{'gate':'administrative_artifact_caution','passed':not artifact_risk}]
@@ -564,8 +564,6 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
     with (run_dir/'02_graph_events.jsonl').open('w') as stream:
         for row in logs: stream.write(json.dumps(row,default=str)+'\n')
     figure_inventory=diagnostic_figures(observation,comparisons,experiments,figure_dir,registry,int(settings.get('minimum_publication_cell',5)))
-    if factorial:
-        figure_inventory.extend(factorial.pop('figure_inventory'))
     inventoried={r['artifact'] for r in figure_inventory}
     figure_inventory.extend(dict(artifact=p.name,status='COMPLETE',reason='') for p in sorted(figure_dir.iterdir()) if p.suffix in {'.png', '.pdf'} and p.name not in inventoried)
     for row in figure_inventory:
@@ -578,7 +576,13 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
                privacy_inventory(staged_artifact_paths(run_dir, figure_dir, figure_prefix)))
     manifest_release={'schema_version':CURRENT_SCHEMA,'finalized':True,
         'study_mode':cfg['analysis']['mode'],'feature_policy':cfg['analysis']['feature_policy'],
-        'baseline_definition_id':'Step10_is_clinical_baseline_clinical_episode_curated_v2',
+        'baseline_definition_id':BASELINE_DEFINITION,
+        'baseline_selection':baseline_summary,
+        'baseline_artifacts':{name:digest(run_dir/name) for name in
+            ('02_baseline_selection.csv','02_graph_baseline_raw.csv','02_feature_manifest.csv')},
+        'config_sha256':cfg['_config_sha256'],
+        'mapper_coverage_source':int(base_map['covered'].sum())/baseline_summary['n_source_patients'],
+        'mapper_coverage_eligible':float(base_map['covered'].mean()),
         'n_patients':n,'n_features':len(base_space.raw.columns),'n_covered':int(base_map['covered'].sum()),
         'method_list':sorted({item['space'].method for item in results.values()}),'primary_reference_id':'R0',
         'eligible_representation_ids':eligible,'release_status':release_status,'execution_status':execution_status,
@@ -596,33 +600,20 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             graph03_defining=False,estimator_version=missingness_study['estimator_version'],
             schema_version=missingness_study['schema_version'],references=['R0','R2'],panel_policy='frozen_reference_sources_and_patients',
             estimability=missingness_study['statuses']) for rel in missingness_study.get('artifacts',[])],
-        'source_inputs':{role: {'path': str(path)} for role, path in sources.items()},
+        'source_inputs':{'integrated': {'path': str(sources['integrated']), 'sha256': input_hash}},
         'protocol_id':settings['protocol_id'],'random_seed':seed,'clinical_validation':governance['clinical_validation']}
-    if protocol:
-        from .s02_reconstruction_run import MANIFEST as RECONSTRUCTION_MANIFEST
-        from .s02_contracts import CURRENT_ARTIFACTS
-        manifest_release['reconstruction_v2'] = dict(
-            manifest=RECONSTRUCTION_MANIFEST,
-            sha256=digest(run_dir / RECONSTRUCTION_MANIFEST),
-            release_status=reconstruction_release['release_status'],
-            scientific_status=reconstruction_release['scientific_status'],
-            graph03_defining=False,
-            sha256_by_current_artifact={relative:digest(run_dir/relative) for relative in CURRENT_ARTIFACTS.values()},
-        )
-    if factorial:
-        from .s02_contracts import validate_factorial_inventory
-        staged_files = {path.name: path for path in run_dir.iterdir() if path.is_file()}
-        staged_files.update({(figure_prefix / path.name).as_posix(): path
-                             for path in figure_dir.iterdir() if path.is_file()})
-        validate_factorial_inventory(factorial, eligible, staged_files)
-        manifest_release['missingness_sensitivity']['factorial_v3'] = factorial
-    if selected := cfg.get('_semantic_source'):
-        manifest_release['semantic_source'] = selected.provenance()
-        for role, path in sources.items():
-            checksum = digest(path)
-            if checksum != selected.sha256[role]:
-                raise ValueError(f'Semantic {role} changed during Graph02 execution')
-            manifest_release['source_inputs'][role]['sha256'] = checksum
+    from .s02_reconstruction_run import MANIFEST as RECONSTRUCTION_MANIFEST
+    from .s02_contracts import CURRENT_ARTIFACTS
+    manifest_release['reconstruction_v2'] = dict(
+        manifest=RECONSTRUCTION_MANIFEST,
+        sha256=digest(run_dir / RECONSTRUCTION_MANIFEST),
+        release_status=reconstruction_release['release_status'],
+        scientific_status=reconstruction_release['scientific_status'],
+        graph03_defining=False,
+        sha256_by_current_artifact={relative:digest(run_dir/relative) for relative in CURRENT_ARTIFACTS.values()},
+    )
+    if digest(sources['integrated']) != input_hash:
+        raise ValueError('EFFECTIVE_CHANGED_DURING_GRAPH02')
     manifest_path = run_dir / MANIFEST
     write_json(manifest_path, manifest_release)
     validate_release(manifest_path)

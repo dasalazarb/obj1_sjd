@@ -65,7 +65,7 @@ def test_bundle_conflicts_and_types(mixed):
     pd.testing.assert_frame_equal(original,mixed.observed)
 
 
-@pytest.mark.parametrize('method',['I0','I1','I2','I3','I4'])
+@pytest.mark.parametrize('method',['I0','I1','I2','I3','I4','I6'])
 def test_implementation_preserves_types_observations_and_structural_gaps(method,mixed,protocol):
     applicability = mixed.applicability.copy()
     applicability.loc['p1','x'] = 'NOT_APPLICABLE'
@@ -77,11 +77,13 @@ def test_implementation_preserves_types_observations_and_structural_gaps(method,
     pd.testing.assert_frame_equal(result.values.where(before),mixed.values)
     assert not result.imputed_mask.loc['p1','x']
     assert pd.isna(result.values.loc['p1','x'])
+    assert result.provenance.loc['p1','x'] == 'STRUCTURAL_NOT_APPLICABLE'
     assert result.imputed_mask.sum().sum()>=4
     assert result.values.loc['p12','categorical'] in {'a','b'}
     assert result.values.loc['p10','ordinal'] in {0.,.5,1.}
     assert result.values.loc['p19','binary'] in {0.,1.}
     if method=='I2':
+        assert result.provenance.loc['p12','categorical'] == 'MARGINAL_ABB'
         assert any(row.get('event')=='low_rank' and 'rank' in row for row in result.diagnostics)
     if method=='I3':
         assert any(row.get('event')=='chain_change' for row in result.diagnostics)
@@ -108,12 +110,15 @@ def test_pmm_bootstraps_training_parameters_and_draws_from_observed_donors(mixed
     assert not set(fit.train.values.index)&set(visible.values.index)
 
 
-def test_knn_has_no_marginal_fallback(mixed,protocol):
+def test_knn_uses_abb_without_shared_observations(mixed,protocol):
     train = mixed.slice(mixed.values.index[:30])
     row = mixed.slice(['p39'])
     unseen = row.hide(row.observed)
     estimate = TypedImputer('I4',protocol.settings,1).fit(train).transform(unseen)
-    assert not estimate.imputed_mask.any().any()
+    assert estimate.imputed_mask.all().all()
+    assert estimate.provenance.eq('MARGINAL_ABB').all().all()
+    for feature in train.values:
+        assert estimate.values[feature].isin(train.values[feature].dropna()).all()
     reference = TypedImputer('I0',protocol.settings,1).fit(train).transform(unseen)
     assert reference.imputed_mask.all().all()
 
@@ -235,7 +240,7 @@ def test_smoke_release_and_graph03_checksums(smoke_release,monkeypatch):
     assert OWNED<=set(p.name for p in path.parent.iterdir())
     registry = pd.read_csv(path.parent/'02_experiment_manifest.csv')
     native = registry.loc[registry.kind.eq('values') & registry.panel.eq('NATIVE')]
-    assert len(native[['representation','method']].drop_duplicates())==30
+    assert len(native[['representation','method']].drop_duplicates())==35
     assert set(native.loc[native.status.eq('PASS'),'representation'])=={'R0','R1','R2','R3','R4'}
     assert native.loc[native.representation.eq('R3') & native.method.eq('I5'),'status'].tolist()==['NOT_APPLICABLE']
     assert not registry.kind.isin(['legacy_missingness','factorial']).any()
@@ -256,3 +261,142 @@ def test_versioned_resume_verifies_existing_results(smoke_release):
     replay = entrypoint(['--profile','smoke','--output-dir',str(root),'--resume'])
     assert replay['manifest']==path
     assert replay['execution_status']=='VERIFIED_EXISTING'
+
+
+
+def test_abb_training_pool_excludes_hidden_and_held_out_targets(mixed,protocol):
+    train = mixed.slice(mixed.values.index[:30])
+    test = mixed.slice(mixed.values.index[30:])
+    hidden = test.observed
+    visible = test.hide(hidden)
+    fit = TypedImputer('I6',protocol.settings,114).fit(train)
+    draws = [fit.transform(visible, draw=draw) for draw in range(12)]
+    pd.testing.assert_frame_equal(draws[0].values, fit.transform(visible,draw=0).values)
+    assert any(not draws[0].values.equals(result.values) for result in draws[1:])
+    for result in draws:
+        assert result.provenance.eq('MARGINAL_ABB').all().all()
+        for feature in train.values:
+            assert result.values[feature].isin(train.values[feature].dropna()).all()
+    assert not set(visible.values.index) & set(train.values.index)
+
+
+def test_abb_preserves_supported_rare_class_and_reports_empty_donor_pool(mixed,protocol):
+    raw = mixed.values.copy()
+    raw['categorical'] = pd.Series('a', index=raw.index, dtype='string')
+    raw.loc['p0','categorical'] = 'b'
+    raw.loc['p12','categorical'] = pd.NA
+    raw.loc[:,'z'] = np.nan
+    bundle = make_bundle(raw,mixed.metadata)
+    for method in ('I1','I3','I6'):
+        result = TypedImputer(method,protocol.settings,19).fit(bundle).transform(bundle)
+        assert result.values.loc['p0','categorical'] == 'b'
+        assert result.provenance.loc['p12','categorical'] == 'MARGINAL_ABB'
+        assert result.provenance.z.eq('UNRESOLVED').all()
+        assert any(row.get('reason') == 'NO_VALID_TRAINING_DONORS' and row.get('feature') == 'z'
+                   for row in result.diagnostics)
+
+
+def test_discrete_i0_median_projects_to_observed_support():
+    from src.studies.graph.stage02.s02_reconstruction import marginal
+    assert marginal(pd.Series([1., 3.]), 'discrete_score') == 1.
+
+
+def test_shared_effective_catalog_and_next_clinical_visit():
+    from src.studies.graph._baseline_preparation import prepare_baseline
+
+    n = 40
+    anchor = pd.Timestamp('2022-01-01')
+    idx = np.arange(n)
+    baseline = pd.DataFrame({
+        'patient_id': [f'p{i:02}' for i in idx],
+        'clinical_episode_id': 'initial', 'clinical_anchor_date': anchor,
+        'clinical_baseline_date': anchor, 'clinical_visit': True,
+        'clinical_visit_number': 1, 'is_clinical_baseline': True,
+        'demo__age_at_baseline': 38+idx/6, 'demo__age_at_visit': 38+idx/6,
+        'demo__sex': np.where(idx%7, 'female', 'male'),
+        'demo__race': np.where(idx%2, 'White', 'Asian'),
+        'demo__ethnicity': np.where(idx%3, 'Hispanic', 'Not Hispanic'),
+        'demo__protocol': 'old-protocol',
+        'lab__sodium__value': np.where(idx<28,135+idx%6,np.nan),
+        'lab__novel_bilirubin__value': np.where(idx<35,.1+idx/100,np.nan),
+        'lab__hscrp__value': np.where(idx<20,.3+idx/100,np.nan),
+        'lab__cryoglobulins__text': ['neg','negative','pos','indeterminate']*(n//4),
+        'ext__biopsy_focus_score': np.where(idx<26,idx/10,np.nan),
+        'ext__ocular_schirmer_min': np.where(idx<32,idx%14,np.nan),
+        'ext__sgus_omeract_l_parotid_grade': np.where(idx<11,idx%4,np.nan),
+        'essdai__total': idx%8, 'esspri__total': idx%5, 'lab__hla_drb1__value': idx%2,
+        'pop__status': 'Pop1',
+    })
+    features = [c for c in baseline if c.startswith(('lab__','ext__')) and 'hla' not in c]
+    baseline.loc[[35,36,37,38,39],features] = np.nan
+    baseline.loc[35:39,'demo__age_at_visit'] = np.nan
+    baseline.loc[0,'lab__novel_bilirubin__value'] = 0.0
+    baseline['lab__novel_bilirubin__measurement_date'] = anchor
+    baseline.loc[3,'lab__novel_bilirubin__measurement_date'] = pd.Timestamp('2022-02-01')
+
+    def visit(patient, name, days, order, *, clinical=True, has_values=True):
+        row = baseline.loc[[patient]].copy()
+        row.loc[:,features] = baseline.loc[1,features].to_numpy() if has_values else np.nan
+        row = row.assign(clinical_episode_id=name, clinical_anchor_date=anchor+pd.Timedelta(days=days),
+                         clinical_visit_number=order, is_clinical_baseline=False,
+                         clinical_visit=clinical, demo__protocol='new-protocol', demo__age_at_visit=48.)
+        return row
+
+    episodes = pd.concat([
+        baseline,visit(35,'same-day-next',0,2),visit(35,'admin',0,2,clinical=False),
+        visit(36,'next-insufficient',30,2,has_values=False),visit(36,'third',50,3),
+        visit(37,'ambiguous',0,1),visit(38,'admin-only',2,2,clinical=False),
+        visit(0,'already-supported',3,2),
+    ], ignore_index=True)
+    episodes.loc[39,'is_clinical_baseline'] = False
+    before = episodes.copy(deep=True)
+    lab_map = pd.DataFrame(columns=['lab','s4_group','s4_subgroup','mapping_status'])
+    result = prepare_baseline(episodes, lab_map)
+    selection = result.selection.set_index('patient_id')
+    assert selection.loc['p00','selected_baseline_episode_id'] == 'initial'
+    assert selection.loc['p35','selected_baseline_episode_id'] == 'same-day-next'
+    assert selection.loc['p35','baseline_shift_days'] == 0
+    assert selection.loc['p36','reason'] == 'INSUFFICIENT_NEXT_CLINICAL_SUPPORT'
+    assert selection.loc['p37','reason'] == 'AMBIGUOUS_NEXT_VISIT_ORDER'
+    assert selection.loc['p38','reason'] == 'NO_NEXT_CLINICAL_VISIT'
+    assert selection.loc['p39','reason'] == 'NO_OFFICIAL_BASELINE'
+    selected = result.baseline.set_index('patient_id')
+    assert selected.loc['p35','demo__age_at_baseline'] == 48.
+    assert selected.loc['p00','lab__novel_bilirubin__value'] == 0.
+    assert pd.isna(selected.loc['p03','lab__novel_bilirubin__value'])
+    assert selected.loc['p01','lab__cryoglobulins__text'] == 0.
+    assert pd.isna(selected.loc['p03','lab__cryoglobulins__text'])
+    assert 'lab__sodium__value' in result.typed
+    assert 'lab__novel_bilirubin__value' in result.typed
+    assert 'lab__hscrp__value' in result.typed
+    assert 'ext__biopsy_focus_score' in result.typed
+    assert 'ext__sgus_omeract_l_parotid_grade' not in result.typed
+    assert not set(result.typed) & {'demo__protocol','essdai__total','esspri__total','lab__hla_drb1__value','pop__status'}
+    assert selection.loc['p35','original_clinical_coverage'] == 0.
+    assert result.manifest.set_index('feature').loc['lab__sodium__value','coverage_pre'] >= .70
+    assert isinstance(result.typed['demo__race'].dtype,pd.StringDtype)
+    pd.testing.assert_frame_equal(episodes,before)
+
+
+@pytest.mark.parametrize('constructs, expected', [(20,'official'), (21,'next')])
+def test_baseline_support_boundary_is_not_rounded(constructs, expected):
+    from src.studies.graph._baseline_preparation import prepare_baseline
+
+    n = 25
+    anchor = pd.Timestamp('2022-01-01')
+    rng = np.random.default_rng(318)
+    clinical = [f'lab__sodium_assay_{i}__value' for i in range(constructs)]
+    official = pd.DataFrame(rng.uniform(130,148,(n,constructs)),columns=clinical)
+    official.loc[0,clinical[1:]] = np.nan
+    official = official.assign(patient_id=[f'p{i:02}' for i in range(n)],
+                               clinical_episode_id='official',clinical_anchor_date=anchor,
+                               is_clinical_baseline=True,clinical_visit=True,clinical_visit_number=1)
+    next_visit = official.iloc[[1]].assign(patient_id='p00',clinical_episode_id='next',
+                                          clinical_anchor_date=pd.Timestamp('2022-02-01'),
+                                          is_clinical_baseline=False,clinical_visit_number=2)
+    lab_map = pd.DataFrame(columns=['lab','s4_group','s4_subgroup','mapping_status'])
+    result = prepare_baseline(pd.concat([official,next_visit],ignore_index=True),lab_map)
+    first = result.selection.set_index('patient_id').loc['p00']
+    assert first.preliminary_denominator == constructs
+    assert first.original_clinical_coverage == 1/constructs
+    assert first.selected_baseline_episode_id == expected

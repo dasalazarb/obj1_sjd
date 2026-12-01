@@ -41,10 +41,11 @@ def test_public_features_use_canonical_sources_and_keep_unknown_overlap_missing(
 
 def test_longitudinal_models_resolve_public_outcomes_and_covariates():
     baseline = pd.DataFrame({"patient_id": ["p1", "p2", "p3", "p4"],
+                             "clinical_anchor_date": pd.Timestamp("2020-01-01"),
                              "demo__age_at_visit": [40., 50., 60., 70.],
                              "demo__sex": ["Female", "Male", "Female", "Male"]})
     master = pd.DataFrame({"patient_id": baseline.patient_id,
-                           "time_since_clinical_baseline_years": [0., 0., 0., 0.],
+                           "clinical_anchor_date": pd.Timestamp("2021-01-01"),
                            "essdai__total": [1., 2., 3., 4.],
                            "esspri__total": [2., 3., 4., 5.],
                            "pro__sf36_pcs": [35., 45., 55., 65.],
@@ -60,7 +61,8 @@ def test_longitudinal_models_resolve_public_outcomes_and_covariates():
     assert models.n_observations.tolist() == [4] * len(MODULE.OUTCOMES)
     assert longitudinal.baseline_age.tolist() == [40., 50., 60., 70.]
     assert longitudinal.baseline_sex.tolist() == ["Female", "Male", "Female", "Male"]
-    assert longitudinal.essdai_total.tolist() == [1., 2., 3., 4.]
+    assert longitudinal.sf36_pcs.tolist() == [35., 45., 55., 65.]
+    assert set(models.outcome) == set(MODULE.OUTCOMES)
     assert all("baseline_age" in formula and "baseline_sex" in formula for formula in models.model)
 
 
@@ -89,21 +91,12 @@ def test_run_with_public_episode_schema(tmp_path, monkeypatch, caplog):
         "essdai__total": rng.uniform(0, 10, n), "esspri__total": rng.uniform(0, 10, n),
         "ovl__status": ["overlap", "glandular_only", "neither"] * (n // 3),
         "demo__age_at_visit": rng.uniform(30, 70, n), "demo__sex": "Female",
-        **{f"pro__{feature}": rng.uniform(1, 10, n) for feature in MODULE.PRO_FEATURES},
-        "lab__test__value": rng.uniform(1, 10, n),
+        **{f"pro__{feature}": rng.uniform(1, 7, n) for feature in MODULE.PRO_FEATURES},
+        "lab__albumin__value": rng.uniform(1, 10, n),
     })
     integrated = tmp_path / "integrated.parquet"
     master.to_parquet(integrated, index=False)
     original_parquet = integrated.read_bytes()
-    candidates = tmp_path / "candidates.csv"
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("pharma_for_graph01", SCRIPT.parents[1] / "pharma/00_profile_labs.py")
-    pharma = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pharma)
-    pharma.run(pharma.parse_args(["--integrated", str(integrated), "--output", str(tmp_path / "profile.csv")]))
-    candidates = tmp_path / pharma.GRAPH_CANDIDATES_NAME
-    metrics = tmp_path / "baseline.csv"
-    master[["patient_id"]].to_csv(metrics, index=False)
     config = MODULE.load_config(SCRIPT.with_name("config.yaml"))
     config["bootstrap"]["replicates"] = 2
     config["permutation"]["ari_replicates"] = 5
@@ -118,17 +111,16 @@ def test_run_with_public_episode_schema(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(MODULE, "create_study_dirs", lambda _: dirs)
 
     MODULE.run(MODULE.parse_args([
-        "--integrated", str(integrated), "--graph-lab-candidates", str(candidates),
-        "--baseline-metrics", str(metrics), "--config", str(config_path),
-        "--feature-policy", "legacy_with_overlap"]))
+        "--integrated", str(integrated), "--config", str(config_path)]))
 
     embedding = pd.read_csv(dirs["tables"] / "01_graph_patient_embedding.csv")
-    assert embedding.baseline_pop.tolist() == master["pop__status"].tolist()
+    assert set(embedding.patient_id) == set(master.patient_id)
+    assert "baseline_pop" not in embedding
     summary = json.loads((dirs["tables"] / "01_graph_results_summary.json").read_text())
-    assert summary["embedding_feature_families"] == {
-        "lab": 1, "pro": 4, "clinical": 1, "ext": 0, "sero": 0}
-    assert summary["n_embedding_features"] == 6
-    assert len(list(dirs["figures"].glob("*.png"))) == 5
+    assert summary["embedding_feature_families"]["lab"] == 1
+    assert summary["embedding_feature_families"]["pro"] == 4
+    assert summary["n_embedding_features"] == 5
+    assert len(list(dirs["figures"].glob("*.png"))) == 4
     assert integrated.read_bytes() == original_parquet
     expected_warnings = [record.getMessage() for record in caplog.records
                          if "Expected clinically important approved lab" in record.getMessage()]

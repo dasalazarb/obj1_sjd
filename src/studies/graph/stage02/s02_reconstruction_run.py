@@ -24,7 +24,7 @@ from .s02_observation_geometry import (
     MASKS, ObservationProfile, distance_space, fuse_distance, geometric_comparison,
     mask_distance, mask_profile, observed_distance, validate_distance,
 )
-from .s02_reconstruction import METHODS, Reconstruction, TypedImputer, validate_completion
+from .s02_reconstruction import METHODS, STOCHASTIC_METHODS, Reconstruction, TypedImputer, validate_completion
 from .s02_reconstruction_data import (
     REPRESENTATIONS, NotEstimable, child_seed, encode_completed, fingerprint, select_panels,
     supported_columns, typed_panel,
@@ -128,15 +128,17 @@ def load_protocol(path=DEFAULT_CONFIG, *, profile, seed=None, stage='release', s
     return Protocol(profile,settings,inputs,digest(path),seed,stage,synthetic,resume)
 
 
-def read_evidence(path, ids, features):
+def read_evidence(path, baseline, features):
     frame = pd.read_parquet(path)
-    expected = {'patient_id','feature','applicability','collection_opportunity','missing_reason'}
-    if set(frame)!=expected or frame[['patient_id','feature']].isna().any().any() or frame.duplicated(['patient_id','feature']).any():
-        raise ValueError('INVALID_OBSERVATION_EVIDENCE_SCHEMA')
-    frame['patient_id'] = frame.patient_id.astype(str)
-    if frame.duplicated(['patient_id','feature']).any() or not set(frame.patient_id)<=set(ids):
-        raise ValueError('UNKNOWN_OBSERVATION_EVIDENCE_ID')
-    return frame.loc[frame.feature.isin(features)]
+    keys = ['patient_id', 'clinical_episode_id']
+    expected = {*keys,'feature','applicability','collection_opportunity','missing_reason'}
+    if set(frame)!=expected or frame[keys+['feature']].isna().any().any():
+        raise ValueError('INVALID_EPISODE_OBSERVATION_EVIDENCE_SCHEMA')
+    frame[keys] = frame[keys].astype('string')
+    if frame.duplicated([*keys,'feature']).any():
+        raise ValueError('DUPLICATE_EPISODE_OBSERVATION_EVIDENCE')
+    frame = frame.merge(baseline[keys], on=keys, validate='many_to_one')
+    return frame.loc[frame.feature.isin(features)].drop(columns='clinical_episode_id')
 
 
 def attach_evidence(bundle, frame):
@@ -203,8 +205,9 @@ def concordance(left, right):
 
 class ReconstructionStudy:
     def __init__(self, protocol, values, baseline, master, registry, manifest, family, config, lab_frame,
-                 lab_groups, feature_to_lab, sources, pipeline_hash):
+                 lab_groups, feature_to_lab, sources, pipeline_hash, preparation=None):
         self.protocol, self.settings = protocol, protocol.settings
+        self.preparation = preparation
         self.values, self.baseline, self.registry, self.manifest = values,baseline,registry,manifest
         self.family, self.config = family, config
         self.lab_frame, self.lab_groups, self.feature_to_lab = lab_frame,lab_groups,feature_to_lab
@@ -215,14 +218,15 @@ class ReconstructionStudy:
         self.commit = git_commit()
         # Include working-tree module content so profile/cache keys also invalidate before a commit.
         module_root = Path(__file__).parent
-        self.code_sha = fingerprint([(p.name,digest(p)) for p in sorted(module_root.glob('s02_*')) if p.is_file()])
+        code_files = [*module_root.glob('s02_*'), *module_root.parent.glob('_*.py')]
+        self.code_sha = fingerprint([(p.name,digest(p)) for p in sorted(code_files) if p.is_file()])
         self.identity = fingerprint(self.source_hashes,pipeline_hash,protocol.sha256,protocol.profile,
                                     protocol.seed,self.code_sha,self.commit,dependency_versions())
         self.cohort = fingerprint(self.ids.tolist())
         panels = select_panels(values,family,config,manifest,registry)
         self.evidence = None
         if path := protocol.input.get('observation_evidence'):
-            self.evidence = read_evidence(path,self.ids,registry.source_column.unique())
+            self.evidence = read_evidence(path,baseline,registry.source_column.unique())
         self.panels, self.raw, self.completed = self.prepare(self.ids, panels)
         self.temporal = temporal_profile(protocol.input.get('temporal_evidence'),master,baseline,
                                          self.raw['ALL'].values.columns,self.settings['temporal_windows_days'])
@@ -234,6 +238,10 @@ class ReconstructionStudy:
         values = pd.DataFrame(self.values).iloc[order].reset_index(drop=True)
         if panels is None:
             panels = select_panels(dict(values),self.family,self.config,self.manifest,self.registry)
+            if self.preparation is not None:
+                chosen = self.preparation.training_catalogue(ids,self.settings['min_observations'])
+                retained = set(self.registry.loc[self.registry.source_column.isin(chosen),'feature'])
+                panels = {rep:tuple(name for name in cols if name in retained) for rep,cols in panels.items()}
         all_features = tuple(sorted(set().union(*map(set,panels.values()))))
         raw = {'ALL':attach_evidence(typed_panel(values,self.registry,baseline,all_features), self.evidence)}
         for representation, features in panels.items():
@@ -329,16 +337,17 @@ class ReconstructionStudy:
         entry = cache/key
         descriptor = entry/'diagnostics.json'
         matrix = entry/'values.parquet'
+        provenance = entry/'provenance.parquet'
         if entry.is_dir():
             try:
                 envelope = json.loads(descriptor.read_text())
                 saved = envelope['payload']
                 if (fingerprint(saved)!=envelope['sha256'] or saved['key']!=key or
-                        digest(matrix)!=saved['sha256']):
+                        digest(matrix)!=saved['sha256'] or digest(provenance)!=saved['provenance_sha256']):
                     raise ValueError('RECONSTRUCTION_CACHE_CHECKSUM_MISMATCH')
                 values = pd.read_parquet(matrix).astype(bundle.values.dtypes.to_dict())
                 mask = validate_completion(bundle,values,bundle.eligible(self.settings['allow_unknown']))
-                return Reconstruction(values,mask,saved['diagnostics'])
+                return Reconstruction(values,mask,saved['diagnostics'],pd.read_parquet(provenance))
             except (KeyError,ValueError,OSError):
                 # Keep the invalid entry for audit and recompute from the inputs.
                 entry = cache/(key+'.recovered')
@@ -351,9 +360,12 @@ class ReconstructionStudy:
             values = temporary/matrix.name
             result.values.to_parquet(values)
             values.chmod(0o600)
+            trace = temporary/provenance.name
+            result.provenance.to_parquet(trace)
+            trace.chmod(0o600)
             diagnostic = temporary/descriptor.name
             from .._pipeline import json_safe
-            payload = json_safe(dict(key=key,sha256=digest(values),diagnostics=result.diagnostics))
+            payload = json_safe(dict(key=key,sha256=digest(values),provenance_sha256=digest(trace),diagnostics=result.diagnostics))
             write_json(diagnostic,dict(payload=payload,sha256=fingerprint(payload)))
             diagnostic.chmod(0o600)
             os.replace(temporary,entry)
@@ -363,7 +375,9 @@ class ReconstructionStudy:
         if len(bundle.values.columns)<2:
             raise NotEstimable('FEWER_THAN_TWO_SUPPORTED_FEATURES')
         if method=='I5':
-            return native_completion(bundle,rep,selected,self.family,self.lab_groups,self.feature_to_lab,self.settings,seed)
+            from .s02_feature_registry import construct_weights
+            return native_completion(bundle,rep,selected,self.family,self.lab_groups,self.feature_to_lab,
+                                     self.settings,seed,weights=construct_weights(self.registry,selected))
         return TypedImputer(method,self.settings,seed).fit(bundle).transform(bundle,draw=draw)
 
     def native_space(self, representation, bundle, result, panel, config=None):
@@ -472,9 +486,33 @@ class ReconstructionStudy:
             self.record(kind='benchmark',status='NOT_ESTIMABLE',reason='NO_SUPPORTED_FEATURES')
             return
         def fold_panels(train_ids, test_ids):
-            _,train,complete = self.prepare(train_ids)
-            features = complete['ALL'].values.columns.intersection(self.raw['ALL'].values.columns,sort=False)
-            return train['ALL'].slice(columns=features), self.raw['ALL'].slice(test_ids,features)
+            if self.preparation is None:
+                _,train,complete = self.prepare(train_ids)
+                features = complete['ALL'].values.columns.intersection(self.raw['ALL'].values.columns,sort=False)
+                return train['ALL'].slice(columns=features), self.raw['ALL'].slice(test_ids,features)
+            from .s02_reconstruction_data import make_bundle
+            from .._baseline_preparation import DISCRETE
+
+            prep = self.preparation
+            features = prep.training_catalogue(train_ids,self.settings['min_observations'])
+            train = prep.candidate_values.loc[train_ids,features]
+            test = prep.candidate_values.loc[test_ids,features]
+            meta = []
+            for name in features:
+                spec = prep.candidate_specs[name]
+                meta.append(dict(feature=name, kind=spec['kind'], family=spec['family'].upper(),
+                    domain=spec['domain'], subdomain=spec['subdomain'],
+                    construct=spec['construct'], role='discovery_candidate'))
+            metadata = pd.DataFrame(meta,columns=['feature','kind','family','domain','subdomain','construct','role']).set_index('feature')
+
+            def bundle_for(values, levels_from):
+                mapped = metadata.copy()
+                # Test levels are used only to validate actual observed values for scoring.
+                mapped['levels'] = [tuple(sorted(levels_from[name].dropna().unique()))
+                    if mapped.at[name,'kind'] in DISCRETE | {'binary','nominal'} else () for name in features]
+                return attach_evidence(make_bundle(values,mapped),self.evidence)
+
+            return bundle_for(train,train), bundle_for(test,pd.concat([train,test]))
         metrics, diagnostics, attempts, masks, dependence = benchmark(
             self.raw['ALL'],self.settings,self.seed,fold_panels=fold_panels)
         self.tables['benchmark'].extend([*metrics,*aggregate_metrics(metrics)])
@@ -497,7 +535,11 @@ class ReconstructionStudy:
                 row = self.record(kind='values',status='NOT_APPLICABLE',reason='GOWER_NOT_FACTORIAL',**identity,draw=0)
                 self.tables['representations'].append(row)
                 continue
-            for draw in range(self.settings['draws'] if method=='I1' else 1):
+            for draw in range(self.settings['draws'] if method in STOCHASTIC_METHODS else 1):
+                if draw and method in {'I2','I4','I6'}:
+                    previous = self.results.get((rep,method,panel,0))
+                    if previous and not previous[4].provenance.eq('MARGINAL_ABB').any().any():
+                        break
                 fit_id = (feature_id,method,draw,rep if method=='I5' else '')
                 seed = child_seed(self.seed,'values',*fit_id)
                 context = {**identity,'draw':draw,'seed':seed,'n_features':len(bundle.values.columns),
@@ -513,9 +555,10 @@ class ReconstructionStudy:
                         reconstruction_id = fingerprint(self.identity,*fit_id)[:24]
                         self.tables['diagnostics'].extend(dict(reconstruction_id=reconstruction_id,**context,**{
                           k:v for k,v in item.items() if k not in context}) for item in result.diagnostics)
-                        for i,j in zip(*np.where(result.imputed_mask)):
+                        for i,j in zip(*np.where(~bundle.observed & bundle.eligible(self.settings['allow_unknown']))):
                             self.tables['imputed'].append(dict(reconstruction_id=reconstruction_id,
-                                patient_id=bundle.values.index[i],feature=bundle.values.columns[j]))
+                                patient_id=bundle.values.index[i],feature=bundle.values.columns[j],
+                                imputed=bool(result.imputed_mask.iat[i,j]), provenance=result.provenance.iat[i,j]))
                     result = cache[fit_id]
                     context['reconstruction_id'] = fingerprint(self.identity,*fit_id)[:24]
                     context['n_imputed'] = int(result.imputed_mask.to_numpy().sum())
@@ -607,7 +650,7 @@ class ReconstructionStudy:
             weights = (self.settings['lambda_grid'] if method in {'I0','I1'} and mask=='B1'
                        else [0.,*self.settings['priority_weights'],1.] if method in {'I0','I1'} or mask in {'B2','B3'}
                        else [0.] if mask=='B1' else [])
-            for draw in range(self.settings['draws'] if method=='I1' else 1):
+            for draw in range(self.settings['draws'] if method in STOCHASTIC_METHODS else 1):
                 native = self.results.get((rep,method,'NATIVE',draw))
                 fid = self.feature_id(self.raw[rep])
                 control,profile,matrix,control_mapped = profiles[fid,mask]
@@ -788,7 +831,7 @@ class ReconstructionStudy:
             out,_ = self.attempt('permutation',dict(representation='R0',method='I0',panel='NATIVE',
                 control='PERMUTED_OBSERVED_VALUES',replicate=repetition,seed=seed),build,reference=mapped,store=False)
             self.tables['controls'].append(out)
-        for label, features in [('ESSDAI_ESSPRI',[f for f in selected if 'essdai' in f or 'esspri' in f]),
+        for label, features in [
                                 ('SEROLOGY',[f for f in selected if self.family[f]=='SERO'])]:
             context = dict(representation='R0',method='I0',panel='NATIVE',ablation=label)
             if not features:
@@ -825,9 +868,11 @@ class ReconstructionStudy:
             panels.setdefault(panel,{}).setdefault(representation,{}).setdefault(method,[]).append(mapped)
         summaries = []
         for rep,methods in panels.get('NATIVE',{}).items():
-            if 'I1' in methods and len(methods['I1'])>1:
-                summaries.append((f'INTRA_IMPUTATION/{rep}',{rep:{'I1':methods['I1']}},1))
-                self._imputation_stability(rep,methods['I1'])
+            for method, draws in methods.items():
+                if len(draws)>1:
+                    level = f'INTRA_IMPUTATION/{rep}/{method}'
+                    summaries.append((level,{rep:{method:draws}},1))
+                    self._imputation_stability(rep, draws, method=method)
             summaries.append((f'INTRA_REPRESENTATION/{rep}',{rep:methods},1))
         if panels.get('COMMON'):
             summaries.append(('INTER_REPRESENTATION/COMMON',panels['COMMON'],self.settings['min_representations']))
@@ -866,7 +911,7 @@ class ReconstructionStudy:
                     core_dispersion=dispersion,status='CORE' if members else 'UNASSIGNED',
                     reason='' if members else 'PAIR_SUPPORT_OR_CORE_THRESHOLD_NOT_MET'))
 
-    def _imputation_stability(self, rep, draws):
+    def _imputation_stability(self, rep, draws, *, method):
         anchor = draws[0]
         hits = np.zeros(len(anchor['community_sets']),dtype=int)
         eligible = np.zeros_like(hits)
@@ -881,18 +926,25 @@ class ReconstructionStudy:
         for c,n in enumerate(eligible):
             total = len(draws)-1
             fraction = hits[c]/n if n else np.nan
-            self.tables['stability'].append(dict(representation_id=rep,community_id=c,method='IMPUTATION_DRAWS',
+            self.tables['stability'].append(dict(representation_id=rep,community_id=c,method='IMPUTATION_DRAWS',imputation_method=method,
                 n_requested=total,n_success=total,n_evaluable=n,matched_successes=hits[c],stability=fraction,
                 availability=n/total,stable=n/total>=self.settings['min_availability'] and fraction>=self.settings['stable_threshold']))
 
     def write(self, directory, figures=None, figure_prefix=None):
         for name, artifact in TABLES.items():
-            save_table(directory/artifact,self.tables[name])
+            rows = self.tables[name]
+            if name=='features':
+                columns = ['source_column','source','coverage_pre','coverage_post','threshold','lineage',
+                           'n_nonmissing_baseline','n_unique_baseline','unit_review_status','retained_feature',
+                           'derivation_group','lab_group','expected_lab_concept','exclusion_reason','valid_lower','valid_upper']
+                details = self.manifest.drop_duplicates('source_column').reindex(columns=columns)
+                rows = pd.DataFrame(rows).merge(details, left_on='feature',right_on='source_column',how='left')
+            save_table(directory/artifact,rows)
         for name, artifact in PARQUETS.items():
             rows = self.tables[name]
             if not rows:
                 rows = pd.DataFrame(columns={'observed':['patient_id','feature','observed','applicability','collection_opportunity','missing_reason'],
-                    'imputed':['reconstruction_id','patient_id','feature'],'hidden':['fold','scenario','patient_id','feature'],
+                    'imputed':['reconstruction_id','patient_id','feature','imputed','provenance'],'hidden':['fold','scenario','patient_id','feature'],
                     'membership':['experiment_id','patient_id','community_id','probability','hard'],
                     'consensus':['level','patient_a','patient_b','co_membership_hard','co_membership_soft'],
                     'support':['level','patient_a','patient_b','hard_weight','soft_weight'],
@@ -909,7 +961,7 @@ class ReconstructionStudy:
         execution_complete = self.protocol.stage=='release' and not attempts.status.isin(['FAILED','PLANNED']).any()
         scientific = 'CLINICAL_RUN_NOT_EXECUTED' if self.protocol.synthetic else 'EXPLORATORY'
         required_base = attempts.loc[(attempts.kind=='values') & attempts.panel.eq('NATIVE')] if 'panel' in attempts else attempts.iloc[0:0]
-        unresolved_key_methods = (required_base.method.isin(['I0','I1','I5']) &
+        unresolved_key_methods = (required_base.method.isin(['I0','I1','I5','I6']) &
                                   required_base.status.isin(['NOT_ESTIMABLE','FAILED','SKIPPED_BY_GATE'])).any() if 'method' in required_base else True
         status = ('FULL' if self.protocol.profile=='full' and execution_complete and not self.protocol.synthetic
                   and not unresolved_key_methods and 'R0' in getattr(self,'historical',{}) else 'PARTIAL_OR_EXPLORATORY')
@@ -918,7 +970,7 @@ class ReconstructionStudy:
             stage=self.protocol.stage,source_input_sha256=self.source_hashes,source_input_hash=self.source_hashes['integrated'],
             cohort_id=self.cohort,feature_set_id=self.feature_id(self.completed['COMMON']),
             n_patients=len(self.ids),n_features=self.raw['ALL'].values.shape[1],
-            reference_config_id='R0/HISTORICAL_REFERENCE',
+            reference_config_id='R0/I0/NATIVE',
             reference_status='PASS' if 'R0' in getattr(self,'historical',{}) else 'NOT_ESTIMABLE',
             valid_alternative_config_ids=sorted(r[0]['experiment_id'] for r in self.results.values()),
             planned_subsamples_per_primary=self.settings['subsamples'],

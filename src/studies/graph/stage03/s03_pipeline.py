@@ -6,6 +6,7 @@ import json
 import pandas as pd
 from .._pipeline import (digest,load_pipeline,output_root,scoped_output,output_lock,stage_destinations,stage_outputs,
                          staged_artifact_paths,save_table,write_json,base_parser)
+from .._baseline_preparation import BASELINE_DEFINITION, FORBIDDEN
 from ..stage02.s02_contracts import CURRENT_SCHEMA as GRAPH02_SCHEMA, MANIFEST
 from .s03_release_reader import RESULTS, RESULTS_SCHEMA, read_release
 from .s03_n3_validation import run_n3_validation,n3_validation_qc,enforce_n3_review_gates
@@ -97,10 +98,23 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     missingness=missingness_interpretation(frames['method_context_inputs'],tables['missingness'])
     evidence=representation_evidence(manifest,membership,tables['flow'],None)
     assert_independent(tables['anchors'])
-    pop,concordance=pop_crosswalk(baseline,membership,manifest['eligible_representation_ids'],validation)
-    incremental=incremental_models(baseline,membership,roles,manifest,validation)
+    compare_populations = validation.get('compare_populations', True)
+    pop, concordance = (pop_crosswalk(baseline,membership,manifest['eligible_representation_ids'],validation)
+                         if compare_populations else (pd.DataFrame(),pd.DataFrame()))
+    incremental = (incremental_models(baseline,membership,roles,manifest,validation)
+                   if validation.get('incremental_value', True) and validation['anchors'] else pd.DataFrame())
     master=pd.read_parquet(manifest['source_inputs']['integrated']['path'])
-    if manifest['schema_version'] == GRAPH02_SCHEMA:
+    effective = manifest['baseline_definition_id'] == BASELINE_DEFINITION
+    if effective:
+        validate_baseline(baseline)
+        source_ids = master[['patient_id','clinical_episode_id','clinical_anchor_date']].copy()
+        source_ids[['patient_id','clinical_episode_id']] = source_ids[['patient_id','clinical_episode_id']].astype('string')
+        matched = baseline.merge(source_ids,on=['patient_id','clinical_episode_id'],how='left',
+                                 validate='one_to_one',suffixes=('','_effective'))
+        if not matched.clinical_anchor_date.map(calendar_day).eq(matched.clinical_anchor_date_effective.map(calendar_day)).all():
+            raise ValueError('GRAPH02_EFFECTIVE_SELECTED_EPISODE_MISMATCH')
+        master = master.drop(columns=[name for name in master if FORBIDDEN.search(name)])
+    elif manifest['schema_version'] == GRAPH02_SCHEMA:
         keys = ['patient_id', 'clinical_episode_id']
         source_baseline = master.loc[master.is_clinical_baseline.eq(True)].copy()
         source_baseline[keys] = source_baseline[keys].astype('string')
@@ -117,7 +131,7 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     if manifest['schema_version'] == GRAPH02_SCHEMA:
         source_tables, records, issues = current_source_inputs(
             repository_root, step10=manifest['source_inputs']['integrated']['path'],
-            context=selected_source.files.get('context') if selected_source else None)
+            context=selected_source.files.get('context') if selected_source else None, step10_frame=master)
         study = dict(frozen=frames, registry=frames.get('clinical_registry', pd.DataFrame()),
                      manifest=manifest, roles=window_roles)
         window_outputs = _analyze(source_tables, study, records, validation, window_config,
@@ -131,7 +145,8 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
                                          roles=window_roles)
     temporal_tables={key:pd.concat([r.audits[key] for r in resolutions.values()],ignore_index=True)
         for key in ['temporal_source','collision_summary','resolution','unresolved_reasons']}
-    pop_denominators=pop_denominator_audit(baseline,membership,manifest,validation)
+    pop_denominators = (pop_denominator_audit(baseline,membership,manifest,validation)
+                        if compare_populations else pd.DataFrame(columns=['population_universe']))
     # Crosswalk reconciliation is a runtime invariant, not a reference-run constant.
     for row in pop_denominators.loc[pop_denominators.population_universe.eq('hard_supported')].itertuples():
         actual=pop.loc[pop.representation_id.eq(row.representation_id),'n_patients'].sum() if 'n_patients' in pop else 0
@@ -140,7 +155,8 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     window_longitudinal = longitudinal(master, baseline, membership, manifest, validation,
                                        resolutions=resolutions, post_characterization=True)
     comparison=comparable_longitudinal_summary(master,baseline,membership,manifest,validation,resolutions=resolutions)
-    transitions,transition_eligibility=pop_transitions(master,baseline,membership,manifest,validation,resolutions=resolutions,return_eligibility=True)
+    transitions,transition_eligibility = (pop_transitions(master,baseline,membership,manifest,validation,
+        resolutions=resolutions,return_eligibility=True) if compare_populations else (pd.DataFrame(),pd.DataFrame()))
     rare=rare_event_table(baseline,validation)
     uncertainty=discovery_sensitivity(frames.get('refit_membership',pd.DataFrame()),baseline,roles,tables['anchors'],cfg['experiments'],validation)
     statuses=[]
@@ -197,6 +213,9 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
         '03_graph_community_trajectory_summary.csv':trajectories,'03_graph_missingness_by_community.csv':tables['missingness'],
         '03_graph_rare_events.csv':rare,'03_graph_anchor_discovery_sensitivity.csv':uncertainty,'03_graph_validation_status.csv':pd.DataFrame(statuses),
         '03_graph_cross_representation_alignment.csv':frames.get('alignment',pd.DataFrame())}
+    if not compare_populations:
+        table_map = {name: frame for name, frame in table_map.items() if not name.startswith('03_graph_pop_')}
+        statuses[:] = [row for row in statuses if not row['analysis'].startswith('pop_')]
     table_map.update({f'03_graph_longitudinal_post_characterization_{name}.csv':frame
                       for name, frame in zip(('eligibility', 'models', 'trajectories'), window_longitudinal)})
     frozen_tables = {'clinical_marker_summary', 'clinical_domains_by_community', 'community_baseline_table',
@@ -267,8 +286,9 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
         stream.write(f'\nTemporal resolution: {VERSION}. Endpoint analyses: {len(eligibility)}; descriptive: {n_descriptive}; estimable models: {n_models}; unresolved endpoint/source groups: {n_unresolved}.\n\n')
         stream.write('Measurement dates require endpoint-specific reviewed evidence; a clinical spine anchor alone is insufficient. Unresolved units are excluded without inventing dates or outcomes. Descriptions use verified visits; models additionally require repeated observations, stability, support and all prespecified covariates. Frozen stability labels are not clinical bootstrap validation.\n\n')
         stream.write(temporal_tables['temporal_source'][['endpoint','date_field_used','date_semantics_review_status','status','reason']].to_csv(index=False))
-        stream.write('\nPop counts below separate classified, Unclassified, missing and invalid labels in each universe. Community absence is a separate quantity. First-followup transitions count patients once; all-followup cell patient counts are nonadditive.\n\n')
-        stream.write(pop_denominators.to_csv(index=False))
+        if compare_populations:
+            stream.write('\nPop counts below separate classified, Unclassified, missing and invalid labels in each universe. Community absence is a separate quantity. First-followup transitions count patients once; all-followup cell patient counts are nonadditive.\n\n')
+            stream.write(pop_denominators.to_csv(index=False))
     with (run_dir/'03_graph_events.jsonl').open('w') as stream:
         for row in statuses: stream.write(json.dumps({**provenance,**row},default=str)+'\n')
     inventory=[dict(artifact=artifact,

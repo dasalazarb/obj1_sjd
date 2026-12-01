@@ -440,7 +440,7 @@ def _empty_outputs(policy):
     return outputs
 
 
-def current_source_inputs(root, *, step10=None, context=None, paths=None, btris_files=None):
+def current_source_inputs(root, *, step10=None, context=None, paths=None, btris_files=None, step10_frame=None):
     """Read the same immutable clinical anchor and original sources for every lab caller."""
     if paths is None:
         _, paths = _source_settings(root)
@@ -455,7 +455,7 @@ def current_source_inputs(root, *, step10=None, context=None, paths=None, btris_
     if context is not None:
         paths['context'] = Path(context)
     issues = []
-    tables = _inputs(paths, issues)
+    tables = _inputs(paths, issues, step10_frame=step10_frame)
     if btris_files is None:
         btris_files = {role: cal.btris_files(paths[role]) for role in cal.BTRIS_ROLES}
     records = _btris_records(btris_files, issues, tables.get('eda_long', pd.DataFrame()))

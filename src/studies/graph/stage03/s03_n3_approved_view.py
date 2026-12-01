@@ -16,7 +16,8 @@ def validate_baseline(baseline):
     if (not set(KEYS + ['clinical_baseline_date', 'clinical_anchor_date']) <= set(baseline)
             or baseline[KEYS].isna().any().any() or baseline.patient_id.duplicated().any()):
         raise ValueError('OFFICIAL_BASELINE_IDENTITY_REQUIRED')
-    if 'is_clinical_baseline' not in baseline or not baseline.is_clinical_baseline.eq(True).all():
+    flag = 'graph_baseline_selected' if 'graph_baseline_selected' in baseline else 'is_clinical_baseline'
+    if flag not in baseline or not baseline[flag].eq(True).all():
         raise ValueError('OFFICIAL_BASELINE_FLAG_REQUIRED')
     if 'clinical_baseline_episode_id' in baseline and not baseline.clinical_episode_id.eq(
             baseline.clinical_baseline_episode_id).all():

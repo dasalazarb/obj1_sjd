@@ -13,16 +13,22 @@ RESULTS_SCHEMA = 'graph03_current_v1'
 def read_release(cfg,path=None):
     manifest,path=validate_release(path or output_root(cfg,'02') / MANIFEST)
     historical = manifest.get('schema_version') != CURRENT_SCHEMA
-    selected = cfg.get('_semantic_source')
-    if selected:
-        if manifest.get('semantic_source') != selected.provenance():
-            raise ValueError('Graph02 result belongs to a different semantic run')
-        for role in ('integrated', 'pharma_candidates'):
-            recorded = manifest.get('source_inputs', {}).get(role, {})
-            if recorded != {'path': str(selected.require(role)), 'sha256': selected.sha256[role]}:
-                raise ValueError(f'Graph02 {role} lineage does not match the selected semantic run')
-    elif manifest.get('semantic_source'):
-        raise ValueError('Activate the semantic run before using its Graph02 release')
+    from .._baseline_preparation import BASELINE_DEFINITION, FORBIDDEN
+
+    current_effective = manifest.get('baseline_definition_id') == BASELINE_DEFINITION
+    if not current_effective and path is not None and path.parent == output_root(cfg, '02'):
+        raise ValueError('GRAPH02_EFFECTIVE_RELEASE_REQUIRED')
+    if current_effective:
+        source = manifest['source_inputs']['integrated']
+        if digest(Path(source['path'])) != source['sha256']:
+            raise ValueError('EFFECTIVE_SHA256_DIFFERS_FROM_GRAPH02')
+        required = {'02_baseline_selection.csv','02_graph_baseline_raw.csv','02_feature_manifest.csv'}
+        hashes = manifest.get('baseline_artifacts', {})
+        if set(hashes) != required:
+            raise ValueError('INCOMPLETE_GRAPH02_BASELINE_ARTIFACTS')
+        for artifact, expected in hashes.items():
+            if digest(safe_artifact(path.parent,artifact)) != expected:
+                raise ValueError('GRAPH02_BASELINE_ARTIFACT_SHA_MISMATCH: '+artifact)
     if historical and path.parent == output_root(cfg, '02'):
         raise ValueError('Graph03 requires a current Graph02 result in the configured directory')
     artifacts = artifact_paths(manifest)
@@ -49,6 +55,23 @@ def read_release(cfg,path=None):
         raise ValueError('Sensitivity methods cannot define Graph03 clinical membership')
     if baseline.patient_id.isna().any() or baseline.patient_id.duplicated().any() or len(baseline)!=manifest['n_patients']:
         raise ValueError('Frozen baseline IDs do not match release population')
+    if current_effective:
+        selection = pd.read_csv(path.parent/'02_baseline_selection.csv', dtype={
+            'patient_id':'string','selected_baseline_episode_id':'string','original_baseline_episode_id':'string'})
+        if (selection.patient_id.isna().any() or selection.patient_id.duplicated().any()
+                or not selection.eligible.isin([True,False]).all()
+                or len(selection) != manifest['baseline_selection']['n_source_patients']):
+            raise ValueError('INVALID_FROZEN_BASELINE_SELECTION')
+        chosen = selection.loc[selection.eligible].set_index('patient_id').sort_index()
+        published = baseline.set_index('patient_id').sort_index()
+        if (not chosen.index.equals(published.index)
+                or not chosen.selected_baseline_episode_id.eq(published.clinical_episode_id).all()
+                or not pd.to_datetime(chosen.selected_baseline_date).eq(pd.to_datetime(published.clinical_anchor_date)).all()):
+            raise ValueError('FROZEN_BASELINE_SELECTION_MISMATCH')
+        features = frames['feature_sets']
+        if features.loc[features.included, 'source_column'].map(lambda name: bool(FORBIDDEN.search(name))).any():
+            raise ValueError('OUT_OF_SCOPE_GRAPH02_FEATURE')
+        frames['baseline_selection'] = selection
     required={'patient_id','representation_id','community_id','mapper_covered','hard_assignment','membership_tie',
               'supported','structural_stability_status','membership_score','membership_score_type','community_membership'}
     if not required<=set(membership): raise ValueError('Frozen membership schema incomplete')

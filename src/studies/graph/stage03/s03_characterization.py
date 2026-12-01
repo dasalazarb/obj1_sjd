@@ -1,4 +1,5 @@
 """Aggregate characterization on frozen hard memberships; no discovery fits."""
+from ..stage02.s02_feature_registry import CLINICAL
 import numpy as np
 import pandas as pd
 from .s03_release_reader import hard_members
@@ -52,8 +53,8 @@ def characterization_tables(baseline, membership, roles, manifest, validation, a
                 n_inferentially_eligible_sources=int(group_roles.inferential_eligible.sum())))
         for role in part.to_dict('records'):
             source = role['source_column']
-            if source==validation['pop_column'] or role['clinical_domain'] in {'D08','D09'}: continue
-            if role['clinical_domain'] not in {f'D{i:02d}' for i in range(1, 8)} and source not in panel and not role['is_prespecified_anchor']:
+            if source==validation['pop_column'] or role['clinical_domain'] in {'D08','D09','CONTEXT'}: continue
+            if role['clinical_domain'] not in CLINICAL and source not in panel and not role['is_prespecified_anchor']:
                 continue
             for community, group in frame.groupby('community_id'):
                 raw = group[source] if source in group else pd.Series(np.nan, index=group.index)

@@ -11,6 +11,7 @@ import re
 import numpy as np
 import pandas as pd
 
+from ..stage02.s02_feature_registry import CLINICAL
 from .s03_construct_validation import _dependencies, _paths
 from .s03_profiles import observed_values
 from .s03_release_reader import hard_members
@@ -259,7 +260,7 @@ def n3_source_inventory(baseline, membership, roles, feature_sets, registry, man
             alerts = _proxy_alerts(source, defining, config)
             exclusion = _exclusion(source, role, config)
             domain = _text(role.get('clinical_domain')) or _text(metadata.get(source, {}).get('clinical_domain')) or 'UNMAPPED'
-            clinical = domain in {f'D{i:02d}' for i in range(1, 8)} or bool(role.get('is_prespecified_anchor')) or (record.get('clinical_outcome_eligible') is True and review_complete)
+            clinical = domain in CLINICAL or bool(role.get('is_prespecified_anchor')) or (record.get('clinical_outcome_eligible') is True and review_complete)
             candidate = bool(clinical and not exclusion and role['tier'] not in {'N1_DEFINING', 'N2_RELATED'})
             unit_verified = measurement.get('unit_review_status') == 'VERIFIED' and bool(measurement.get('unit'))
             category_verified = measurement.get('category_review_status') == 'VERIFIED' and bool(measurement.get('category_convention'))
@@ -269,7 +270,7 @@ def n3_source_inventory(baseline, membership, roles, feature_sets, registry, man
             observation_fractions = [r['n_observed']/r['n_hard'] for r in coverage if r['n_hard']]
             risks = []
             if exclusion: risks.append(exclusion)
-            if domain in {'D08', 'D09', 'UNMAPPED'} and record.get('clinical_outcome_eligible') is not True:
+            if domain in {'D08','D09','CONTEXT','UNMAPPED'} and record.get('clinical_outcome_eligible') is not True:
                 risks.append('CLINICAL_DOMAIN_ELIGIBILITY_PENDING')
             if role['tier'] in {'N1_DEFINING', 'N2_RELATED'} or conflicts or role.get('direct_in_discovery'):
                 review_state = 'BLOCKED_DEPENDENT'

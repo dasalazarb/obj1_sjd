@@ -96,6 +96,10 @@ def test_missingness_denominators_remain_separate():
 
 def test_transitive_lineage_blocks_instruments_and_proxies_per_representation():
     cfg=deepcopy(pipe.load_pipeline()['validation'])
+    cfg['anchors'] = [dict(source_column='essdai__total',type='numeric',derived_from=['essdai__activity']),
+                      dict(source_column='esspri__total',type='numeric',derived_from=['esspri__pain'])]
+    cfg['characterization']['relationships'] = [dict(source_column='pop__status',target_source='essdai__total',
+        relationship_type='composite_component',source_reference='synthetic_fixture')]
     cfg['anchors'] += [dict(source_column='proxy',derived_from=['bridge'],type='numeric'),
                        dict(source_column='pro__sf36_mcs',type='numeric')]
     baseline=pd.DataFrame({c:[1.,2.] for c in ['essdai__total','esspri__total','proxy','pro__sf36_mcs','pop__status']})
@@ -210,7 +214,8 @@ def test_pipeline_current_release_and_optional_context_compatibility(configurati
         table=pd.read_csv(output/f'03_graph_{name}.csv')
         assert not table.representation_id.str.contains('-M|-DG',regex=True).any()
     context=pd.read_csv(output/'03_graph_method_sensitivity_context.csv')
-    assert {'R0-M','R2-M','R0-DG','R2-DG'}<=set(context.experiment_id)
+    assert manifest['reconstruction_v2']['graph03_defining'] is False
+    assert not set(context.get('experiment_id',[])) & {'R0-M','R2-M','R0-DG','R2-DG'}
     for name in ['clinical_domains_by_community','anchor_lineage_audit','missingness_interpretation','validation_status']:
         assert (output/f'03_graph_{name}.csv').is_file()
     summary=json.loads((output/'03_graph_results_summary.json').read_text())

@@ -143,31 +143,34 @@ def bundle(tmp_path):
     return master,ip,cp,mp
 
 
-@pytest.mark.parametrize('script,prefix',[(G,'01_graph'),(S,'02_graph')])
-def test_real_three_script_boundary_preflight_and_privacy(tmp_path,script,prefix,monkeypatch):
-    master,ip,cp,mp=bundle(tmp_path)
-    output=tmp_path/'graph'
-    argv=['--integrated',str(ip),'--graph-lab-candidates',str(cp),'--baseline-metrics',str(tmp_path/'missing.csv'),
-          '--preflight-only','--output-dir',str(output)]
-    if script is S: argv+=['--lab-group-map',str(mp)]
-    monkeypatch.setattr(script,'fit_embedding' if script is S else 'fit_patient_embedding',lambda *a,**k:pytest.fail('fit during preflight'))
-    script.run(script.parse_args(argv))
-    trace=pd.read_csv(output/'tables'/f'{prefix}_all_source_columns_audit.csv')
-    assert set(trace.source_column)==set(master)
-    assert trace.loc[trace.included,'family'].isin(['lab','pro','ext','clinical']).all()
-    summary=json.loads((output/'tables'/f'{prefix}_selection_summary.json').read_text())
-    assert summary['analysis_mode']=='exploratory' and summary['clinical_validation']=='not_established'
-    provenance=json.loads((output/'tables'/f'{prefix}_input_provenance.json').read_text())
-    assert provenance['input_hashes']['integrated']['sha256']==C.file_hash(ip)
-    assert sum(r['selected'] for r in summary['family_counts'] if r['family']=='EXT')==6
-    for p in (output/'tables').glob('*'):
-        assert 'SYNTHETIC_PATIENT_' not in p.read_text()
-    if script is G:
-        script.run(script.parse_args(argv))
-    else:
-        with pytest.raises(FileExistsError):
-            script.run(script.parse_args(argv))
+def test_effective_preflight_shares_panel_and_baseline_without_pharma(tmp_path, monkeypatch):
+    from src.studies.graph import _pipeline
+    from src.studies.graph.stage02.s02_pipeline import run
 
+    source = tmp_path/'effective.parquet'
+    frame().to_parquet(source,index=False)
+    original = source.read_bytes()
+    cfg = _pipeline.load_pipeline()
+    cfg['paths']['integrated'] = str(source)
+    monkeypatch.setattr(G,'fit_patient_embedding',lambda *a,**k:pytest.fail('Graph01 refit during preflight'))
+    monkeypatch.setattr(S.s02_legacy,'fit_embedding',lambda *a,**k:pytest.fail('Graph02 refit during preflight'))
+    graph1 = tmp_path/'graph1'
+    G.run(G.parse_args(['--integrated',str(source),'--preflight-only','--output-dir',str(graph1)]))
+    graph2 = tmp_path/'graph2'
+    run(cfg,root=graph2,preflight_only=True)
+    first = pd.read_csv(graph1/'tables'/'01_graph_baseline_raw.csv')
+    second = pd.read_csv(graph2/'02_graph_baseline_raw.csv')
+    pd.testing.assert_frame_equal(first,second[first.columns])
+    published = pd.read_csv(graph1/'tables'/'01_graph_feature_manifest.csv')
+    source_manifest = pd.read_csv(graph2/'02_feature_manifest.csv')
+    assert set(published.loc[published.included,'source_column']) <= set(source_manifest.source_column)
+    assert set(published.loc[published.included,'clinical_domain']) == {
+        'DEMOGRAPHY','GLANDULAR','IMAGING','IMMUNOLOGY','SYSTEMIC_LABS'}
+    for path in (graph1/'tables'/'01_graph_preflight.json',graph2/'02_graph_preflight.json'):
+        payload = json.loads(path.read_text())
+        assert 'SYNTHETIC_PATIENT_' not in path.read_text()
+        assert payload['baseline_selection']['n_eligible'] == len(first)
+    assert source.read_bytes() == original
 
 
 def test_graph01_zero_flags_overwrites_canonical_outputs(tmp_path, monkeypatch):
@@ -250,7 +253,7 @@ def test_s4_missing_only_blocks_s4_and_preserves_other_preflights(tmp_path):
     assert set(pd.read_csv(out/'tables'/'02_graph_multimodal_family_flow.csv').scenario)==set(S.SCENARIOS)
 
 
-@pytest.mark.parametrize("script,prefix", [(G,"01_graph"), (S,"02_graph")])
+@pytest.mark.parametrize("script,prefix", [(S,"02_graph")])
 def test_cli_no_readable_labs_fails_with_complete_audit(tmp_path,script,prefix):
     master=frame()
     for column in master:

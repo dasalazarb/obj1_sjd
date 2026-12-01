@@ -115,21 +115,22 @@ def figures(anchors,trajectories,pop,folder, *, flow=None,domains=None,context=N
         emit(fig,folder,name,part)
         inventory.append(dict(figure=name,status='DESCRIPTIVE' if not part.empty else 'NOT_ESTIMABLE',reason='' if not part.empty else 'NO_VERIFIED_PUBLISHABLE_FOLLOWUP'))
 
-    fig,ax=plt.subplots(figsize=(9,4))
-    part=pop.loc[pop.representation_id.eq(primary_reference_id)].copy() if 'n_patients' in pop else pd.DataFrame()
-    # Suppress entire communities when a Pop cell is small: totals and other
-    # cells must not disclose the omitted cell by subtraction.
-    if not part.empty:
-        small=part.loc[pd.to_numeric(part.n_patients,errors='coerce').between(1,minimum_cell-1),'community_id']
-        part=part.loc[~part.community_id.isin(small)]
+    if not pop.empty:
+        fig,ax=plt.subplots(figsize=(9,4))
+        part=pop.loc[pop.representation_id.eq(primary_reference_id)].copy() if 'n_patients' in pop else pd.DataFrame()
+        # Suppress entire communities when a Pop cell is small: totals and other
+        # cells must not disclose the omitted cell by subtraction.
         if not part.empty:
-            part.pivot(index='community_id',columns='population',values='n_patients').fillna(0).plot.bar(stacked=True,ax=ax)
+            small=part.loc[pd.to_numeric(part.n_patients,errors='coerce').between(1,minimum_cell-1),'community_id']
+            part=part.loc[~part.community_id.isin(small)]
+            if not part.empty:
+                part.pivot(index='community_id',columns='population',values='n_patients').fillna(0).plot.bar(stacked=True,ax=ax)
+            else: _empty(ax)
         else: _empty(ax)
-    else: _empty(ax)
-    if not part.empty:
-        part=part[['representation_id','community_id','population','n_patients']]
-    ax.set(title='Frozen primary communities and observed Pop labels',ylabel='Patients')
-    emit(fig,folder,'03_graph_pop_crosswalk',part)
+        if not part.empty:
+            part=part[['representation_id','community_id','population','n_patients']]
+        ax.set(title='Frozen primary communities and observed Pop labels',ylabel='Patients')
+        emit(fig,folder,'03_graph_pop_crosswalk',part)
 
     # Sequential partitions have separate panels and explicit parent totals.
     flow_parts=[]
@@ -155,15 +156,16 @@ def figures(anchors,trajectories,pop,folder, *, flow=None,domains=None,context=N
         if not part.empty: ax.legend(fontsize=6)
     emit(fig,folder,'03_graph_population_flow',pd.concat(flow_parts,ignore_index=True) if flow_parts else pd.DataFrame(columns=['representation_id','stage','status']))
 
-    fig,ax=plt.subplots(figsize=(10,4),constrained_layout=True)
     pop_columns=['n_pop1','n_pop2','n_pop3','n_unclassified_pop','n_missing_pop','n_invalid_pop']
-    part=suppress_rows(flow,['n_hard_supported',*pop_columns],minimum_cell)
-    if not part.empty:
-        part=part[['representation_id','n_hard_supported',*pop_columns]].copy()
-        part.set_index('representation_id')[pop_columns].plot.barh(stacked=True,ax=ax)
-    else: _empty(ax)
-    ax.set(title='Published baseline Pop within supported hard assignments',xlabel='Patients (parent: n hard supported)')
-    emit(fig,folder,'03_graph_population_flow_pop',part)
+    if set(pop_columns) <= set(flow):
+        fig,ax=plt.subplots(figsize=(10,4),constrained_layout=True)
+        part=suppress_rows(flow,['n_hard_supported',*pop_columns],minimum_cell)
+        if not part.empty:
+            part=part[['representation_id','n_hard_supported',*pop_columns]].copy()
+            part.set_index('representation_id')[pop_columns].plot.barh(stacked=True,ax=ax)
+        else: _empty(ax)
+        ax.set(title='Published baseline Pop within supported hard assignments',xlabel='Patients (parent: n hard supported)')
+        emit(fig,folder,'03_graph_population_flow_pop',part)
 
     # Availability combines counts of patient-source cells, never clinical medians.
     domain_rows=[]
@@ -193,7 +195,7 @@ def figures(anchors,trajectories,pop,folder, *, flow=None,domains=None,context=N
         else: _empty(ax)
     visible=sorted(set(part.representation_id)) if not part.empty else []
     limitation=' / NO_R0_R2_DISPLAYABLE_PANELS' if not set(visible)&{'R0','R2'} else ''
-    ax.set_title('D01–D07 availability; visible: '+(', '.join(visible) or 'none')+limitation)
+    ax.set_title('Clinical domain availability; visible: '+(', '.join(visible) or 'none')+limitation)
     emit(fig,folder,'03_graph_domains_heatmap',part)
 
     for marker in marker_config:

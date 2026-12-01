@@ -8,7 +8,7 @@ from sklearn.decomposition import PCA
 from sklearn.manifold import MDS
 from sklearn.metrics import pairwise_distances
 from . import s02_legacy as legacy
-from .s02_feature_registry import eligible_domain_map
+from .s02_feature_registry import construct_weights, eligible_domain_map
 
 
 @dataclass
@@ -135,7 +135,7 @@ def hierarchical_mfa(raw, registry, purpose='clinical_release'):
     return np.column_stack(blocks),pd.DataFrame(audit),list(raw)
 
 
-def famd_matrix(frame,kinds):
+def famd_matrix(frame,kinds, *, weights=None):
     if not any(k=='nominal' for k in kinds.values()):
         raise ValueError('FAMD_NOT_APPLICABLE_NO_NOMINAL_VARIABLE')
     blocks=[]
@@ -147,12 +147,17 @@ def famd_matrix(frame,kinds):
             s=frame[c].fillna(observed.mode().iloc[0]).astype(str)
             dummy=pd.get_dummies(s,dtype=float)
             frequencies=dummy.mean().to_numpy()
-            blocks.append((dummy.to_numpy()-frequencies)/np.sqrt(frequencies))
+            if weights is None:
+                blocks.append((dummy.to_numpy()-frequencies)/np.sqrt(frequencies))
+            else:
+                scale = np.sqrt(np.maximum(frequencies,.05)*max(1,len(frequencies)-1))
+                blocks.append(weights[c]*(dummy.to_numpy()-frequencies)/scale)
         else:
             s=pd.to_numeric(frame[c],errors='raise')
             x=s.fillna(s.median()).to_numpy(float)
             std=x.std()
-            if std>0: blocks.append(((x-x.mean())/std)[:,None])
+            if std>0:
+                blocks.append(((x-x.mean())/std)[:,None] * (weights[c] if weights is not None else 1.))
     return np.column_stack(blocks)
 
 
@@ -164,6 +169,8 @@ def build_space(identifier, raw, families, config, registry, manifest, baseline,
         return build_variant(identifier,raw,families,config,registry,manifest,baseline,lab_groups,feature_to_lab,policy)[0]
     if identifier in legacy.SCENARIOS or identifier in {'R0','R1'}:
         scenario={'R0':'S3','R1':'S4'}.get(identifier,identifier)
+        if 'threshold' in manifest:
+            config = {**config, 'construct_weights':construct_weights(registry,raw.columns)}
         rep=legacy.fit_embedding(raw,families,scenario,config,lab_groups,feature_to_lab)
         x=rep.embedding
         return Space(raw,x[:,:2],x,pairwise_distances(x),rep.balance_audit,'PCA',list(raw),rep)
@@ -172,13 +179,18 @@ def build_space(identifier, raw, families, config, registry, manifest, baseline,
         x=reduce_matrix(matrix,config)
         return Space(raw[features],x[:,:2],x,pairwise_distances(x),audit,'hierarchical_clinical_MFA',features)
     frame,kinds=mixed_source_frame(raw,manifest,baseline)
+    source_weights = None
+    if 'threshold' in manifest:
+        source_meta = registry.loc[registry.feature.isin(raw)].drop_duplicates('source_column')
+        source_meta = source_meta.assign(feature=source_meta.source_column)
+        source_weights = construct_weights(source_meta,frame.columns)
     if identifier=='R3':
-        d=gower_distance(frame,kinds)
+        d=gower_distance(frame,kinds,{c:w**2 for c,w in source_weights.items()} if source_weights else None)
         # Metric MDS is a lens only; DBSCAN receives the actual Gower matrix.
         x=metric_mds(d,int(config['random_seed']))
         return Space(raw,x,d,d,pd.DataFrame(),'Gower_metric_MDS_lens',list(raw))
     if identifier=='R4':
-        x=reduce_matrix(famd_matrix(frame,kinds),config)
+        x=reduce_matrix(famd_matrix(frame,kinds,weights=source_weights),config)
         return Space(raw,x[:,:2],x,pairwise_distances(x),pd.DataFrame(),'FAMD',list(raw))
     raise ValueError('Unknown representation')
 

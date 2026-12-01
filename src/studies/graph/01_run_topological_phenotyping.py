@@ -54,16 +54,13 @@ OVERLAP_FEATURES = ("overlap_baseline",)
 EXPECTED_LAB_AUDIT = ("anti_ro_ssa", "anti_la_ssb", "ana", "rheumatoid_factor",
                       "cryoglobulin", "complement_c3", "complement_c4", "igg",
                       "iga", "igm", "esr", "crp")
-OUTCOMES = ("essdai_total", "esspri_total_observed", "sf36_pcs",
-            "profad_total", "mdafs_global")
+OUTCOMES = ("sf36_pcs", "profad_total", "mdafs_global")
 GRAPH_COLUMNS = {
     **{feature: (f"pro__{feature}", feature) for feature in PRO_FEATURES},
     "overlap_baseline": ("ovl__status", "overlap_status", "overlap_baseline"),
-    "essdai_total": ("essdai__total", "essdai_total"),
-    "esspri_total_observed": ("esspri__total", "esspri_total_observed", "esspri_total"),
 }
 ADMIN = ("demo__protocol", "protocol", "ids__protocol", "ids__protocol_number", "parent_protocol")
-AGES = ("demo__age_at_visit", "demo__age_at_baseline", "ids__age_at_visit", "age_at_visit", "age")
+AGES = ("demo__age_at_baseline", "demo__age_at_visit", "ids__age_at_visit", "age_at_visit", "age")
 SEXES = ("demo__sex", "ids__sex", "ids__gender", "sex", "gender")
 COLORS = ["#2E5A87", "#C1666B", "#5B8C5A", "#B08B4F", "#6C6C8C",
           "#7A5C8E", "#3C8DAD", "#C77C3B"]
@@ -352,11 +349,12 @@ def write_selection_outputs(dirs, prefix, master, manifest, values, contract, ar
     CATALOG.domain_flow(manifest, set(values)).to_csv(dirs["tables"] / f"{prefix}_domain_flow.csv", index=False)
     flow = CATALOG.family_flow(manifest)
     flow.to_csv(dirs["tables"] / f"{prefix}_family_flow.csv", index=False)
-    candidate_path = args.graph_lab_candidates
-    input_paths = {"integrated": args.integrated, "config": args.config,
-        "pharma_candidates": candidate_path,
-        "pharma_summary": candidate_path.with_name("00_pharma_profile_summary.json")}
-    for attr in ("baseline_metrics", "canonical_config", "lab_group_map", "clinical_release"):
+    input_paths = {"integrated": args.integrated, "config": args.config}
+    candidate_path = getattr(args, 'graph_lab_candidates', None)
+    if candidate_path is not None:
+        input_paths.update(pharma_candidates=candidate_path,
+                           pharma_summary=candidate_path.with_name('00_pharma_profile_summary.json'))
+    for attr in ("canonical_config", "lab_group_map"):
         value = getattr(args, attr, None)
         if value is not None and value.is_file():
             input_paths[attr] = value
@@ -375,7 +373,7 @@ def write_selection_outputs(dirs, prefix, master, manifest, values, contract, ar
         "family_counts": flow.to_dict("records"),
         "empty_families": flow.loc[flow.selected.eq(0), "family"].tolist(),
         "exclusion_counts": manifest.loc[~manifest.included, "exclusion_reason"].value_counts().to_dict(),
-        "outcome_interpretation": "POP/ESSDAI/ESSPRI external; PRO follow-up trajectories conditional on discovery inputs, not independent validation",
+        "outcome_interpretation": "PRO follow-up trajectories are conditional on discovery inputs.",
         "circularity_risk": args.feature_policy == "clinical_inclusive"}
     raw = pd.DataFrame(values)
     summary["missing_n_before_imputation"] = int(raw.isna().sum().sum())
@@ -437,6 +435,8 @@ def build_baseline_matrix(values: dict[str, pd.Series]) -> tuple[pd.DataFrame, i
 def fit_patient_embedding(matrix: pd.DataFrame, config: dict) -> tuple[np.ndarray, PCA, RobustScaler]:
     scaled_by = RobustScaler().fit(matrix)
     scaled = scaled_by.transform(matrix)
+    if weights := config.get('construct_weights'):
+        scaled *= [weights[name] for name in matrix]
     limit = min(int(config["pca"]["max_components"]), scaled.shape[0], scaled.shape[1])
     if limit < 2:
         raise ValueError("At least two PCA dimensions are required for the Mapper lens")
@@ -576,7 +576,7 @@ def mapper_communities(graph: dict, nodes: dict[str, set[int]], n_patients: int
 
 
 def bootstrap_stability(raw_matrix: pd.DataFrame, reference_sets: list[set[int]],
-                        config: dict) -> np.ndarray:
+                        config: dict, *, impute=None) -> np.ndarray:
     """Repeat the complete representation/Mapper/community pipeline."""
     boot, mapper = config["bootstrap"], config["mapper"]
     replicates = int(boot["replicates"]); scores = np.zeros(len(reference_sets))
@@ -587,8 +587,13 @@ def bootstrap_stability(raw_matrix: pd.DataFrame, reference_sets: list[set[int]]
     for _ in range(replicates):
         indices = np.sort(rng.choice(n, size=sample_n, replace=False))
         sample = raw_matrix.iloc[indices].copy()
-        sample = sample.fillna(sample.median(axis=0))
+        try:
+            sample = impute(indices) if impute else sample.fillna(sample.median(axis=0))
+        except ValueError:
+            continue
         scaled = RobustScaler().fit_transform(sample)
+        if weights := config.get('construct_weights'):
+            scaled *= [weights[name] for name in sample]
         limit = min(int(config["pca"]["max_components"]), *scaled.shape)
         if limit < 2:
             continue
@@ -716,11 +721,14 @@ def fit_longitudinal_models(master: pd.DataFrame, baseline: pd.DataFrame,
                  "error": ""}
                 for outcome in OUTCOMES]
         return pd.DataFrame(rows, columns=result_columns), pd.DataFrame(), []
-    if "time_since_clinical_baseline_years" not in master:
-        return pd.DataFrame(columns=result_columns), pd.DataFrame(), []
-    assigned = eligible[["patient_id", "hard_community"]]
-    long = master.merge(assigned, on="patient_id", how="inner", validate="many_to_one")
-    long["time"] = pd.to_numeric(long["time_since_clinical_baseline_years"], errors="coerce")
+    assigned = eligible[['patient_id', 'hard_community']].merge(
+        baseline[['patient_id','clinical_anchor_date']].rename(columns={'clinical_anchor_date':'index_date'}),
+        on='patient_id', validate='one_to_one')
+    long = master.merge(assigned, on='patient_id', how='inner', validate='many_to_one')
+    long['time'] = (pd.to_datetime(long.clinical_anchor_date)-pd.to_datetime(long.index_date)).dt.days/365.25
+    long = long.loc[long.time.gt(0)]
+    if 'clinical_visit' in long:
+        long = long.loc[long.clinical_visit.ne(False)]
     age, sex = _baseline_covariate(baseline, AGES), _baseline_covariate(baseline, SEXES)
     covars = ["patient_id"] + [x for x in (age, sex) if x]
     long = long.merge(baseline[covars].rename(columns={age: "baseline_age", sex: "baseline_sex"}), on="patient_id", how="left", validate="many_to_one")
@@ -822,10 +830,10 @@ def pca_interpretation_tables(pca: PCA, features: list[str],
 
 def make_figures(embedding: np.ndarray, membership: pd.DataFrame, nerve: nx.Graph,
                  nodes: dict, node_to_community: dict[str, int], stability: np.ndarray,
-                 stable_threshold: float, crosswalk: pd.DataFrame, ari: float, ari_p: float,
+                 stable_threshold: float,
                  longitudinal: pd.DataFrame, models: pd.DataFrame, plotted: list[str],
                  t4: dict, figure_dir: Path) -> None:
-    hard = membership.hard_community.to_numpy(dtype=float)
+    hard = membership.hard_community.to_numpy(dtype=float, na_value=np.nan)
     unambiguous = membership.mapper_covered.to_numpy() & ~membership.community_membership_tie.to_numpy()
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
     axes[0].scatter(embedding[~unambiguous, 0], embedding[~unambiguous, 1], c="#BBBBBB", s=20, label="not covered / ambiguous")
@@ -866,19 +874,6 @@ def make_figures(embedding: np.ndarray, membership: pd.DataFrame, nerve: nx.Grap
                  f"N Mapper-covered = {int(membership.mapper_covered.sum())}")
     _save(fig, figure_dir / "03_graph_soft_membership.png")
 
-    fig, ax = plt.subplots(figsize=(7, 4))
-    pivot = crosswalk.pivot(index="hard_community", columns="baseline_pop", values="pct_within_community").fillna(0) if len(crosswalk) else pd.DataFrame()
-    bottom = np.zeros(len(pivot))
-    for index, pop in enumerate(POPS):
-        values = pivot[pop].to_numpy() if pop in pivot else np.zeros(len(pivot))
-        labels = [f"{int(community)} ({'stable' if stability[int(community)] >= stable_threshold else 'provisional'})"
-                  for community in pivot.index]
-        ax.bar(labels, values, bottom=bottom, label=pop, color=COLORS[index]); bottom += values
-    title = f"Topological communities vs baseline Pop · N used = {int(crosswalk.n_patients.sum()) if len(crosswalk) else 0}"
-    if np.isfinite(ari): title += f" · ARI={ari:.3f}, permutation p={ari_p:.4g}"
-    ax.set(xlabel="Community", ylabel="Proportion within community", ylim=(0, 1), title=title); ax.legend(frameon=False)
-    _save(fig, figure_dir / "04_graph_communities_vs_pop.png")
-
     fig, axes = plt.subplots(1, max(1, len(plotted)), figsize=(4.7 * max(1, len(plotted)), 4), squeeze=False)
     if not plotted: axes[0, 0].text(.5, .5, "No longitudinal outcome was estimable", ha="center", va="center"); axes[0, 0].set_axis_off()
     for ax, outcome in zip(axes[0], plotted):
@@ -906,45 +901,44 @@ def _configure_logging(path: Path) -> None:
 def _run(args: argparse.Namespace, dirs) -> None:
     config = quick_config(load_config(args.config), args)
     logging.info("Integrated input: %s", args.integrated)
-    master, candidates, contract = load_real_inputs(args.integrated, args.graph_lab_candidates, args.analysis_mode)
-    baseline = select_baseline(master)
-    pop_column = resolve_concept(baseline, "pop")
-    age_dx = load_age_at_diagnosis(args.baseline_metrics)
-    baseline = baseline.merge(age_dx, on="patient_id", how="left", validate="one_to_one",
-                              suffixes=("", "_blockA"))
-    if "age_dx_blockA" in baseline:
-        baseline["age_dx"] = baseline.pop("age_dx_blockA")
-    n_master = master.patient_id.nunique(); n_baseline = baseline.patient_id.nunique()
-    logging.info("Master episodes=%d patients=%d baseline patients=%d excluded without baseline=%d", len(master), n_master, n_baseline, n_master-n_baseline)
-    manifest, numeric_values, lab_names, lab_audit = build_feature_manifest(
-        baseline, candidates, float(config["feature_selection"]["minimum_baseline_coverage"]),
-        analysis_mode=args.analysis_mode, feature_policy=args.feature_policy,
-        metadata=config.get("feature_metadata", {}), source_hash=contract.get("input_hash", ""))
-    manifest = manifest.loc[manifest.source_column.isin(master.columns)].copy()
-    selection_summary = write_selection_outputs(dirs, "01_graph", master, manifest, numeric_values, contract, args)
-    manifest_path = dirs["tables"] / "01_graph_feature_manifest.csv"; manifest.to_csv(manifest_path, index=False)
-    lab_audit.to_csv(dirs["tables"] / "01_graph_lab_ingestion_audit.csv", index=False)
-    mode_status = enforce_lab_mode(manifest, analysis_mode=args.analysis_mode,
-        allow_without_lab=args.allow_without_lab, release_path=args.clinical_release,
-        integrated_path=args.integrated, candidates_path=args.graph_lab_candidates)
-    selection_summary.update(mode_status)
-    if getattr(args, "semantic_source", None):
-        selection_summary["semantic_source"] = args.semantic_source
-    selection_summary["status"] = "READY_FOR_EXPLORATORY_RUN" if args.analysis_mode == "exploratory" else "READY_FOR_CLINICAL_RELEASE_RUN"
-    write_json(dirs["tables"] / "01_graph_selection_summary.json", selection_summary)
-    write_json(dirs["tables"] / "01_graph_preflight.json", selection_summary)
-    write_json(dirs["tables"] / "01_graph_input_provenance.json", selection_summary)
+    from src.studies.graph._baseline_preparation import read_preparation
+    from src.studies.graph.stage02.s02_feature_registry import clinical_registry, construct_weights
+    from src.studies.graph.stage02.s02_reconstruction_data import typed_panel, complete_i0
+
+    prep = read_preparation(args.integrated, ROOT/'data/raw/graph_s4_lab_group_map.csv',
+                            config.get('feature_metadata'))
+    master, baseline, manifest, numeric_values = prep.master, prep.baseline, prep.manifest, prep.values
+    n_master, n_baseline = master.patient_id.nunique(), baseline.patient_id.nunique()
+    lab_audit = manifest.loc[manifest.family.eq('lab')]
+    lab_names = {canonical_lab_name(r.lab):r.feature for r in lab_audit.loc[lab_audit.included].itertuples()}
+    contract = {'input_hash': CATALOG.file_hash(args.integrated), 'baseline_selection':prep.summary()}
+    if args.analysis_mode!='exploratory':
+        raise ValueError('EFFECTIVE_CLINICAL_RELEASE_APPROVAL_NOT_ESTABLISHED')
+    selection_summary = write_selection_outputs(dirs, '01_graph', master, manifest, numeric_values, contract, args)
+    manifest.to_csv(dirs['tables']/'01_graph_feature_manifest.csv', index=False)
+    lab_audit.to_csv(dirs['tables']/'01_graph_lab_ingestion_audit.csv', index=False)
+    prep.selection.to_csv(dirs['tables']/'01_graph_baseline_selection.csv', index=False)
+    prep.typed.assign(patient_id=baseline.patient_id, clinical_episode_id=baseline.clinical_episode_id,
+                      clinical_anchor_date=baseline.clinical_anchor_date).to_csv(
+        dirs['tables']/'01_graph_baseline_raw.csv', index=False)
+    if args.preflight_only:
+        print('Preflight PASS')
+        return
+    registry = clinical_registry(manifest, {}, list(numeric_values))
+    config['construct_weights'] = construct_weights(registry,numeric_values)
+    raw_matrix = pd.DataFrame(numeric_values)
+    bundle = typed_panel(raw_matrix, registry, baseline, list(raw_matrix))
+
+    def impute(sample=None):
+        refit = bundle if sample is None else bundle.slice(bundle.values.index[sample])
+        return complete_i0(refit, list(raw_matrix))[1]
+
+    n_imputed = int(bundle.values.isna().sum().sum())
+    pct_imputed = n_imputed/bundle.values.size
+    matrix = impute()
     included_manifest = manifest.loc[manifest.included].copy()
     family_counts = included_manifest.groupby("family").size().to_dict()
-    logging.info("Labs selected from pharma/00: %d", family_counts.get("lab", 0))
-    logging.info("PRO scores selected: %d", family_counts.get("pro", 0))
-    logging.info("Overlap features selected: %d", family_counts.get("overlap", 0))
-    logging.info("Age-at-diagnosis selected: %d", family_counts.get("age_at_diagnosis", 0))
-    logging.info("Total embedding features: %d; feature count by family: %s",
-                 len(numeric_values), family_counts)
-    # Keep raw missingness for bootstrap preprocessing; impute only representation copies.
-    raw_matrix = pd.DataFrame(numeric_values)
-    matrix, n_imputed, pct_imputed = build_baseline_matrix(numeric_values)
+    family_counts = included_manifest.groupby('family').size().to_dict()
     embedding_features = included_manifest[["feature", "family", "source", "lab", "representation_type",
                                              "n_nonmissing_baseline",
                                              "pct_nonmissing_baseline",
@@ -957,34 +951,6 @@ def _run(args: argparse.Namespace, dirs) -> None:
     logging.info("Missing values before imputation=%d; after imputation=%d",
                  n_imputed, int(matrix.isna().sum().sum()))
     logging.info("Imputed values=%d (%.2f%%)", n_imputed, 100*pct_imputed)
-    if args.preflight_only:
-        print("Preflight PASS; PCA/Mapper not executed")
-        return
-    status_counts = candidates.graph_candidate_status.value_counts()
-    numeric_labs = lab_audit.loc[lab_audit.graph_candidate_status.eq("include_numeric") & lab_audit.included_in_graph, "lab"].nunique()
-    categorical_labs = lab_audit.loc[lab_audit.graph_candidate_status.eq("include_categorical") & lab_audit.included_in_graph, "lab"].nunique()
-    expected_approved = lab_audit.loc[
-        lab_audit.lab.map(canonical_lab_name).isin(EXPECTED_LAB_AUDIT)
-        & lab_audit.graph_candidate_status.isin({"include_numeric", "include_categorical"})]
-    for row in expected_approved.loc[~expected_approved.included_in_graph].itertuples(index=False):
-        logging.warning("Expected technically eligible lab %s was not included: %s",
-                        row.lab, row.exclusion_reason)
-    print("\nGRAPH LAB INGESTION")
-    print("\nLab candidates from Pharma 00:")
-    print(f"Numeric technical candidates: {status_counts.get('include_numeric', 0)}")
-    print(f"Categorical technical candidates: {status_counts.get('include_categorical', 0)}")
-    print(f"Review-only: {status_counts.get('review_before_graph', 0)}")
-    print(f"Excluded: {status_counts.get('exclude', 0)}")
-    print(f"\nNumeric labs included in Graph: {numeric_labs}")
-    print(f"Categorical labs included in Graph: {categorical_labs}")
-    print(f"Labs skipped because source column missing: {(lab_audit.exclusion_reason == 'candidate_source_column_missing').sum()}")
-    print(f"Labs skipped due leakage risk: {(lab_audit.exclusion_reason == 'temporal_leakage_risk').sum()}")
-    print("\nFINAL EMBEDDING")
-    print(f"Lab-derived features: {family_counts.get('lab', 0)}")
-    print(f"PRO features: {family_counts.get('pro', 0)}")
-    print(f"Overlap features: {family_counts.get('overlap', 0)}")
-    print(f"Age-at-diagnosis features: {family_counts.get('age_at_diagnosis', 0)}")
-    print(f"Total: {len(numeric_values)}")
     embedding, pca, _ = fit_patient_embedding(matrix, config)
     cumulative = float(pca.explained_variance_ratio_.sum())
     logging.info("PCA retained=%d cumulative variance=%.4f", embedding.shape[1], cumulative)
@@ -1019,15 +985,14 @@ def _run(args: argparse.Namespace, dirs) -> None:
 
     baseline_episode = baseline["clinical_episode_id"]
     patient_embedding = pd.DataFrame({"patient_id": baseline.patient_id,
-                                      "baseline_clinical_episode_id": baseline_episode,
-                                      "baseline_pop": baseline[pop_column]})
+                                      "baseline_clinical_episode_id": baseline_episode})
     for index in range(embedding.shape[1]): patient_embedding[f"PC{index+1}"] = embedding[:, index]
     patient_embedding["mapper_covered"] = covered
     patient_embedding["community_membership_tie"] = ties
     patient_embedding["hard_community"] = pd.array(hard, dtype="Int64")
     patient_embedding["max_community_membership"] = (pd.DataFrame(probabilities).max(axis=1).to_numpy() if probabilities.shape[1] else np.nan)
     for community in range(probabilities.shape[1]): patient_embedding[f"pi_community_{community}"] = probabilities[:, community]
-    membership_columns = ["patient_id", "baseline_clinical_episode_id", "baseline_pop", "mapper_covered",
+    membership_columns = ["patient_id", "baseline_clinical_episode_id", "mapper_covered",
                           "community_membership_tie", "hard_community", "max_community_membership"]
     membership = patient_embedding[membership_columns].copy()
     for community in range(probabilities.shape[1]): membership[f"pi_community_{community}"] = probabilities[:, community]
@@ -1036,14 +1001,14 @@ def _run(args: argparse.Namespace, dirs) -> None:
 
     # Preserve connected-component membership as a secondary topological output.
     branch_probabilities, branch_covered, branch_hard = soft_membership(component_counts, float(mapper_cfg["soft_membership_tau"]))
-    branch_membership = patient_embedding[["patient_id", "baseline_clinical_episode_id", "baseline_pop"]].copy()
+    branch_membership = patient_embedding[["patient_id", "baseline_clinical_episode_id"]].copy()
     branch_membership["mapper_covered"] = branch_covered
     branch_membership["hard_branch"] = pd.array(branch_hard, dtype="Int64")
     branch_membership["max_membership"] = pd.DataFrame(branch_probabilities).max(axis=1).to_numpy() if branch_probabilities.shape[1] else np.nan
     for component in range(branch_probabilities.shape[1]): branch_membership[f"pi_branch_{component}"] = branch_probabilities[:, component]
 
     reference_sets = community_sets
-    stability = bootstrap_stability(raw_matrix, reference_sets, config)
+    stability = bootstrap_stability(raw_matrix, reference_sets, config, impute=impute)
     threshold = float(config["bootstrap"].get("stable_community_threshold", config["bootstrap"].get("stable_branch_threshold", .8)))
     stable = [int(i) for i, value in enumerate(stability) if value >= threshold]
     stability_status = {i: "stable" if value >= threshold else "provisional"
@@ -1070,14 +1035,6 @@ def _run(args: argparse.Namespace, dirs) -> None:
                           "bootstrap_stability": float(stability[community]),
                           "community_stability_status": stability_status[community]})
     community_sizes = pd.DataFrame(size_rows)
-    valid = (covered & ~ties & pd.notna(hard) & baseline[pop_column].isin(POPS).to_numpy()
-             & np.array([supported[int(value)] if np.isfinite(value) else False for value in hard]))
-    if supported.sum() < 2:
-        ari, ari_p, ari_status = np.nan, np.nan, "not_estimable_single_community"
-    else:
-        ari, ari_p = ari_permutation(hard[valid].astype(int), baseline.loc[valid, pop_column].to_numpy(), int(config["permutation"]["ari_replicates"]), int(config["random_seed"]))
-        ari_status = "estimated" if np.isfinite(ari) else "not_estimable"
-    crosswalk = community_pop_crosswalk(membership)
     administrative = administrative_sensitivity(baseline, membership)
     included = manifest.loc[manifest.included, "feature"].tolist()
     characterization_baseline = baseline.copy()
@@ -1094,7 +1051,6 @@ def _run(args: argparse.Namespace, dirs) -> None:
     outlier_qc.to_csv(dirs["tables"] / "01_graph_embedding_outlier_qc.csv", index=False)
     community_sizes.to_csv(dirs["tables"] / "01_graph_community_size_summary.csv", index=False)
     branch_membership.to_csv(dirs["tables"] / "01_graph_branch_membership.csv", index=False)
-    crosswalk.to_csv(dirs["tables"] / "01_graph_community_pop_crosswalk.csv", index=False)
     characterization.to_csv(dirs["tables"] / "01_graph_community_characterization.csv", index=False)
     models.to_csv(dirs["tables"] / "01_graph_longitudinal_models.csv", index=False)
     node_union_sizes = {str(i): len(patients) for i, patients in enumerate(community_sets)}
@@ -1110,20 +1066,12 @@ def _run(args: argparse.Namespace, dirs) -> None:
                "n_patients_excluded_no_baseline": int(n_master-n_baseline), "n_embedding_features": len(included),
                "embedding_feature_families": {family: int(family_counts.get(family, 0)) for family in ("lab", "sero", "pro", "ext", "clinical")},
                "embedding_feature_names": included, "embedding_feature_manifest_file": "01_graph_embedding_feature_set.csv",
-               "lab_ingestion": {
-                   "candidate_file": str(args.graph_lab_candidates),
-                   "n_numeric_candidates": int(status_counts.get("include_numeric", 0)),
-                   "n_categorical_candidates": int(status_counts.get("include_categorical", 0)),
-                   "n_numeric_included": int(numeric_labs),
-                   "n_categorical_included": int(categorical_labs),
-                   "n_lab_features_after_encoding": int(family_counts.get("lab", 0)),
-                   "n_review_only_excluded": int(status_counts.get("review_before_graph", 0)),
-                   "n_missing_source_columns": int((lab_audit.exclusion_reason == "candidate_source_column_missing").sum()),
-               },
+               "lab_ingestion": {"n_lab_features_after_encoding": int(family_counts.get("lab", 0))},
                "n_imputed_values": n_imputed, "pct_imputed_values": pct_imputed,
                "pca_retained_components": embedding.shape[1], "pca_cumulative_variance": cumulative,
                "mapper_parameters": mapper_cfg, "dbscan_eps": eps,
                "mapper_coverage": float(covered.mean()),
+               "mapper_coverage_source": n_covered / n_master,
                "n_mapper_covered": n_covered, "pct_mapper_covered": n_covered / n_baseline,
                "n_uncovered": n_uncovered, "pct_uncovered": n_uncovered / n_baseline,
                "n_ambiguous_community_assignment": n_ambiguous,
@@ -1142,24 +1090,22 @@ def _run(args: argparse.Namespace, dirs) -> None:
                    "stable_communities": stable,
                    "community_bootstrap_stability": {str(i): float(value) for i, value in enumerate(stability)},
                    "community_stability_status": {str(i): value for i, value in stability_status.items()}},
-               "ari_communities_vs_baseline_pop": ari, "ari_status": ari_status,
-               "ari_permutation_p": ari_p, "n_patients_used_for_ARI": int(valid.sum()),
                "administrative_sensitivity": administrative,
                "longitudinal_outcomes_modeled": models.loc[models.model_status.eq("estimated"), "outcome"].tolist() if len(models) else [],
                "persistent_homology": {key: value for key, value in t4.items() if key not in {"diagram", "null"}}}
     write_json(dirs["tables"] / "01_graph_results_summary.json", summary)
     if not args.dry_run:
         make_figures(embedding, membership, nerve, nodes, node_to_community, stability, threshold,
-                     crosswalk, ari, ari_p, longitudinal, models, plotted, t4, dirs["figures"])
+                     longitudinal, models, plotted, t4, dirs["figures"])
     names = ["01_graph_lab_ingestion_audit.csv", "01_graph_embedding_feature_set.csv",
              "01_graph_feature_manifest.csv", "01_graph_pca_variance.csv", "01_graph_pca_top_loadings.csv",
              "01_graph_mapper_node_communities.csv", "01_graph_community_size_summary.csv",
              "01_graph_results_summary.json",
              "01_graph_community_membership.csv", "01_graph_patient_embedding.csv",
-             "01_graph_community_pop_crosswalk.csv", "01_graph_community_characterization.csv",
+             "01_graph_community_characterization.csv",
              "01_graph_longitudinal_models.csv",
              "01_graph_embedding_mapper.png", "02_graph_community_stability.png",
-             "03_graph_soft_membership.png", "04_graph_communities_vs_pop.png",
+             "03_graph_soft_membership.png",
              "05_graph_community_trajectories.png"]
     if config["persistent_homology"].get("enabled"): names.append("06_graph_persistent_homology.png   [if available]")
     print("\nORDER TO REVIEW GRAPH OUTPUTS")
@@ -1170,29 +1116,12 @@ def _run(args: argparse.Namespace, dirs) -> None:
           f"\nCommunity hard-assignment sizes: {hard_assignment_sizes}"
           f"\nCommunity stability: {stability.tolist()}")
     print(f"\nMapper coverage: {covered.mean():.1%}\nAmbiguous community assignments: {int(ties.sum())}")
-    ari_text = f"{ari:.4g} (permutation p={ari_p:.4g})" if np.isfinite(ari) else ari_status
-    print(f"\nARI communities vs Pop: {ari_text}\nLongitudinal outcomes modeled: {summary['longitudinal_outcomes_modeled']}")
+    print(f"Longitudinal outcomes modeled: {summary['longitudinal_outcomes_modeled']}")
 
 
 def run(args):
-    from src.semantic_harmonization.study_input import active_study_input
-
-    study = "graph/01_run_topological_phenotyping"
-    selected = active_study_input()
+    study = 'graph/01_run_topological_phenotyping'
     args = argparse.Namespace(**vars(args))
-    if selected:
-        args.integrated = selected.select("integrated", args.integrated, default=common.EFFECTIVE_LONGITUDINAL_PARQUET)
-        default_profile = (common.STUDIES_TABLES_DIR / "pharma" / "00_profile_labs"
-                           / "00_pharma_graph_lab_candidates.csv")
-        selected.select("pharma_candidates", args.graph_lab_candidates, default=default_profile)
-        args.graph_lab_candidates = selected.require("pharma_candidates")
-        args.semantic_source = selected.provenance()
-        if args.output_dir:
-            args.output_dir = args.output_dir / "semantic_harmonization" / selected.run_id
-        else:
-            study += "/semantic_harmonization/" + selected.run_id
-    else:
-        args.integrated = common.resolve_effective_longitudinal_input(args.integrated)
     destinations = run_dirs(args, study)
     def owned(key, name):
         if key == "figures":
@@ -1243,13 +1172,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     folder = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--integrated", type=Path, default=common.EFFECTIVE_LONGITUDINAL_PARQUET)
-    parser.add_argument(
-        "--graph-lab-candidates", type=Path,
-        default=common.STUDIES_TABLES_DIR / "pharma" / "00_profile_labs" /
-        "00_pharma_graph_lab_candidates.csv")
-    parser.add_argument(
-        "--baseline-metrics", type=Path,
-        default=common.INTEGRATED_BASELINE_CSV)
     parser.add_argument("--config", type=Path, default=folder / "config.yaml")
     parser.add_argument("--dry-run", action="store_true", help="Generate tables/JSON but omit figures")
     add_catalog_arguments(parser)

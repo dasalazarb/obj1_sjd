@@ -2,33 +2,15 @@
 schema_version: clinical_domains_v2
 mapping_review_status: pending_clinical_review
 domains:
-  D01:
-    name: GLANDULAR_OCULAR
-    primary: true
-  D02:
-    name: GLANDULAR_ORAL
-    primary: true
-  D03:
-    name: AUTOIMMUNITY_SEROLOGY
-    primary: true
-  D04:
-    name: HUMORAL_COMPLEMENT
-    primary: true
-  D05:
-    name: INFLAMMATION_HEMATOLOGY
-    primary: true
-  D06:
-    name: SYMPTOMS_FUNCTION
-    primary: true
-  D07:
-    name: SYSTEMIC_ORGAN_OBJECTIVE
-    primary: true
-  D08:
-    name: BACKGROUND_COMORBIDITY
-    primary: false
-  D09:
-    name: ADMIN_DEMOGRAPHIC
-    primary: false
+  DEMOGRAPHY: {name: DEMOGRAPHY, primary: true, minimum_coverage: 0.70}
+  HISTORY: {name: DISEASE_HISTORY, primary: true, minimum_coverage: 0.50}
+  GLANDULAR: {name: GLANDULAR_FUNCTION, primary: true, minimum_coverage: 0.50}
+  HISTOPATHOLOGY: {name: HISTOPATHOLOGY, primary: true, minimum_coverage: 0.30}
+  IMAGING: {name: GLANDULAR_IMAGING, primary: true, minimum_coverage: 0.30}
+  IMMUNOLOGY: {name: IMMUNOLOGY_AND_SEROLOGY, primary: true, minimum_coverage: 0.30}
+  SYSTEMIC_LABS: {name: SYSTEMIC_LABORATORIES, primary: true, minimum_coverage: 0.70}
+  SYMPTOMS_QOL: {name: SYMPTOMS_AND_QUALITY_OF_LIFE, primary: true, minimum_coverage: 0.50}
+  CONTEXT: {name: ADMINISTRATIVE_CONTEXT, primary: false}
 source: Exact keys from graph_s4_lab_group_map.csv plus explicit catalogue candidates.
   Candidate mapping is not clinical approval.
 lab_group_aliases:
@@ -37,7 +19,7 @@ features:
 - source_column: lab__anc__value
   semantic_feature_id: lab__anc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -48,7 +30,7 @@ features:
 - source_column: lab__anc__text
   semantic_feature_id: lab__anc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -59,7 +41,7 @@ features:
 - source_column: lab__basophil_absolute__value
   semantic_feature_id: lab__basophil_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -70,7 +52,7 @@ features:
 - source_column: lab__basophil_absolute__text
   semantic_feature_id: lab__basophil_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -81,7 +63,7 @@ features:
 - source_column: lab__basophil_percent__value
   semantic_feature_id: lab__basophil_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -92,7 +74,7 @@ features:
 - source_column: lab__basophil_percent__text
   semantic_feature_id: lab__basophil_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -103,7 +85,7 @@ features:
 - source_column: lab__eosinophil_absolute__value
   semantic_feature_id: lab__eosinophil_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -114,7 +96,7 @@ features:
 - source_column: lab__eosinophil_absolute__text
   semantic_feature_id: lab__eosinophil_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -125,7 +107,7 @@ features:
 - source_column: lab__eosinophil_percent__value
   semantic_feature_id: lab__eosinophil_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -136,7 +118,7 @@ features:
 - source_column: lab__eosinophil_percent__text
   semantic_feature_id: lab__eosinophil_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -147,7 +129,7 @@ features:
 - source_column: lab__hematocrit__value
   semantic_feature_id: lab__hematocrit
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -158,7 +140,7 @@ features:
 - source_column: lab__hematocrit__text
   semantic_feature_id: lab__hematocrit
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -169,7 +151,7 @@ features:
 - source_column: lab__hemoglobin__value
   semantic_feature_id: lab__hemoglobin
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -180,7 +162,7 @@ features:
 - source_column: lab__hemoglobin__text
   semantic_feature_id: lab__hemoglobin
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -191,7 +173,7 @@ features:
 - source_column: lab__immature_granulocyte_absolute__value
   semantic_feature_id: lab__immature_granulocyte_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -202,7 +184,7 @@ features:
 - source_column: lab__immature_granulocyte_absolute__text
   semantic_feature_id: lab__immature_granulocyte_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -213,7 +195,7 @@ features:
 - source_column: lab__immature_granulocyte_percent__value
   semantic_feature_id: lab__immature_granulocyte_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -224,7 +206,7 @@ features:
 - source_column: lab__immature_granulocyte_percent__text
   semantic_feature_id: lab__immature_granulocyte_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -235,7 +217,7 @@ features:
 - source_column: lab__lymphocyte_count__value
   semantic_feature_id: lab__lymphocyte_count
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -246,7 +228,7 @@ features:
 - source_column: lab__lymphocyte_count__text
   semantic_feature_id: lab__lymphocyte_count
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -257,7 +239,7 @@ features:
 - source_column: lab__lymphocyte_percent__value
   semantic_feature_id: lab__lymphocyte_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -268,7 +250,7 @@ features:
 - source_column: lab__lymphocyte_percent__text
   semantic_feature_id: lab__lymphocyte_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -279,7 +261,7 @@ features:
 - source_column: lab__mch__value
   semantic_feature_id: lab__mch
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -290,7 +272,7 @@ features:
 - source_column: lab__mch__text
   semantic_feature_id: lab__mch
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -301,7 +283,7 @@ features:
 - source_column: lab__mchc__value
   semantic_feature_id: lab__mchc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -312,7 +294,7 @@ features:
 - source_column: lab__mchc__text
   semantic_feature_id: lab__mchc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -323,7 +305,7 @@ features:
 - source_column: lab__mcv__value
   semantic_feature_id: lab__mcv
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -334,7 +316,7 @@ features:
 - source_column: lab__mcv__text
   semantic_feature_id: lab__mcv
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -345,7 +327,7 @@ features:
 - source_column: lab__monocyte_absolute__value
   semantic_feature_id: lab__monocyte_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -356,7 +338,7 @@ features:
 - source_column: lab__monocyte_absolute__text
   semantic_feature_id: lab__monocyte_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -367,7 +349,7 @@ features:
 - source_column: lab__monocyte_percent__value
   semantic_feature_id: lab__monocyte_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -378,7 +360,7 @@ features:
 - source_column: lab__monocyte_percent__text
   semantic_feature_id: lab__monocyte_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -389,7 +371,7 @@ features:
 - source_column: lab__mpv__value
   semantic_feature_id: lab__mpv
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -400,7 +382,7 @@ features:
 - source_column: lab__mpv__text
   semantic_feature_id: lab__mpv
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -411,7 +393,7 @@ features:
 - source_column: lab__neutrophil_percent__value
   semantic_feature_id: lab__neutrophil_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -422,7 +404,7 @@ features:
 - source_column: lab__neutrophil_percent__text
   semantic_feature_id: lab__neutrophil_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -433,7 +415,7 @@ features:
 - source_column: lab__nucleated_rbc_absolute__value
   semantic_feature_id: lab__nucleated_rbc_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -444,7 +426,7 @@ features:
 - source_column: lab__nucleated_rbc_absolute__text
   semantic_feature_id: lab__nucleated_rbc_absolute
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -455,7 +437,7 @@ features:
 - source_column: lab__nucleated_rbc_percent__value
   semantic_feature_id: lab__nucleated_rbc_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -466,7 +448,7 @@ features:
 - source_column: lab__nucleated_rbc_percent__text
   semantic_feature_id: lab__nucleated_rbc_percent
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -477,7 +459,7 @@ features:
 - source_column: lab__platelet_count__value
   semantic_feature_id: lab__platelet_count
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -488,7 +470,7 @@ features:
 - source_column: lab__platelet_count__text
   semantic_feature_id: lab__platelet_count
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -499,7 +481,7 @@ features:
 - source_column: lab__rbc__value
   semantic_feature_id: lab__rbc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -510,7 +492,7 @@ features:
 - source_column: lab__rbc__text
   semantic_feature_id: lab__rbc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -521,7 +503,7 @@ features:
 - source_column: lab__rdw__value
   semantic_feature_id: lab__rdw
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -532,7 +514,7 @@ features:
 - source_column: lab__rdw__text
   semantic_feature_id: lab__rdw
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -543,7 +525,7 @@ features:
 - source_column: lab__wbc__value
   semantic_feature_id: lab__wbc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -554,7 +536,7 @@ features:
 - source_column: lab__wbc__text
   semantic_feature_id: lab__wbc
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: CBC_AND_DIFFERENTIAL
   role: discovery_candidate
   approval: pending
@@ -565,7 +547,7 @@ features:
 - source_column: lab__bun__value
   semantic_feature_id: lab__bun
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -576,7 +558,7 @@ features:
 - source_column: lab__bun__text
   semantic_feature_id: lab__bun
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -587,7 +569,7 @@ features:
 - source_column: lab__creatinine__value
   semantic_feature_id: lab__creatinine
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -598,7 +580,7 @@ features:
 - source_column: lab__creatinine__text
   semantic_feature_id: lab__creatinine
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -609,7 +591,7 @@ features:
 - source_column: lab__egfr_ckd_epi_2021__value
   semantic_feature_id: lab__egfr_ckd_epi_2021
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -620,7 +602,7 @@ features:
 - source_column: lab__egfr_ckd_epi_2021__text
   semantic_feature_id: lab__egfr_ckd_epi_2021
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -631,7 +613,7 @@ features:
 - source_column: lab__egfr_legacy_african_american__value
   semantic_feature_id: lab__egfr_legacy_african_american
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -642,7 +624,7 @@ features:
 - source_column: lab__egfr_legacy_african_american__text
   semantic_feature_id: lab__egfr_legacy_african_american
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -653,7 +635,7 @@ features:
 - source_column: lab__egfr_legacy_non_african_american__value
   semantic_feature_id: lab__egfr_legacy_non_african_american
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -664,7 +646,7 @@ features:
 - source_column: lab__egfr_legacy_non_african_american__text
   semantic_feature_id: lab__egfr_legacy_non_african_american
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -675,7 +657,7 @@ features:
 - source_column: lab__uric_acid__value
   semantic_feature_id: lab__uric_acid
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -686,7 +668,7 @@ features:
 - source_column: lab__uric_acid__text
   semantic_feature_id: lab__uric_acid
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: RENAL_FUNCTION
   role: discovery_candidate
   approval: pending
@@ -697,7 +679,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__hyalin_casts_urinalysis__value
   semantic_feature_id: lab__urinalysis_includes_microscopic__hyalin_casts_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -708,7 +690,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__hyalin_casts_urinalysis__text
   semantic_feature_id: lab__urinalysis_includes_microscopic__hyalin_casts_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -719,7 +701,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__renal_epithelial_cells_urinalysis__value
   semantic_feature_id: lab__urinalysis_includes_microscopic__renal_epithelial_cells_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -730,7 +712,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__renal_epithelial_cells_urinalysis__text
   semantic_feature_id: lab__urinalysis_includes_microscopic__renal_epithelial_cells_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -741,7 +723,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__transitional_epith_urinalysis__value
   semantic_feature_id: lab__urinalysis_includes_microscopic__transitional_epith_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -752,7 +734,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__transitional_epith_urinalysis__text
   semantic_feature_id: lab__urinalysis_includes_microscopic__transitional_epith_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -763,7 +745,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__unclassified_casts_urinalysis__value
   semantic_feature_id: lab__urinalysis_includes_microscopic__unclassified_casts_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -774,7 +756,7 @@ features:
 - source_column: lab__urinalysis_includes_microscopic__unclassified_casts_urinalysis__text
   semantic_feature_id: lab__urinalysis_includes_microscopic__unclassified_casts_urinalysis
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -785,7 +767,7 @@ features:
 - source_column: lab__urine_appearance__value
   semantic_feature_id: lab__urine_appearance
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -796,7 +778,7 @@ features:
 - source_column: lab__urine_appearance__text
   semantic_feature_id: lab__urine_appearance
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -807,7 +789,7 @@ features:
 - source_column: lab__urine_bacteria__value
   semantic_feature_id: lab__urine_bacteria
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -818,7 +800,7 @@ features:
 - source_column: lab__urine_bacteria__text
   semantic_feature_id: lab__urine_bacteria
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -829,7 +811,7 @@ features:
 - source_column: lab__urine_bilirubin__value
   semantic_feature_id: lab__urine_bilirubin
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -840,7 +822,7 @@ features:
 - source_column: lab__urine_bilirubin__text
   semantic_feature_id: lab__urine_bilirubin
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -851,7 +833,7 @@ features:
 - source_column: lab__urine_color__value
   semantic_feature_id: lab__urine_color
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -862,7 +844,7 @@ features:
 - source_column: lab__urine_color__text
   semantic_feature_id: lab__urine_color
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -873,7 +855,7 @@ features:
 - source_column: lab__urine_glucose_qualitative__value
   semantic_feature_id: lab__urine_glucose_qualitative
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -884,7 +866,7 @@ features:
 - source_column: lab__urine_glucose_qualitative__text
   semantic_feature_id: lab__urine_glucose_qualitative
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -895,7 +877,7 @@ features:
 - source_column: lab__urine_granular_casts__value
   semantic_feature_id: lab__urine_granular_casts
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -906,7 +888,7 @@ features:
 - source_column: lab__urine_granular_casts__text
   semantic_feature_id: lab__urine_granular_casts
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -917,7 +899,7 @@ features:
 - source_column: lab__urine_hemoglobin__value
   semantic_feature_id: lab__urine_hemoglobin
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -928,7 +910,7 @@ features:
 - source_column: lab__urine_hemoglobin__text
   semantic_feature_id: lab__urine_hemoglobin
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -939,7 +921,7 @@ features:
 - source_column: lab__urine_ketones__value
   semantic_feature_id: lab__urine_ketones
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -950,7 +932,7 @@ features:
 - source_column: lab__urine_ketones__text
   semantic_feature_id: lab__urine_ketones
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -961,7 +943,7 @@ features:
 - source_column: lab__urine_leukocyte_esterase__value
   semantic_feature_id: lab__urine_leukocyte_esterase
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -972,7 +954,7 @@ features:
 - source_column: lab__urine_leukocyte_esterase__text
   semantic_feature_id: lab__urine_leukocyte_esterase
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -983,7 +965,7 @@ features:
 - source_column: lab__urine_microscopic_exam__value
   semantic_feature_id: lab__urine_microscopic_exam
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -994,7 +976,7 @@ features:
 - source_column: lab__urine_microscopic_exam__text
   semantic_feature_id: lab__urine_microscopic_exam
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1005,7 +987,7 @@ features:
 - source_column: lab__urine_nitrite__value
   semantic_feature_id: lab__urine_nitrite
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1016,7 +998,7 @@ features:
 - source_column: lab__urine_nitrite__text
   semantic_feature_id: lab__urine_nitrite
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1027,7 +1009,7 @@ features:
 - source_column: lab__urine_ph__value
   semantic_feature_id: lab__urine_ph
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1038,7 +1020,7 @@ features:
 - source_column: lab__urine_ph__text
   semantic_feature_id: lab__urine_ph
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1049,7 +1031,7 @@ features:
 - source_column: lab__urine_protein_qualitative__value
   semantic_feature_id: lab__urine_protein_qualitative
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1060,7 +1042,7 @@ features:
 - source_column: lab__urine_protein_qualitative__text
   semantic_feature_id: lab__urine_protein_qualitative
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1071,7 +1053,7 @@ features:
 - source_column: lab__urine_rbc__value
   semantic_feature_id: lab__urine_rbc
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1082,7 +1064,7 @@ features:
 - source_column: lab__urine_rbc__text
   semantic_feature_id: lab__urine_rbc
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1093,7 +1075,7 @@ features:
 - source_column: lab__urine_specific_gravity__value
   semantic_feature_id: lab__urine_specific_gravity
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1104,7 +1086,7 @@ features:
 - source_column: lab__urine_specific_gravity__text
   semantic_feature_id: lab__urine_specific_gravity
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1115,7 +1097,7 @@ features:
 - source_column: lab__urine_squamous_cells__value
   semantic_feature_id: lab__urine_squamous_cells
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1126,7 +1108,7 @@ features:
 - source_column: lab__urine_squamous_cells__text
   semantic_feature_id: lab__urine_squamous_cells
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1137,7 +1119,7 @@ features:
 - source_column: lab__urine_urobilinogen__value
   semantic_feature_id: lab__urine_urobilinogen
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1148,7 +1130,7 @@ features:
 - source_column: lab__urine_urobilinogen__text
   semantic_feature_id: lab__urine_urobilinogen
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1159,7 +1141,7 @@ features:
 - source_column: lab__urine_wbc__value
   semantic_feature_id: lab__urine_wbc
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1170,7 +1152,7 @@ features:
 - source_column: lab__urine_wbc__text
   semantic_feature_id: lab__urine_wbc
   family: LAB
-  clinical_domain: D07
+  clinical_domain: SYSTEMIC_LABS
   subdomain: URINALYSIS
   role: discovery_candidate
   approval: pending
@@ -1181,7 +1163,7 @@ features:
 - source_column: lab__albumin__value
   semantic_feature_id: lab__albumin
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1192,7 +1174,7 @@ features:
 - source_column: lab__albumin__text
   semantic_feature_id: lab__albumin
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1203,7 +1185,7 @@ features:
 - source_column: lab__alkaline_phosphatase__value
   semantic_feature_id: lab__alkaline_phosphatase
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1214,7 +1196,7 @@ features:
 - source_column: lab__alkaline_phosphatase__text
   semantic_feature_id: lab__alkaline_phosphatase
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1225,7 +1207,7 @@ features:
 - source_column: lab__alt__value
   semantic_feature_id: lab__alt
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1236,7 +1218,7 @@ features:
 - source_column: lab__alt__text
   semantic_feature_id: lab__alt
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1247,7 +1229,7 @@ features:
 - source_column: lab__ast__value
   semantic_feature_id: lab__ast
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1258,7 +1240,7 @@ features:
 - source_column: lab__ast__text
   semantic_feature_id: lab__ast
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1269,7 +1251,7 @@ features:
 - source_column: lab__bilirubin_direct__value
   semantic_feature_id: lab__bilirubin_direct
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1280,7 +1262,7 @@ features:
 - source_column: lab__bilirubin_direct__text
   semantic_feature_id: lab__bilirubin_direct
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1291,7 +1273,7 @@ features:
 - source_column: lab__bilirubin_total__value
   semantic_feature_id: lab__bilirubin_total
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1302,7 +1284,7 @@ features:
 - source_column: lab__bilirubin_total__text
   semantic_feature_id: lab__bilirubin_total
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1313,7 +1295,7 @@ features:
 - source_column: lab__protein_total__value
   semantic_feature_id: lab__protein_total
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1324,7 +1306,7 @@ features:
 - source_column: lab__protein_total__text
   semantic_feature_id: lab__protein_total
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIVER_CHEMISTRY
   role: context
   approval: pending
@@ -1335,7 +1317,7 @@ features:
 - source_column: lab__complement_c3__value
   semantic_feature_id: lab__complement_c3
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: COMPLEMENT
   role: discovery_candidate
   approval: pending
@@ -1346,7 +1328,7 @@ features:
 - source_column: lab__complement_c3__text
   semantic_feature_id: lab__complement_c3
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: COMPLEMENT
   role: discovery_candidate
   approval: pending
@@ -1357,7 +1339,7 @@ features:
 - source_column: lab__complement_c4__value
   semantic_feature_id: lab__complement_c4
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: COMPLEMENT
   role: discovery_candidate
   approval: pending
@@ -1368,7 +1350,7 @@ features:
 - source_column: lab__complement_c4__text
   semantic_feature_id: lab__complement_c4
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: COMPLEMENT
   role: discovery_candidate
   approval: pending
@@ -1379,7 +1361,7 @@ features:
 - source_column: lab__cryoglobulins__value
   semantic_feature_id: lab__cryoglobulins
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: CRYOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1390,7 +1372,7 @@ features:
 - source_column: lab__cryoglobulins__text
   semantic_feature_id: lab__cryoglobulins
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: CRYOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1401,7 +1383,7 @@ features:
 - source_column: lab__iga__value
   semantic_feature_id: lab__iga
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1412,7 +1394,7 @@ features:
 - source_column: lab__iga__text
   semantic_feature_id: lab__iga
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1423,7 +1405,7 @@ features:
 - source_column: lab__igg__value
   semantic_feature_id: lab__igg
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1434,7 +1416,7 @@ features:
 - source_column: lab__igg__text
   semantic_feature_id: lab__igg
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1445,7 +1427,7 @@ features:
 - source_column: lab__igg_subclass_1__value
   semantic_feature_id: lab__igg_subclass_1
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1456,7 +1438,7 @@ features:
 - source_column: lab__igg_subclass_1__text
   semantic_feature_id: lab__igg_subclass_1
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1467,7 +1449,7 @@ features:
 - source_column: lab__igg_subclass_2__value
   semantic_feature_id: lab__igg_subclass_2
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1478,7 +1460,7 @@ features:
 - source_column: lab__igg_subclass_2__text
   semantic_feature_id: lab__igg_subclass_2
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1489,7 +1471,7 @@ features:
 - source_column: lab__igg_subclass_3__value
   semantic_feature_id: lab__igg_subclass_3
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1500,7 +1482,7 @@ features:
 - source_column: lab__igg_subclass_3__text
   semantic_feature_id: lab__igg_subclass_3
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1511,7 +1493,7 @@ features:
 - source_column: lab__igg_subclass_4__value
   semantic_feature_id: lab__igg_subclass_4
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1522,7 +1504,7 @@ features:
 - source_column: lab__igg_subclass_4__text
   semantic_feature_id: lab__igg_subclass_4
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1533,7 +1515,7 @@ features:
 - source_column: lab__igg_total__value
   semantic_feature_id: lab__igg_total
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1544,7 +1526,7 @@ features:
 - source_column: lab__igg_total__text
   semantic_feature_id: lab__igg_total
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1555,7 +1537,7 @@ features:
 - source_column: lab__igm__value
   semantic_feature_id: lab__igm
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1566,7 +1548,7 @@ features:
 - source_column: lab__igm__text
   semantic_feature_id: lab__igm
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: IMMUNOGLOBULINS
   role: discovery_candidate
   approval: pending
@@ -1577,7 +1559,7 @@ features:
 - source_column: lab__alpha1_globulin__value
   semantic_feature_id: lab__alpha1_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1588,7 +1570,7 @@ features:
 - source_column: lab__alpha1_globulin__text
   semantic_feature_id: lab__alpha1_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1599,7 +1581,7 @@ features:
 - source_column: lab__alpha2_globulin__value
   semantic_feature_id: lab__alpha2_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1610,7 +1592,7 @@ features:
 - source_column: lab__alpha2_globulin__text
   semantic_feature_id: lab__alpha2_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1621,7 +1603,7 @@ features:
 - source_column: lab__beta1_globulin__value
   semantic_feature_id: lab__beta1_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1632,7 +1614,7 @@ features:
 - source_column: lab__beta1_globulin__text
   semantic_feature_id: lab__beta1_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1643,7 +1625,7 @@ features:
 - source_column: lab__beta2_globulin__value
   semantic_feature_id: lab__beta2_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1654,7 +1636,7 @@ features:
 - source_column: lab__beta2_globulin__text
   semantic_feature_id: lab__beta2_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1665,7 +1647,7 @@ features:
 - source_column: lab__beta_globulin__value
   semantic_feature_id: lab__beta_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1676,7 +1658,7 @@ features:
 - source_column: lab__beta_globulin__text
   semantic_feature_id: lab__beta_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1687,7 +1669,7 @@ features:
 - source_column: lab__gamma_globulin__value
   semantic_feature_id: lab__gamma_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1698,7 +1680,7 @@ features:
 - source_column: lab__gamma_globulin__text
   semantic_feature_id: lab__gamma_globulin
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1709,7 +1691,7 @@ features:
 - source_column: lab__immunofixation_electrophoresis_serum__albumin_ord_electrophoresis_pro_or_ife_blood__value
   semantic_feature_id: lab__immunofixation_electrophoresis_serum__albumin_ord_electrophoresis_pro_or_ife_blood
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1720,7 +1702,7 @@ features:
 - source_column: lab__immunofixation_electrophoresis_serum__albumin_ord_electrophoresis_pro_or_ife_blood__text
   semantic_feature_id: lab__immunofixation_electrophoresis_serum__albumin_ord_electrophoresis_pro_or_ife_blood
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1731,7 +1713,7 @@ features:
 - source_column: lab__immunofixation_serum_interpretation__value
   semantic_feature_id: lab__immunofixation_serum_interpretation
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1742,7 +1724,7 @@ features:
 - source_column: lab__immunofixation_serum_interpretation__text
   semantic_feature_id: lab__immunofixation_serum_interpretation
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1753,7 +1735,7 @@ features:
 - source_column: lab__monoclonal_band_m_spike__value
   semantic_feature_id: lab__monoclonal_band_m_spike
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1764,7 +1746,7 @@ features:
 - source_column: lab__monoclonal_band_m_spike__text
   semantic_feature_id: lab__monoclonal_band_m_spike
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1775,7 +1757,7 @@ features:
 - source_column: lab__protein_total_electrophoresis__value
   semantic_feature_id: lab__protein_total_electrophoresis
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1786,7 +1768,7 @@ features:
 - source_column: lab__protein_total_electrophoresis__text
   semantic_feature_id: lab__protein_total_electrophoresis
   family: LAB
-  clinical_domain: D04
+  clinical_domain: IMMUNOLOGY
   subdomain: SPEP_IFE
   role: discovery_candidate
   approval: pending
@@ -1797,7 +1779,7 @@ features:
 - source_column: lab__ana_hep2_cytoplasmic_pattern__value
   semantic_feature_id: lab__ana_hep2_cytoplasmic_pattern
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1808,7 +1790,7 @@ features:
 - source_column: lab__ana_hep2_cytoplasmic_pattern__text
   semantic_feature_id: lab__ana_hep2_cytoplasmic_pattern
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1819,7 +1801,7 @@ features:
 - source_column: lab__ana_hep2_pattern__value
   semantic_feature_id: lab__ana_hep2_pattern
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1830,7 +1812,7 @@ features:
 - source_column: lab__ana_hep2_pattern__text
   semantic_feature_id: lab__ana_hep2_pattern
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1841,7 +1823,7 @@ features:
 - source_column: lab__ana_hep2_status__value
   semantic_feature_id: lab__ana_hep2_status
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1852,7 +1834,7 @@ features:
 - source_column: lab__ana_hep2_status__text
   semantic_feature_id: lab__ana_hep2_status
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1863,7 +1845,7 @@ features:
 - source_column: lab__ana_hep2_titer__value
   semantic_feature_id: lab__ana_hep2_titer
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1874,7 +1856,7 @@ features:
 - source_column: lab__ana_hep2_titer__text
   semantic_feature_id: lab__ana_hep2_titer
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1885,7 +1867,7 @@ features:
 - source_column: lab__ana_status__value
   semantic_feature_id: lab__ana_status
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1896,7 +1878,7 @@ features:
 - source_column: lab__ana_status__text
   semantic_feature_id: lab__ana_status
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANA
   role: discovery_candidate
   approval: pending
@@ -1907,7 +1889,7 @@ features:
 - source_column: lab__anticardiolipin_igg__value
   semantic_feature_id: lab__anticardiolipin_igg
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANTIPHOSPHOLIPID
   role: discovery_candidate
   approval: pending
@@ -1918,7 +1900,7 @@ features:
 - source_column: lab__anticardiolipin_igg__text
   semantic_feature_id: lab__anticardiolipin_igg
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANTIPHOSPHOLIPID
   role: discovery_candidate
   approval: pending
@@ -1929,7 +1911,7 @@ features:
 - source_column: lab__anticardiolipin_igm__value
   semantic_feature_id: lab__anticardiolipin_igm
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANTIPHOSPHOLIPID
   role: discovery_candidate
   approval: pending
@@ -1940,7 +1922,7 @@ features:
 - source_column: lab__anticardiolipin_igm__text
   semantic_feature_id: lab__anticardiolipin_igm
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: ANTIPHOSPHOLIPID
   role: discovery_candidate
   approval: pending
@@ -1951,7 +1933,7 @@ features:
 - source_column: lab__anti_endomysial_iga__value
   semantic_feature_id: lab__anti_endomysial_iga
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: CELIAC_SEROLOGY
   role: discovery_candidate
   approval: pending
@@ -1962,7 +1944,7 @@ features:
 - source_column: lab__anti_endomysial_iga__text
   semantic_feature_id: lab__anti_endomysial_iga
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: CELIAC_SEROLOGY
   role: discovery_candidate
   approval: pending
@@ -1973,7 +1955,7 @@ features:
 - source_column: lab__anti_la_ssb__value
   semantic_feature_id: lab__anti_la_ssb
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -1984,7 +1966,7 @@ features:
 - source_column: lab__anti_la_ssb__text
   semantic_feature_id: lab__anti_la_ssb
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -1995,7 +1977,7 @@ features:
 - source_column: lab__anti_ro52__value
   semantic_feature_id: lab__anti_ro52
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2006,7 +1988,7 @@ features:
 - source_column: lab__anti_ro52__text
   semantic_feature_id: lab__anti_ro52
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2017,7 +1999,7 @@ features:
 - source_column: lab__anti_ro60__value
   semantic_feature_id: lab__anti_ro60
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2028,7 +2010,7 @@ features:
 - source_column: lab__anti_ro60__text
   semantic_feature_id: lab__anti_ro60
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2039,7 +2021,7 @@ features:
 - source_column: lab__anti_ro_ssa__value
   semantic_feature_id: lab__anti_ro_ssa
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2050,7 +2032,7 @@ features:
 - source_column: lab__anti_ro_ssa__text
   semantic_feature_id: lab__anti_ro_ssa
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SJOGREN_ANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2061,7 +2043,7 @@ features:
 - source_column: lab__anti_ccp__value
   semantic_feature_id: lab__anti_ccp
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2072,7 +2054,7 @@ features:
 - source_column: lab__anti_ccp__text
   semantic_feature_id: lab__anti_ccp
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2083,7 +2065,7 @@ features:
 - source_column: lab__anti_dsdna__value
   semantic_feature_id: lab__anti_dsdna
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2094,7 +2076,7 @@ features:
 - source_column: lab__anti_dsdna__text
   semantic_feature_id: lab__anti_dsdna
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2105,7 +2087,7 @@ features:
 - source_column: lab__anti_dsdna_igg__value
   semantic_feature_id: lab__anti_dsdna_igg
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2116,7 +2098,7 @@ features:
 - source_column: lab__anti_dsdna_igg__text
   semantic_feature_id: lab__anti_dsdna_igg
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2127,7 +2109,7 @@ features:
 - source_column: lab__anti_jo1__value
   semantic_feature_id: lab__anti_jo1
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2138,7 +2120,7 @@ features:
 - source_column: lab__anti_jo1__text
   semantic_feature_id: lab__anti_jo1
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2149,7 +2131,7 @@ features:
 - source_column: lab__anti_rnp__value
   semantic_feature_id: lab__anti_rnp
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2160,7 +2142,7 @@ features:
 - source_column: lab__anti_rnp__text
   semantic_feature_id: lab__anti_rnp
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2171,7 +2153,7 @@ features:
 - source_column: lab__anti_scl70__value
   semantic_feature_id: lab__anti_scl70
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2182,7 +2164,7 @@ features:
 - source_column: lab__anti_scl70__text
   semantic_feature_id: lab__anti_scl70
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2193,7 +2175,7 @@ features:
 - source_column: lab__anti_sm__value
   semantic_feature_id: lab__anti_sm
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2204,7 +2186,7 @@ features:
 - source_column: lab__anti_sm__text
   semantic_feature_id: lab__anti_sm
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2215,7 +2197,7 @@ features:
 - source_column: lab__rheumatoid_factor__value
   semantic_feature_id: lab__rheumatoid_factor
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2226,7 +2208,7 @@ features:
 - source_column: lab__rheumatoid_factor__text
   semantic_feature_id: lab__rheumatoid_factor
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: SYSTEMIC_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2237,7 +2219,7 @@ features:
 - source_column: lab__anti_thyroglobulin__value
   semantic_feature_id: lab__anti_thyroglobulin
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: THYROID_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2248,7 +2230,7 @@ features:
 - source_column: lab__anti_thyroglobulin__text
   semantic_feature_id: lab__anti_thyroglobulin
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: THYROID_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2259,7 +2241,7 @@ features:
 - source_column: lab__anti_tpo__value
   semantic_feature_id: lab__anti_tpo
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: THYROID_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2270,7 +2252,7 @@ features:
 - source_column: lab__anti_tpo__text
   semantic_feature_id: lab__anti_tpo
   family: LAB
-  clinical_domain: D03
+  clinical_domain: IMMUNOLOGY
   subdomain: THYROID_AUTOANTIBODIES
   role: discovery_candidate
   approval: pending
@@ -2281,7 +2263,7 @@ features:
 - source_column: lab__angiotensin_converting_enzyme__value
   semantic_feature_id: lab__angiotensin_converting_enzyme
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2292,7 +2274,7 @@ features:
 - source_column: lab__angiotensin_converting_enzyme__text
   semantic_feature_id: lab__angiotensin_converting_enzyme
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2303,7 +2285,7 @@ features:
 - source_column: lab__creatine_kinase__value
   semantic_feature_id: lab__creatine_kinase
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2314,7 +2296,7 @@ features:
 - source_column: lab__creatine_kinase__text
   semantic_feature_id: lab__creatine_kinase
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2325,7 +2307,7 @@ features:
 - source_column: lab__crp_high_sensitivity__value
   semantic_feature_id: lab__crp_high_sensitivity
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2336,7 +2318,7 @@ features:
 - source_column: lab__crp_high_sensitivity__text
   semantic_feature_id: lab__crp_high_sensitivity
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2347,7 +2329,7 @@ features:
 - source_column: lab__esr__value
   semantic_feature_id: lab__esr
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2358,7 +2340,7 @@ features:
 - source_column: lab__esr__text
   semantic_feature_id: lab__esr
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2369,7 +2351,7 @@ features:
 - source_column: lab__lactate_dehydrogenase__value
   semantic_feature_id: lab__lactate_dehydrogenase
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2380,7 +2362,7 @@ features:
 - source_column: lab__lactate_dehydrogenase__text
   semantic_feature_id: lab__lactate_dehydrogenase
   family: LAB
-  clinical_domain: D05
+  clinical_domain: SYSTEMIC_LABS
   subdomain: INFLAMMATION_TISSUE_INJURY
   role: discovery_candidate
   approval: pending
@@ -2391,7 +2373,7 @@ features:
 - source_column: lab__acute_care_panel__anion_gap_blood__value
   semantic_feature_id: lab__acute_care_panel__anion_gap_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2402,7 +2384,7 @@ features:
 - source_column: lab__acute_care_panel__anion_gap_blood__text
   semantic_feature_id: lab__acute_care_panel__anion_gap_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2413,7 +2395,7 @@ features:
 - source_column: lab__acute_care_panel__chloride_blood__value
   semantic_feature_id: lab__acute_care_panel__chloride_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2424,7 +2406,7 @@ features:
 - source_column: lab__acute_care_panel__chloride_blood__text
   semantic_feature_id: lab__acute_care_panel__chloride_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2435,7 +2417,7 @@ features:
 - source_column: lab__acute_care_panel__co2_total_blood__value
   semantic_feature_id: lab__acute_care_panel__co2_total_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2446,7 +2428,7 @@ features:
 - source_column: lab__acute_care_panel__co2_total_blood__text
   semantic_feature_id: lab__acute_care_panel__co2_total_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2457,7 +2439,7 @@ features:
 - source_column: lab__acute_care_panel__potassium_blood__value
   semantic_feature_id: lab__acute_care_panel__potassium_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2468,7 +2450,7 @@ features:
 - source_column: lab__acute_care_panel__potassium_blood__text
   semantic_feature_id: lab__acute_care_panel__potassium_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2479,7 +2461,7 @@ features:
 - source_column: lab__acute_care_panel__sodium_blood__value
   semantic_feature_id: lab__acute_care_panel__sodium_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2490,7 +2472,7 @@ features:
 - source_column: lab__acute_care_panel__sodium_blood__text
   semantic_feature_id: lab__acute_care_panel__sodium_blood
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: ELECTROLYTES
   role: context
   approval: pending
@@ -2501,7 +2483,7 @@ features:
 - source_column: lab__estimated_average_glucose__value
   semantic_feature_id: lab__estimated_average_glucose
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: GLUCOSE_METABOLISM
   role: context
   approval: pending
@@ -2512,7 +2494,7 @@ features:
 - source_column: lab__estimated_average_glucose__text
   semantic_feature_id: lab__estimated_average_glucose
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: GLUCOSE_METABOLISM
   role: context
   approval: pending
@@ -2523,7 +2505,7 @@ features:
 - source_column: lab__glucose__value
   semantic_feature_id: lab__glucose
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: GLUCOSE_METABOLISM
   role: context
   approval: pending
@@ -2534,7 +2516,7 @@ features:
 - source_column: lab__glucose__text
   semantic_feature_id: lab__glucose
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: GLUCOSE_METABOLISM
   role: context
   approval: pending
@@ -2545,7 +2527,7 @@ features:
 - source_column: lab__hemoglobin_a1c__value
   semantic_feature_id: lab__hemoglobin_a1c
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: GLUCOSE_METABOLISM
   role: context
   approval: pending
@@ -2556,7 +2538,7 @@ features:
 - source_column: lab__hemoglobin_a1c__text
   semantic_feature_id: lab__hemoglobin_a1c
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: GLUCOSE_METABOLISM
   role: context
   approval: pending
@@ -2567,7 +2549,7 @@ features:
 - source_column: lab__ferritin__value
   semantic_feature_id: lab__ferritin
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2578,7 +2560,7 @@ features:
 - source_column: lab__ferritin__text
   semantic_feature_id: lab__ferritin
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2589,7 +2571,7 @@ features:
 - source_column: lab__iron_saturation__value
   semantic_feature_id: lab__iron_saturation
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2600,7 +2582,7 @@ features:
 - source_column: lab__iron_saturation__text
   semantic_feature_id: lab__iron_saturation
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2611,7 +2593,7 @@ features:
 - source_column: lab__serum_iron__value
   semantic_feature_id: lab__serum_iron
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2622,7 +2604,7 @@ features:
 - source_column: lab__serum_iron__text
   semantic_feature_id: lab__serum_iron
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2633,7 +2615,7 @@ features:
 - source_column: lab__transferrin__value
   semantic_feature_id: lab__transferrin
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2644,7 +2626,7 @@ features:
 - source_column: lab__transferrin__text
   semantic_feature_id: lab__transferrin
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: IRON_METABOLISM
   role: context
   approval: pending
@@ -2655,7 +2637,7 @@ features:
 - source_column: lab__hdl_cholesterol__value
   semantic_feature_id: lab__hdl_cholesterol
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2666,7 +2648,7 @@ features:
 - source_column: lab__hdl_cholesterol__text
   semantic_feature_id: lab__hdl_cholesterol
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2677,7 +2659,7 @@ features:
 - source_column: lab__ldl_cholesterol_calculated__value
   semantic_feature_id: lab__ldl_cholesterol_calculated
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2688,7 +2670,7 @@ features:
 - source_column: lab__ldl_cholesterol_calculated__text
   semantic_feature_id: lab__ldl_cholesterol_calculated
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2699,7 +2681,7 @@ features:
 - source_column: lab__total_cholesterol__value
   semantic_feature_id: lab__total_cholesterol
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2710,7 +2692,7 @@ features:
 - source_column: lab__total_cholesterol__text
   semantic_feature_id: lab__total_cholesterol
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2721,7 +2703,7 @@ features:
 - source_column: lab__triglycerides__value
   semantic_feature_id: lab__triglycerides
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2732,7 +2714,7 @@ features:
 - source_column: lab__triglycerides__text
   semantic_feature_id: lab__triglycerides
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: LIPID_METABOLISM
   role: context
   approval: pending
@@ -2743,7 +2725,7 @@ features:
 - source_column: lab__calcium__value
   semantic_feature_id: lab__calcium
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: MINERAL_METABOLISM
   role: context
   approval: pending
@@ -2754,7 +2736,7 @@ features:
 - source_column: lab__calcium__text
   semantic_feature_id: lab__calcium
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: MINERAL_METABOLISM
   role: context
   approval: pending
@@ -2765,7 +2747,7 @@ features:
 - source_column: lab__magnesium__value
   semantic_feature_id: lab__magnesium
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: MINERAL_METABOLISM
   role: context
   approval: pending
@@ -2776,7 +2758,7 @@ features:
 - source_column: lab__magnesium__text
   semantic_feature_id: lab__magnesium
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: MINERAL_METABOLISM
   role: context
   approval: pending
@@ -2787,7 +2769,7 @@ features:
 - source_column: lab__phosphorus__value
   semantic_feature_id: lab__phosphorus
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: MINERAL_METABOLISM
   role: context
   approval: pending
@@ -2798,7 +2780,7 @@ features:
 - source_column: lab__phosphorus__text
   semantic_feature_id: lab__phosphorus
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: MINERAL_METABOLISM
   role: context
   approval: pending
@@ -2809,7 +2791,7 @@ features:
 - source_column: lab__amylase__value
   semantic_feature_id: lab__amylase
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: OTHER_CHEMISTRY
   role: context
   approval: pending
@@ -2820,7 +2802,7 @@ features:
 - source_column: lab__amylase__text
   semantic_feature_id: lab__amylase
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: OTHER_CHEMISTRY
   role: context
   approval: pending
@@ -2831,7 +2813,7 @@ features:
 - source_column: lab__beta_hcg_pregnancy__value
   semantic_feature_id: lab__beta_hcg_pregnancy
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: PREGNANCY_TESTING
   role: context
   approval: pending
@@ -2842,7 +2824,7 @@ features:
 - source_column: lab__beta_hcg_pregnancy__text
   semantic_feature_id: lab__beta_hcg_pregnancy
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: PREGNANCY_TESTING
   role: context
   approval: pending
@@ -2853,7 +2835,7 @@ features:
 - source_column: lab__urine_pregnancy_test__value
   semantic_feature_id: lab__urine_pregnancy_test
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: PREGNANCY_TESTING
   role: context
   approval: pending
@@ -2864,7 +2846,7 @@ features:
 - source_column: lab__urine_pregnancy_test__text
   semantic_feature_id: lab__urine_pregnancy_test
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: PREGNANCY_TESTING
   role: context
   approval: pending
@@ -2875,7 +2857,7 @@ features:
 - source_column: lab__tsh__value
   semantic_feature_id: lab__tsh
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: THYROID_FUNCTION
   role: context
   approval: pending
@@ -2886,7 +2868,7 @@ features:
 - source_column: lab__tsh__text
   semantic_feature_id: lab__tsh
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: THYROID_FUNCTION
   role: context
   approval: pending
@@ -2897,7 +2879,7 @@ features:
 - source_column: lab__inr__value
   semantic_feature_id: lab__inr
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
   role: context
   approval: pending
@@ -2908,7 +2890,7 @@ features:
 - source_column: lab__inr__text
   semantic_feature_id: lab__inr
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
   role: context
   approval: pending
@@ -2919,7 +2901,7 @@ features:
 - source_column: lab__partial_thromboplastin_time__value
   semantic_feature_id: lab__partial_thromboplastin_time
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
   role: context
   approval: pending
@@ -2930,7 +2912,7 @@ features:
 - source_column: lab__partial_thromboplastin_time__text
   semantic_feature_id: lab__partial_thromboplastin_time
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
   role: context
   approval: pending
@@ -2941,7 +2923,7 @@ features:
 - source_column: lab__prothrombin_time__value
   semantic_feature_id: lab__prothrombin_time
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
   role: context
   approval: pending
@@ -2952,7 +2934,7 @@ features:
 - source_column: lab__prothrombin_time__text
   semantic_feature_id: lab__prothrombin_time
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
   role: context
   approval: pending
@@ -2963,7 +2945,7 @@ features:
 - source_column: lab__ptt_comment__value
   semantic_feature_id: lab__ptt_comment
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
   role: context
   approval: pending
@@ -2974,162 +2956,8 @@ features:
 - source_column: lab__ptt_comment__text
   semantic_feature_id: lab__ptt_comment
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: COAGULATION_TESTS
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_a__value
-  semantic_feature_id: lab__hla_a
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_a__text
-  semantic_feature_id: lab__hla_a
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_b__value
-  semantic_feature_id: lab__hla_b
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_b__text
-  semantic_feature_id: lab__hla_b
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_c__value
-  semantic_feature_id: lab__hla_c
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_c__text
-  semantic_feature_id: lab__hla_c
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_dpb__value
-  semantic_feature_id: lab__hla_dpb
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_dpb__text
-  semantic_feature_id: lab__hla_dpb
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_dqb1__value
-  semantic_feature_id: lab__hla_dqb1
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_dqb1__text
-  semantic_feature_id: lab__hla_dqb1
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_drb__value
-  semantic_feature_id: lab__hla_drb
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_drb__text
-  semantic_feature_id: lab__hla_drb
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_drb1__value
-  semantic_feature_id: lab__hla_drb1
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
-  role: context
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: lab__hla_drb1__text
-  semantic_feature_id: lab__hla_drb1
-  family: LAB
-  clinical_domain: D08
-  subdomain: HLA_TYPING
   role: context
   approval: pending
   temporal_validity: requires_source_verification
@@ -3139,7 +2967,7 @@ features:
 - source_column: lab__hepatitis_b_core_antibody__value
   semantic_feature_id: lab__hepatitis_b_core_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3150,7 +2978,7 @@ features:
 - source_column: lab__hepatitis_b_core_antibody__text
   semantic_feature_id: lab__hepatitis_b_core_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3161,7 +2989,7 @@ features:
 - source_column: lab__hepatitis_b_surface_antibody__value
   semantic_feature_id: lab__hepatitis_b_surface_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3172,7 +3000,7 @@ features:
 - source_column: lab__hepatitis_b_surface_antibody__text
   semantic_feature_id: lab__hepatitis_b_surface_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3183,7 +3011,7 @@ features:
 - source_column: lab__hepatitis_b_surface_antibody_not_reported__value
   semantic_feature_id: lab__hepatitis_b_surface_antibody_not_reported
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3194,7 +3022,7 @@ features:
 - source_column: lab__hepatitis_b_surface_antibody_not_reported__text
   semantic_feature_id: lab__hepatitis_b_surface_antibody_not_reported
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3205,7 +3033,7 @@ features:
 - source_column: lab__hepatitis_b_surface_antigen__value
   semantic_feature_id: lab__hepatitis_b_surface_antigen
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3216,7 +3044,7 @@ features:
 - source_column: lab__hepatitis_b_surface_antigen__text
   semantic_feature_id: lab__hepatitis_b_surface_antigen
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3227,7 +3055,7 @@ features:
 - source_column: lab__hepatitis_c_antibody__value
   semantic_feature_id: lab__hepatitis_c_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3238,7 +3066,7 @@ features:
 - source_column: lab__hepatitis_c_antibody__text
   semantic_feature_id: lab__hepatitis_c_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HEPATITIS
   role: context
   approval: pending
@@ -3249,7 +3077,7 @@ features:
 - source_column: lab__htlv_1_2_antibody__value
   semantic_feature_id: lab__htlv_1_2_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HTLV
   role: context
   approval: pending
@@ -3260,7 +3088,7 @@ features:
 - source_column: lab__htlv_1_2_antibody__text
   semantic_feature_id: lab__htlv_1_2_antibody
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: HTLV
   role: context
   approval: pending
@@ -3271,7 +3099,7 @@ features:
 - source_column: lab__sars_cov2_anti_n__value
   semantic_feature_id: lab__sars_cov2_anti_n
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: SARS_COV_2
   role: context
   approval: pending
@@ -3282,7 +3110,7 @@ features:
 - source_column: lab__sars_cov2_anti_n__text
   semantic_feature_id: lab__sars_cov2_anti_n
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: SARS_COV_2
   role: context
   approval: pending
@@ -3293,7 +3121,7 @@ features:
 - source_column: lab__quantiferon_final_interpretation__value
   semantic_feature_id: lab__quantiferon_final_interpretation
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3304,7 +3132,7 @@ features:
 - source_column: lab__quantiferon_final_interpretation__text
   semantic_feature_id: lab__quantiferon_final_interpretation
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3315,7 +3143,7 @@ features:
 - source_column: lab__quantiferon_mitogen_minus_nil__value
   semantic_feature_id: lab__quantiferon_mitogen_minus_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3326,7 +3154,7 @@ features:
 - source_column: lab__quantiferon_mitogen_minus_nil__text
   semantic_feature_id: lab__quantiferon_mitogen_minus_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3337,7 +3165,7 @@ features:
 - source_column: lab__quantiferon_nil__value
   semantic_feature_id: lab__quantiferon_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3348,7 +3176,7 @@ features:
 - source_column: lab__quantiferon_nil__text
   semantic_feature_id: lab__quantiferon_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3359,7 +3187,7 @@ features:
 - source_column: lab__quantiferon_tb1_minus_nil__value
   semantic_feature_id: lab__quantiferon_tb1_minus_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3370,7 +3198,7 @@ features:
 - source_column: lab__quantiferon_tb1_minus_nil__text
   semantic_feature_id: lab__quantiferon_tb1_minus_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3381,7 +3209,7 @@ features:
 - source_column: lab__quantiferon_tb2_minus_nil__value
   semantic_feature_id: lab__quantiferon_tb2_minus_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3392,7 +3220,7 @@ features:
 - source_column: lab__quantiferon_tb2_minus_nil__text
   semantic_feature_id: lab__quantiferon_tb2_minus_nil
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: TUBERCULOSIS
   role: context
   approval: pending
@@ -3403,7 +3231,7 @@ features:
 - source_column: lab__varicella_zoster_igg__value
   semantic_feature_id: lab__varicella_zoster_igg
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: VZV_IMMUNITY
   role: context
   approval: pending
@@ -3414,7 +3242,7 @@ features:
 - source_column: lab__varicella_zoster_igg__text
   semantic_feature_id: lab__varicella_zoster_igg
   family: LAB
-  clinical_domain: D08
+  clinical_domain: CONTEXT
   subdomain: VZV_IMMUNITY
   role: context
   approval: pending
@@ -3425,7 +3253,7 @@ features:
 - source_column: pro__sf36_pcs
   semantic_feature_id: pro__sf36_pcs
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -3443,7 +3271,7 @@ features:
 - source_column: pro__sf36_mcs
   semantic_feature_id: pro__sf36_mcs
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -3461,7 +3289,7 @@ features:
 - source_column: pro__profad_total
   semantic_feature_id: pro__profad_total
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: PRO
   role: discovery_candidate
   approval: pending
@@ -3472,7 +3300,7 @@ features:
 - source_column: pro__mdafs_global
   semantic_feature_id: pro__mdafs_global
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: PRO
   role: discovery_candidate
   approval: pending
@@ -3483,7 +3311,7 @@ features:
 - source_column: ext__ocular_schirmer_min
   semantic_feature_id: ext__ocular_schirmer_min
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3502,7 +3330,7 @@ features:
 - source_column: ext__ocular_schirmer_left
   semantic_feature_id: ext__ocular_schirmer_left
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3521,7 +3349,7 @@ features:
 - source_column: ext__ocular_schirmer_right
   semantic_feature_id: ext__ocular_schirmer_right
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3540,7 +3368,7 @@ features:
 - source_column: ext__ocular_tbut_min
   semantic_feature_id: ext__ocular_tbut_min
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3559,7 +3387,7 @@ features:
 - source_column: ext__ocular_oxford_max
   semantic_feature_id: ext__ocular_oxford_max
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3578,7 +3406,7 @@ features:
 - source_column: ext__ocular_van_bijsterveld_max
   semantic_feature_id: ext__ocular_van_bijsterveld_max
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3597,7 +3425,7 @@ features:
 - source_column: ext__salivary_flow
   semantic_feature_id: ext__salivary_flow
   family: EXT
-  clinical_domain: D02
+  clinical_domain: GLANDULAR
   subdomain: SALIVARY
   role: discovery_candidate
   approval: pending
@@ -3608,7 +3436,7 @@ features:
 - source_column: ext__sgus_score
   semantic_feature_id: ext__sgus_score
   family: EXT
-  clinical_domain: D02
+  clinical_domain: IMAGING
   subdomain: SALIVARY
   role: discovery_candidate
   approval: pending
@@ -3619,75 +3447,9 @@ features:
 - source_column: ext__biopsy_focus_score
   semantic_feature_id: ext__biopsy_focus_score
   family: EXT
-  clinical_domain: D02
+  clinical_domain: HISTOPATHOLOGY
   subdomain: SALIVARY
   role: discovery_candidate
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: esspri__total
-  semantic_feature_id: esspri__total
-  family: CLINICAL
-  clinical_domain: D06
-  subdomain: ESSPRI
-  role: independent_baseline_anchor
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: esspri__dryness
-  semantic_feature_id: esspri__dryness
-  family: CLINICAL
-  clinical_domain: D06
-  subdomain: ESSPRI
-  role: independent_baseline_anchor
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: esspri__fatigue
-  semantic_feature_id: esspri__fatigue
-  family: CLINICAL
-  clinical_domain: D06
-  subdomain: ESSPRI
-  role: independent_baseline_anchor
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: esspri__pain
-  semantic_feature_id: esspri__pain
-  family: CLINICAL
-  clinical_domain: D06
-  subdomain: ESSPRI
-  role: independent_baseline_anchor
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: essdai__total
-  semantic_feature_id: essdai__total
-  family: CLINICAL
-  clinical_domain: D07
-  subdomain: ESSDAI_POP_RELATED
-  role: independent_baseline_anchor
-  approval: pending
-  temporal_validity: requires_source_verification
-  unit: requires_source_review
-  missingness_origin: not_recorded_not_negative
-  release_id: graph_domains_draft_20261028
-- source_column: ovl__status
-  semantic_feature_id: ovl__status
-  family: CLINICAL
-  clinical_domain: D07
-  subdomain: ESSDAI_POP_RELATED
-  role: independent_baseline_anchor
   approval: pending
   temporal_validity: requires_source_verification
   unit: requires_source_review
@@ -3696,9 +3458,9 @@ features:
 - source_column: demo__age_at_baseline
   semantic_feature_id: demo__age_at_baseline
   family: CLINICAL
-  clinical_domain: D09
+  clinical_domain: DEMOGRAPHY
   subdomain: OBSERVATION_PROCESS
-  role: administrative_confounder
+  role: discovery_candidate
   approval: pending
   temporal_validity: requires_source_verification
   unit: requires_source_review
@@ -3707,9 +3469,9 @@ features:
 - source_column: demo__sex
   semantic_feature_id: demo__sex
   family: CLINICAL
-  clinical_domain: D09
+  clinical_domain: DEMOGRAPHY
   subdomain: OBSERVATION_PROCESS
-  role: administrative_confounder
+  role: discovery_candidate
   approval: pending
   temporal_validity: requires_source_verification
   unit: requires_source_review
@@ -3718,7 +3480,7 @@ features:
 - source_column: demo__protocol
   semantic_feature_id: demo__protocol
   family: CLINICAL
-  clinical_domain: D09
+  clinical_domain: CONTEXT
   subdomain: OBSERVATION_PROCESS
   role: administrative_confounder
   approval: pending
@@ -3729,7 +3491,7 @@ features:
 - source_column: ids__protocol
   semantic_feature_id: ids__protocol
   family: CLINICAL
-  clinical_domain: D09
+  clinical_domain: CONTEXT
   subdomain: OBSERVATION_PROCESS
   role: administrative_confounder
   approval: pending
@@ -3740,7 +3502,7 @@ features:
 - source_column: protocol
   semantic_feature_id: protocol
   family: CLINICAL
-  clinical_domain: D09
+  clinical_domain: CONTEXT
   subdomain: OBSERVATION_PROCESS
   role: administrative_confounder
   approval: pending
@@ -3751,7 +3513,7 @@ features:
 - source_column: ext__salivary_flow_unstimulated
   semantic_feature_id: ext__salivary_flow_unstimulated
   family: EXT
-  clinical_domain: D02
+  clinical_domain: GLANDULAR
   subdomain: ORAL_SALIVARY
   role: discovery_candidate
   approval: pending
@@ -3769,7 +3531,7 @@ features:
 - source_column: ext__salivary_total_unstimulated_flow
   semantic_feature_id: ext__salivary_total_unstimulated_flow
   family: EXT
-  clinical_domain: D02
+  clinical_domain: GLANDULAR
   subdomain: ORAL_SALIVARY
   role: discovery_candidate
   approval: pending
@@ -3787,7 +3549,7 @@ features:
 - source_column: ext__salivary_total_stimulated_flow
   semantic_feature_id: ext__salivary_total_stimulated_flow
   family: EXT
-  clinical_domain: D02
+  clinical_domain: GLANDULAR
   subdomain: ORAL_SALIVARY
   role: discovery_candidate
   approval: pending
@@ -3805,7 +3567,7 @@ features:
 - source_column: ext__low_unstimulated_salivary_flow
   semantic_feature_id: ext__low_unstimulated_salivary_flow
   family: EXT
-  clinical_domain: D02
+  clinical_domain: GLANDULAR
   subdomain: ORAL_SALIVARY
   role: discovery_candidate
   approval: pending
@@ -3823,7 +3585,7 @@ features:
 - source_column: ext__ocular_tbut_right
   semantic_feature_id: ext__ocular_tbut_right
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3842,7 +3604,7 @@ features:
 - source_column: ext__ocular_van_bijsterveld_right
   semantic_feature_id: ext__ocular_van_bijsterveld_right
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3861,7 +3623,7 @@ features:
 - source_column: ext__ocular_oxford_right
   semantic_feature_id: ext__ocular_oxford_right
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3880,7 +3642,7 @@ features:
 - source_column: ext__ocular_schirmer_abnormal_any
   semantic_feature_id: ext__ocular_schirmer_abnormal_any
   family: EXT
-  clinical_domain: D01
+  clinical_domain: GLANDULAR
   subdomain: OCULAR_TESTS
   role: discovery_candidate
   approval: pending
@@ -3899,7 +3661,7 @@ features:
 - source_column: pro__sf36_physical_functioning
   semantic_feature_id: pro__sf36_physical_functioning
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -3916,7 +3678,7 @@ features:
 - source_column: pro__sf36_role_physical
   semantic_feature_id: pro__sf36_role_physical
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -3933,7 +3695,7 @@ features:
 - source_column: pro__sf36_bodily_pain
   semantic_feature_id: pro__sf36_bodily_pain
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -3950,7 +3712,7 @@ features:
 - source_column: pro__sf36_general_health
   semantic_feature_id: pro__sf36_general_health
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -3967,7 +3729,7 @@ features:
 - source_column: pro__sf36_vitality
   semantic_feature_id: pro__sf36_vitality
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -3984,7 +3746,7 @@ features:
 - source_column: pro__sf36_social_functioning
   semantic_feature_id: pro__sf36_social_functioning
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -4001,7 +3763,7 @@ features:
 - source_column: pro__sf36_role_emotional
   semantic_feature_id: pro__sf36_role_emotional
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending
@@ -4018,7 +3780,7 @@ features:
 - source_column: pro__sf36_mental_health
   semantic_feature_id: pro__sf36_mental_health
   family: PRO
-  clinical_domain: D06
+  clinical_domain: SYMPTOMS_QOL
   subdomain: SF36_DOMAINS
   role: discovery_candidate
   approval: pending

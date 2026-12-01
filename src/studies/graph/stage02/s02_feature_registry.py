@@ -4,12 +4,16 @@ import pandas as pd
 
 REQUIRED = {'source_column','semantic_feature_id','family','clinical_domain','subdomain',
             'role','approval','temporal_validity','unit','missingness_origin','release_id'}
-CLINICAL = {f'D{i:02d}' for i in range(1, 8)}
+from .._baseline_preparation import CLINICAL_DOMAINS
+
+CLINICAL = CLINICAL_DOMAINS | {f'D{i:02d}' for i in range(1, 8)}
 RESERVED = {'context','administrative_confounder','post_baseline_outcome','independent_baseline_anchor'}
 BASELINE = {'baseline','verified_asof_baseline'}
 
 
 def clinical_registry(manifest, mapping, primary_features):
+    if 'threshold' in manifest:
+        return effective_registry(manifest, mapping, primary_features)
     records = mapping.get('features', [])
     for row in records:
         if REQUIRED - row.keys():
@@ -76,7 +80,7 @@ def eligible_domain_map(registry, features, purpose='clinical_release'):
     part=registry.loc[registry.feature.isin(features)].copy()
     if len(part)!=len(features) or part.feature.duplicated().any():
         raise ValueError('Incomplete or duplicate clinical feature map')
-    part=part.loc[~part.clinical_domain.isin(['D08','D09'])]
+    part=part.loc[part.clinical_domain.isin(CLINICAL)]
     if 'role' in part: part=part.loc[~part.role.isin(RESERVED)]
     if part.empty: raise ValueError('NO_ELIGIBLE_CLINICAL_DOMAINS')
     if purpose=='exploratory':
@@ -124,3 +128,39 @@ def verify_observed_baseline_dates(baseline,manifest,date_column='clinical_ancho
                 raise ValueError('UNPARSEABLE_BASELINE_MEASUREMENT_DATE')
             if (observed & date.notna() & (index.isna() | date.gt(index))).any():
                 raise ValueError('FUTURE_MEASUREMENT_IN_BASELINE')
+
+
+def effective_registry(manifest, mapping, primary_features):
+    """Use Effective's exact catalogued sources; mapping remains exploratory."""
+    data = manifest.copy()
+    data['technical_family'] = data.family.str.upper()
+    data['family'] = data.technical_family
+    data['semantic_feature_id'] = data.source_column
+    data['instrument_id'] = data.subdomain
+    data['assay_id'] = data.lab.where(data.lab.ne(''), data.source_column)
+    data['role'] = 'discovery_candidate'
+    data['unit'] = 'requires_source_review'
+    data['unit_status'] = data.unit_review_status
+    data['temporality'] = data['temporal_validity'] = data.temporal_status
+    data['coverage'] = data.pct_nonmissing_baseline
+    data['selected_in_primary'] = data.feature.isin(primary_features)
+    data['included_R0'] = data.selected_in_primary
+    data['included_R2'] = False
+    data['exploratory_technical_eligible'] = data.included
+    data['technical_exclusion_reason_v2'] = data.exclusion_reason
+    data['technical_exceptions'] = np.where(data.lab.ne(''), 'UNIT_REVIEW_PENDING', '')
+    data['mapping_eligibility'] = np.where(data.included, 'NOT_APPROVED', data.exclusion_reason)
+    data['approval_status'] = data['source_clinical_approval_status'] = 'pending'
+    data['mapping_source'] = 'Effective clinical catalogue'
+    data['mapping_review_status'] = mapping.get('mapping_review_status', 'pending_clinical_review')
+    data['mapping_release_id'] = mapping.get('mapping_release_id', mapping.get('schema_version'))
+    data['missingness_origin'] = 'observed_episode_values'
+    return data
+
+
+def construct_weights(registry, features):
+    """Balance encoded levels and clusters of measurements within each subdomain."""
+    meta = registry.set_index('feature').loc[list(features)]
+    group_size = meta.groupby(['clinical_domain','subdomain']).derivation_group.transform('nunique')
+    construct_size = meta.groupby('derivation_group').source_column.transform('size')
+    return (1/np.sqrt(group_size*construct_size)).to_dict()
