@@ -163,6 +163,22 @@ def test_observation_opportunity_and_reason_gates(mixed):
     assert d[0,2]==0 and support[0,2]>0
 
 
+def test_observed_distance_nullable_opportunity(mixed, protocol):
+    bundle = mixed.slice(columns=['x', 'y', 'z'])
+    opportunity = bundle.opportunity.astype('boolean')
+    opportunity.loc['p1', 'x'] = False
+    bundle = replace(bundle, opportunity=opportunity)
+    distance, shared, total, domains = observed_distance(
+        bundle, protocol.settings, min_weight=0.
+    )
+    assert total.dtype == np.dtype('float64')
+    assert np.isfinite(total).all()
+    assert total[0, 1] < total[0, 2]
+    assert total[0, 2] > 0
+    np.testing.assert_allclose(total, total.T)
+    assert np.all(shared <= total + 1e-12)
+
+
 def test_distance_endpoints_and_non_euclidean_lens(mixed,protocol):
     a = np.array([[0.,1,2],[1,0,1],[2,1,0]])
     b = np.array([[0.,2,3],[2,0,2],[3,2,0]])
