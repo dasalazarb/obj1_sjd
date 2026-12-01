@@ -315,7 +315,9 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
         'n_longitudinal_descriptive':n_descriptive,'n_longitudinal_models_complete':n_models,
         'n_longitudinal_not_estimable':int(eligibility.status.eq('NOT_ESTIMABLE').sum()),
         'n_unresolved_episode_groups':n_unresolved,
-        'pop_denominator_qc':{'status':'PASS','rows':pop_denominators.to_dict('records'),'crosswalk_reconciled':True},
+        'pop_denominator_qc':(
+            {'status':'PASS','rows':pop_denominators.to_dict('records'),'crosswalk_reconciled':True}
+            if compare_populations else {'status':'NOT_APPLICABLE'}),
         'n_patients':len(baseline),'n_validation_tests':len(statuses),'n_not_estimable':sum(r['status']=='NOT_ESTIMABLE' for r in statuses),
         'analysis_levels':['observed_baseline_description','verified_longitudinal_description','exploratory_conditional_clinical_analysis','aggregate_method_sensitivity_context'],
         'clinical_mapping':manifest.get('clinical_mapping',{}),'representation_evidence':evidence.to_dict('records'),

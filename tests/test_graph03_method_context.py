@@ -215,14 +215,16 @@ def test_pipeline_current_release_and_optional_context_compatibility(configurati
         assert not table.representation_id.str.contains('-M|-DG',regex=True).any()
     context=pd.read_csv(output/'03_graph_method_sensitivity_context.csv')
     assert manifest['reconstruction_v2']['graph03_defining'] is False
-    assert not set(context.get('experiment_id',[])) & {'R0-M','R2-M','R0-DG','R2-DG'}
+    historical = context.loc[context.experiment_id.isin(['R0-M','R2-M','R0-DG','R2-DG'])]
+    assert len(historical) == 4
+    assert historical.status.eq('UNAVAILABLE_IN_RELEASE').all()
     for name in ['clinical_domains_by_community','anchor_lineage_audit','missingness_interpretation','validation_status']:
         assert (output/f'03_graph_{name}.csv').is_file()
     summary=json.loads((output/'03_graph_results_summary.json').read_text())
     assert not summary['confirmatory_validation'] and not summary['external_prediction_validated']
     assert summary['temporal_resolution_version']=='graph03_episode_resolution_v1'
     assert summary['n_endpoint_analyses']==len(manifest['eligible_representation_ids'])*len(cfg['validation']['longitudinal_endpoints'])
-    assert summary['pop_denominator_qc']['status']=='PASS' and summary['pop_denominator_qc']['crosswalk_reconciled']
+    assert summary['pop_denominator_qc']['status']=='NOT_APPLICABLE'
     assert summary['characterization_qc_status']=='PASS'
     role_inventory=pd.read_csv(output/'03_graph_characterization_role_inventory.csv')
     assert not role_inventory.duplicated(['graph02_directory','representation_id','source_column']).any()
@@ -249,12 +251,11 @@ def test_pipeline_current_release_and_optional_context_compatibility(configurati
 
     for name in ['temporal_source_audit','episode_collision_summary','episode_resolution_audit',
                  'longitudinal_denominator_audit','longitudinal_unresolved_reasons',
-                 'pop_denominator_audit','pop_transition_eligibility','clinical_marker_summary']:
+                 'clinical_marker_summary']:
         table=pd.read_csv(output/f'03_graph_{name}.csv')
         assert 'patient_id' not in table.columns
         assert not any(patient in table.to_csv(index=False) for patient in frames['baseline_raw'].patient_id)
-    pop_audit=pd.read_csv(output/'03_graph_pop_denominator_audit.csv')
-    assert pop_audit[['n_pop1','n_pop2','n_pop3','n_unclassified_pop','n_missing_pop','n_invalid_pop']].sum(axis=1).eq(pop_audit.n_denominator).all()
+    assert not list(output.glob('03_graph_pop_*.csv'))
     assert (output/'03_graph_figure_status.csv').is_file()
 
     inventory=pd.read_csv(output/'03_graph_artifact_inventory.csv')
@@ -279,8 +280,8 @@ def test_pipeline_current_release_and_optional_context_compatibility(configurati
     pipe.write_json(old_path, bad)
     with pytest.raises(ValueError, match='Sensitivity artifacts cannot enter primary'):
         read_release(cfg, old_path)
-    # Each requested aggregate must exist at its canonical path.
-    (path.parent / '02_graph_missingness_method_registry.csv').unlink()
+    # The current reconstruction audit is verified independently of optional context.
+    (path.parent / '02_imputation_diagnostics.csv').unlink()
     with pytest.raises(ValueError, match='Missing or escaping'):
         read_release(cfg, path)
     assert not (path.parent / 'latest_completed_02.json').exists()
