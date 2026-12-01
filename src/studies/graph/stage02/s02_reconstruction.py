@@ -428,7 +428,10 @@ class TypedImputer:
             distance, support, active = pairwise_gower(raw.loc[target, predictors], donors[predictors],
                 self.train.metadata.loc[predictors], weights=weights, spans=spans)
             for i, patient in enumerate(raw.index[target]):
-                distance[i, donors.index==patient] = np.nan
+                same_patient = pd.array(
+                    donors.index == patient, dtype='boolean'
+                ).to_numpy(dtype=bool, na_value=False)
+                distance[i, same_patient] = np.nan
             total = sum(weights[c] for c in active)
             valid = np.isfinite(distance) & (support>=self.settings['knn_overlap']*total)
             shared_domains = np.zeros(distance.shape,dtype=int)
