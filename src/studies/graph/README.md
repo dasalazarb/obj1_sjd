@@ -48,6 +48,10 @@ el perfil actual y reconcilian los analitos, la selección y la cobertura basal
 con Step10. En modo exploratorio las versiones y huellas del perfil son
 informativas.
 
+## Graph02 v2 reconstruction profiles
+
+The Graph02 entrypoint accepts `--profile smoke|screen|full` for the versioned reconstruction and observation protocol. Smoke can generate its own fixture. The clinical profiles use the canonical Effective episode input and freeze a release that Graph03 can read explicitly. [Commands, inputs, and interpretation](../../../docs/implementation_notes.md).
+
 ## Graph03 sobre el release congelado en Biowulf
 
 ```bash

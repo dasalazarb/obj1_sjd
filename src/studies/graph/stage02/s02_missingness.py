@@ -270,7 +270,7 @@ def grouped_observation(mask, labels, minimum=5):
 
 
 def run_observation_diagnostics(raw, registry, baseline, reference, config, settings, validation,
-                                run_dir, perturbation, record, fit_values):
+                                run_dir, perturbation, record, fit_values, *, legacy_fusion=True):
     """Default in-process execution; no extra CLI commands or outcome selection."""
     from .._pipeline import save_table
     from .s02_mapper_engine import analyze
@@ -319,7 +319,11 @@ def run_observation_diagnostics(raw, registry, baseline, reference, config, sett
         a,k,_=administrative_frame(base,validation['confounders'],validation['date_column'])
         return run_missingness_only_mapper(m,s,mode,a,k,config,value_space)
 
-    for mode,name in [('N2a','missingness_only'),('N2b','administrative_only'),('N2c','missingness_plus_admin'),('N2d','domain_missingness_only'),('M1','value_plus_mask_sensitivity')]:
+    modes = [('N2a','missingness_only'),('N2b','administrative_only'),
+             ('N2c','missingness_plus_admin'),('N2d','domain_missingness_only')]
+    if legacy_fusion:
+        modes.append(('M1','value_plus_mask_sensitivity'))
+    for mode,name in modes:
         identifier=mode+'/'+name
         try:
             space=fit_control(mode,np.arange(len(raw))); mapped=analyze(space,config)

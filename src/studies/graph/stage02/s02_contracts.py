@@ -69,6 +69,8 @@ def validate_release(path, *, expected_sha=None, baseline_only=False):
         if qc.get('primary_qc') != 'PASS' or qc.get('release_status') != manifest['release_status']:
             raise ValueError('Current Graph02 QC mismatch')
         safe_artifact(path.parent, CURRENT_ARTIFACTS['baseline_raw'])
+        if reconstruction := manifest.get('reconstruction_v2'):
+            validate_reconstruction_release(path.parent,reconstruction,baseline_only=baseline_only)
         if not baseline_only:
             for role in CRITICAL:
                 safe_artifact(path.parent, CURRENT_ARTIFACTS[role])
@@ -151,3 +153,26 @@ def validate_factorial_inventory(factorial, defining_ids, staged_paths):
     for artifact, expected in hashes.items():
         if artifact not in files or digest(files[artifact])!=expected:
             raise ValueError('FACTORIAL_ARTIFACT_SHA_MISMATCH')
+
+
+def validate_reconstruction_release(directory, entry, *, baseline_only=False):
+    """Validate the additive versioned protocol without refitting Graph02."""
+    descriptor = safe_artifact(directory,entry['manifest'])
+    if digest(descriptor)!=entry['sha256'] or entry.get('graph03_defining') is not False:
+        raise ValueError('GRAPH02_RECONSTRUCTION_DESCRIPTOR_MISMATCH')
+    sidecar = json.loads(descriptor.read_text())
+    if (sidecar.get('schema_version')!='graph02.reconstruction.v2' or
+            sidecar.get('reference_config_id')!='R0/HISTORICAL_REFERENCE' or
+            sidecar.get('release_status')!=entry['release_status'] or sidecar.get('scientific_status')!=entry['scientific_status']):
+        raise ValueError('INVALID_GRAPH02_RECONSTRUCTION_DESCRIPTOR')
+    hashes = entry['sha256_by_current_artifact']
+    if set(hashes)!=set(CURRENT_ARTIFACTS.values()) or not sidecar.get('sha256_by_artifact'):
+        raise ValueError('INCOMPLETE_GRAPH02_RECONSTRUCTION_INVENTORY')
+    if not baseline_only:
+        hashes = {**hashes,**sidecar['sha256_by_artifact']}
+    else:
+        baseline = CURRENT_ARTIFACTS['baseline_raw']
+        hashes = {baseline:hashes[baseline]}
+    for artifact,expected in hashes.items():
+        if digest(safe_artifact(directory,artifact))!=expected:
+            raise ValueError('GRAPH02_RECONSTRUCTION_ARTIFACT_SHA_MISMATCH: '+artifact)

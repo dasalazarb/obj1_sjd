@@ -9,4 +9,5 @@ kmapper>=2.1,<3
 statsmodels>=0.14
 matplotlib>=3.7
 PyYAML>=6
+pydantic>=2,<3
 pytest>=7

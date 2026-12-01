@@ -55,8 +55,14 @@ def prepare_inputs(cfg):
 
 
 def run(cfg, *, root=None, preflight_only=False):
-    root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '02')
-    destinations = stage_destinations(root, include_figures=not preflight_only)
+    protocol = cfg.get('_reconstruction')
+    if protocol:
+        from .s02_reconstruction_run import OWNED
+        root = Path(root).resolve()
+        destinations = {'stage':root}
+    else:
+        root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '02')
+        destinations = stage_destinations(root, include_figures=not preflight_only)
     figure_prefix = Path(relpath(destinations.get('figures', root), root))
 
     def owned(kind, name):
@@ -66,16 +72,17 @@ def run(cfg, *, root=None, preflight_only=False):
             '02_graph_stable_core_overlap.png',
         }:
             return False
-        return name.startswith('02_graph_') or name == 'latest_completed_02.json'
+        return name.startswith('02_graph_') or name == 'latest_completed_02.json' or (protocol and name in OWNED)
 
-    from .s02_factorial_study import checked_policy, historical_failure_audit
-    factorial_enabled = checked_policy(cfg) is not None
+    if not protocol:
+        from .s02_factorial_study import checked_policy, historical_failure_audit
+    factorial_enabled = not protocol and checked_policy(cfg) is not None
     with stage_outputs(destinations, owned, failure=('stage', '02_graph_failure.json'),
-                       completion=root / MANIFEST, diagnostic=preflight_only, obsolete_dirs=('figures', 'logs')) as staging:
+                       completion=root / ('02_release_manifest.json' if protocol else MANIFEST), diagnostic=preflight_only, obsolete_dirs=('figures', 'logs')) as staging:
         prior = historical_failure_audit(root) if factorial_enabled else None
         status = _execute(cfg, staging['stage'], preflight_only,
                           staging.get('figures', staging['stage']), figure_prefix, prior)
-    manifest = None if preflight_only else root / MANIFEST
+    manifest = root / MANIFEST if not preflight_only and (root / MANIFEST).is_file() else None
     print(f'Graph02 {status}; results: {root}')
     return {'run_dir': root, 'manifest': manifest, 'execution_status': status}
 
@@ -84,12 +91,18 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
     master,baseline,candidates,manifest,values,config,sources,governance=prepare_inputs(cfg)
     settings=cfg['experiments']; seed=int(config['random_seed']); n=len(baseline)
     families={row.feature:legacy.family_name(row.family) for row in manifest.loc[manifest.included].itertuples()}
-    primary,_,_=legacy.select_features(values,families,'S3',config,manifest)
+    protocol = cfg.get('_reconstruction')
+    try:
+        primary,_,_=legacy.select_features(values,families,'S3',config,manifest)
+    except ValueError as exc:
+        if not protocol or 'fewer than two features after selection' not in str(exc):
+            raise
+        primary = ()
     registry=clinical_registry(manifest,cfg['clinical_domains'],primary)
     write_json(run_dir/'02_graph_preflight.json',{'status':'PASS','n_patients':n,'n_features':len(values),
         'analysis_mode':cfg['analysis']['mode'],'feature_policy':cfg['analysis']['feature_policy'],
         **({'semantic_source': cfg['_semantic_source'].provenance()} if cfg.get('_semantic_source') else {}), **governance})
-    if preflight_only:
+    if preflight_only and not protocol:
         if prior is not None:
             save_table(run_dir/'02_graph_missingness_preflight_historical_failure_audit.csv', prior)
         return 'PREFLIGHT_ONLY'
@@ -102,6 +115,15 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
         mapping_error=str(exc); lab_groups={}
         lab_frame=pd.DataFrame(columns=['lab','s4_group','s4_subgroup','mapping_status'])
     feature_to_lab={r.feature:legacy.canonical_lab_name(r.lab) for r in manifest.loc[manifest.family.eq('lab')].itertuples()}
+    if protocol:
+        from .s02_reconstruction_run import ReconstructionStudy
+        reconstruction = ReconstructionStudy(protocol,values,baseline,master,registry,manifest,families,
+            config,lab_frame,lab_groups,feature_to_lab,sources,cfg['_config_sha256'])
+        if preflight_only:
+            reconstruction.preflight()
+            reconstruction.write(run_dir)
+            return 'PREFLIGHT_ONLY'
+
     experiments=[]; results={}; selection=[]; feature_sets=[]; weights=[]; coverage=[]
     attempts=[]; stability=[]; matches=[]; refit_membership=[]; legacy_members=[]; member_rows=[]; negative=[]; comparator_rows=[]
     nodes=[]; edges=[]; dictionary=[]; pair_rows=[]; logs=[]; qc_by_id={}
@@ -188,7 +210,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
                 mapper_coverage=float(mapped['covered'].mean()),n_nodes=len(mapped['nodes']),n_communities=len(mapped['community_sets']))
             # R0 and R1 reuse identical full fits, not duplicate stability estimates.
             if identifier in {'S3','S4'}: continue
-            primary_budget=identifier in settings['final_representation_ids'] and (identifier!='R3' or (mapped['covered'].mean()>=settings['minimum_mapper_coverage'] and len(mapped['communities'])>0))
+            primary_budget=identifier in settings['final_representation_ids'] and (
+                protocol or identifier!='R3' or (mapped['covered'].mean()>=settings['minimum_mapper_coverage'] and len(mapped['communities'])>0))
             budget=int(settings['final_subsampling_replicates'] if primary_budget else settings['secondary_subsampling_replicates'])
             boot=evaluate_resampling(identifier,space,mapped,budget=budget)
             qc_by_id[identifier]=boot['qc_pass']
@@ -212,9 +235,14 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             if identifier in {'R0','R2'} and settings['run_separate_classic_bootstrap_sensitivity']:
                 evaluate_resampling(identifier,space,mapped,method='classic_bootstrap',budget=int(settings['bootstrap_replicates']))
         except (ValueError,np.linalg.LinAlgError) as exc:
-            if identifier=='R0': raise ValueError('PRIMARY_REFERENCE_NOT_ESTIMABLE') from exc
+            if identifier=='R0' and not protocol: raise ValueError('PRIMARY_REFERENCE_NOT_ESTIMABLE') from exc
             record(identifier,'representation','NOT_ESTIMABLE',str(exc))
-    if 'R0' not in results: raise ValueError('PRIMARY_REFERENCE_NOT_BUILT')
+    if 'R0' not in results:
+        if not protocol:
+            raise ValueError('PRIMARY_REFERENCE_NOT_BUILT')
+        reconstruction.run(run_dir,results,[],experiments,figure_dir,figure_prefix,settings['mapper_grid'])
+        return 'PARTIAL_OR_EXPLORATORY'
+
     # S3/R0 and S4/R1 are exact aliases; retain historical identifiers and schemas.
     for old,new in [('S3','R0'),('S4','R1')]:
         if new in memberships:
@@ -378,7 +406,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
                 except ValueError as exc: negative.append(record(identifier,'administrative_stratum','NOT_ESTIMABLE',str(exc)))
         record('N4/selection_knowledge_date','administrative_control','NOT_ESTIMABLE','NO_APPROVED_BASELINE_SELECTION_KNOWLEDGE_DATE_CONTRAST')
     observation=run_observation_diagnostics(base_space.raw,registry,baseline,base_map,config,settings,
-        cfg['validation'],run_dir,perturbation,record,refit('R0'))
+        cfg['validation'],run_dir,perturbation,record,refit('R0'),legacy_fusion=not protocol)
     for identifier,item in results.items():
         if identifier=='R0': continue
         comparison=compare_coverage(base_map,item['mapped'],int(settings.get('minimum_comparison_patients',10)))
@@ -409,14 +437,20 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
         alignments.extend({'reference_representation_id':'R0','representation_id':identifier,**row,'n_patients_common':n} for row in matched)
     # Additive sensitivity suite uses frozen full-reference panels and its own
     # refits/artifacts. Historical memberships, summaries and budgets stay intact.
-    from .s02_missingness_study import run_missingness_study
-    missingness_study=run_missingness_study(results,registry,manifest,baseline,families,config,cfg,
-        run_dir,lab_groups,feature_to_lab,figure_dir=figure_dir,figure_prefix=figure_prefix,
-        historical_audit=prior,graph_experiments=experiments,
-        source_hashes={role: digest(path) for role,path in sources.items()} if prior is not None else None)
-    for row in missingness_study['experiments']:
-        record(row['experiment_id'],row['kind'],row['status'],row['reason'],analysis_role='sensitivity',reference_id=row['reference_id'],
-            **{k:row[k] for k in ['graph03_defining','method','method_type','is_mapper','estimator','panel_hash'] if k in row})
+    if protocol:
+        reconstruction_release = reconstruction.run(run_dir,results,negative,experiments,figure_dir,figure_prefix,settings['mapper_grid'])
+        missingness_study = {'enabled':False,'analysis_role':'sensitivity','graph03_defining':False,
+                             'estimator_version':'graph02.reconstruction.v2','schema_version':'graph02.reconstruction.v2',
+                             'statuses':{},'artifacts':[],'experiments':[]}
+    else:
+        from .s02_missingness_study import run_missingness_study
+        missingness_study=run_missingness_study(results,registry,manifest,baseline,families,config,cfg,
+            run_dir,lab_groups,feature_to_lab,figure_dir=figure_dir,figure_prefix=figure_prefix,
+            historical_audit=prior,graph_experiments=experiments,
+            source_hashes={role: digest(path) for role,path in sources.items()} if prior is not None else None)
+        for row in missingness_study['experiments']:
+            record(row['experiment_id'],row['kind'],row['status'],row['reason'],analysis_role='sensitivity',reference_id=row['reference_id'],
+                **{k:row[k] for k in ['graph03_defining','method','method_type','is_mapper','estimator','panel_hash'] if k in row})
     primary_rows=[r for r in stability if r['representation_id']=='R0' and r['method']=='repeated_subsampling' and r['phase']=='final']
     stable_count=sum(r['stable'] and base_map['supported'][r['community_id']] for r in primary_rows)
     primary_qc=qc_by_id.get('R0',False)
@@ -435,7 +469,14 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
     artifact_risk=any(r.get('ari_primary',0)>=.8 or (r['experiment_id'].startswith('N1') and r.get('n_communities',0)>=len(base_map['community_sets']) and r.get('mapper_coverage',0)>=float(base_map['covered'].mean())) for r in null_metrics)
     release_status,reasons=release_decision(primary_built=True,primary_qc=primary_qc,stable_count=stable_count,
         mode=cfg['analysis']['mode'],limitations=limitations,artifact_risk=artifact_risk)
-    if release_status=='QC_FAILED': raise ValueError('PRIMARY_REFERENCE_QC_FAILED')
+    if release_status=='QC_FAILED':
+        if not protocol:
+            raise ValueError('PRIMARY_REFERENCE_QC_FAILED')
+        from .s02_reconstruction_run import MANIFEST as RECONSTRUCTION_MANIFEST
+        reconstruction_release.update(release_status='PARTIAL_OR_EXPLORATORY',reference_status='QC_FAILED',
+                                      reference_reasons=reasons)
+        write_json(run_dir / RECONSTRUCTION_MANIFEST,reconstruction_release)
+        return 'PARTIAL_OR_EXPLORATORY'
     eligible=[i for i in ['R0','R2','R1','R3','R4'] if i in results and qc_by_id.get(i,False)]
     execution_status='PARTIAL' if any(r['status']=='FAILED' for r in experiments) else 'COMPLETE_WITH_LIMITATIONS' if limitations else 'COMPLETE'
     factorial = missingness_study.pop('factorial', None)
@@ -557,6 +598,17 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
             estimability=missingness_study['statuses']) for rel in missingness_study.get('artifacts',[])],
         'source_inputs':{role: {'path': str(path)} for role, path in sources.items()},
         'protocol_id':settings['protocol_id'],'random_seed':seed,'clinical_validation':governance['clinical_validation']}
+    if protocol:
+        from .s02_reconstruction_run import MANIFEST as RECONSTRUCTION_MANIFEST
+        from .s02_contracts import CURRENT_ARTIFACTS
+        manifest_release['reconstruction_v2'] = dict(
+            manifest=RECONSTRUCTION_MANIFEST,
+            sha256=digest(run_dir / RECONSTRUCTION_MANIFEST),
+            release_status=reconstruction_release['release_status'],
+            scientific_status=reconstruction_release['scientific_status'],
+            graph03_defining=False,
+            sha256_by_current_artifact={relative:digest(run_dir/relative) for relative in CURRENT_ARTIFACTS.values()},
+        )
     if factorial:
         from .s02_contracts import validate_factorial_inventory
         staged_files = {path.name: path for path in run_dir.iterdir() if path.is_file()}
@@ -579,6 +631,10 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, prior=None
 
 def main(argv=None):
     parser=base_parser(__doc__)
+    from .s02_reconstruction_cli import add_arguments, run_profile
+    add_arguments(parser)
     args=parser.parse_args(argv)
-    return run(load_pipeline(args.pipeline_config),root=args.output_dir,
-               preflight_only=args.preflight_only or args.dry_run)
+    cfg = load_pipeline(args.pipeline_config)
+    if args.profile or args.config or args.synthetic or args.input or args.resume or args.seed is not None or args.stage!='release':
+        return run_profile(cfg,args)
+    return run(cfg,root=args.output_dir,preflight_only=args.preflight_only or args.dry_run)
