@@ -425,3 +425,61 @@ Referencias: Josse y Husson, *missMDA* (2016), DOI
 [`missMDA::imputeMFA`](https://search.r-project.org/CRAN/refmans/missMDA/html/imputeMFA.html).
 La validación con enmascaramiento artificial no identifica el mecanismo real de
 missingness; estabilidad técnica no establece validez clínica.
+
+### Graph03 clínico y longitudinal sobre Screen congelado
+
+```bash
+python src/studies/graph/03_graph_community_characterization.py --screen-clinical-plan --preflight-only
+python src/studies/graph/03_graph_community_characterization.py --screen-clinical-plan
+```
+
+El modo lee `outputs/graph02_reconstruction/clinical/screen/16f1031bef75281d6bed7e20/release`.
+Acepta una copia mediante `--graph02-release` y, si se trasladó el Parquet
+Effective, `--effective-input`. Comprueba los hashes, empareja las seis comunidades
+por igualdad exacta de conjuntos, y verifica el episodio basal y los denominadores
+fijados antes de estimar efectos. Los resultados quedan bajo
+`outputs/graph03_screen_clinical` o en `--output-dir`.
+
+| Contraste | Grupo focal | Comparador |
+|---|---:|---:|
+| C0 vs. complemento | 71 | 88 |
+| C0 vs. complemento cubierto | 71 | 60 |
+| C0 duro vs. otras asignaciones duras válidas | 46 | 63 |
+| C0 vs. complemento en soporte clínico ≥70 % | 40 | 67 |
+| C0 vs. complemento en soporte clínico ≥80 % | 34 | 54 |
+| C2 vs. complemento, secundario | 29 | 130 |
+
+Cobertura y soporte restringen la unión original. El contraste duro usa la
+etiqueta dura original, que puede diferir de una pertenencia solapada. El soporte
+promedia los seis dominios clínicos evaluables con el mismo peso y excluye la
+inaplicabilidad estructural. El complemento principal incluye 28 pacientes sin
+cobertura. C0 describe una región central exploratoria de la cohorte.
+
+- La tabla basal usa los valores observados del episodio seleccionado. Los
+  contrastes cuantitativos incluyen diferencia de medianas y diferencia de
+  desviación absoluta media respecto a la mediana común de la cohorte. Las
+  proporciones se contrastan en su escala original. Los intervalos bootstrap por
+  paciente son puntuales y condicionales a la membresía y a la mediana común.
+  Las sensibilidades basales se limitan a actividad, síntomas, inmunología,
+  hematología y mediciones glandulares fijadas en el código.
+- El perfil C1–C4 compara cada comunidad con C0, informa el solapamiento y
+  reutiliza la misma extracción de cada paciente compartido en ambos grupos
+  de una réplica. El mapa de calor muestra delta de Cliff o diferencia de
+  prevalencia con signo. Solo se contabiliza C5. Las correlaciones de Spearman
+  usan la distancia al centroide global de la lente congelada y se presentan
+  para la cohorte, C0 y no-C0.
+- El mapa de 107 constructos identifica coincidencias directas y parciales con
+  dominios de ESSDAI e ítems de ESSPRI. La interpretación basal de ambos
+  instrumentos debe considerar ese solapamiento con la geometría.
+- Las tablas longitudinales usan puntuaciones observadas vinculadas al episodio
+  clínico de Effective. El tiempo se mide desde el basal congelado hasta la
+  fecha del episodio, cuya vinculación se verifica por clave. La fecha exacta
+  de administración del instrumento puede diferir. Las pendientes usan
+  `grupo × tiempo` con errores agrupados por paciente. Se muestran tamaños de
+  muestra, disponibilidad, seguimiento y cambios respecto a los valores
+  basales observados. Las sensibilidades principales ajustan por nivel basal
+  o restringen a pacientes con observaciones repetidas. La selección de visitas
+  y la disponibilidad desigual limitan la interpretación de las pendientes.
+  Los intervalos son exploratorios y no se calculan valores p. Si falta el
+  Effective congelado, las estimaciones que lo requieren se marcan como no
+  estimables.

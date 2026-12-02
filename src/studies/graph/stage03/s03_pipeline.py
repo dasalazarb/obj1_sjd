@@ -334,6 +334,17 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
 def main(argv=None):
     parser=base_parser(__doc__)
     parser.add_argument('--graph02-release',type=Path)
+    parser.add_argument('--screen-clinical-plan', action='store_true',
+                        help='Analyze the prespecified frozen clinical Screen release')
+    parser.add_argument('--effective-input', type=Path,
+                        help='Relocated copy of the exact frozen Effective file for the Screen plan')
     args=parser.parse_args(argv)
-    return run(load_pipeline(args.pipeline_config),graph02_release=args.graph02_release,root=args.output_dir,
-               preflight_only=args.preflight_only or args.dry_run)
+    if args.effective_input and not args.screen_clinical_plan:
+        parser.error('--effective-input requires --screen-clinical-plan')
+    cfg = load_pipeline(args.pipeline_config)
+    preflight = args.preflight_only or args.dry_run
+    if args.screen_clinical_plan:
+        from .s03_screen import run as run_screen
+        return run_screen(cfg['validation'], graph02_release=args.graph02_release, effective_input=args.effective_input,
+                          root=args.output_dir, preflight_only=preflight)
+    return run(cfg, graph02_release=args.graph02_release, root=args.output_dir, preflight_only=preflight)
