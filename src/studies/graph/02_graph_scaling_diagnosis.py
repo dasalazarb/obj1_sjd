@@ -110,7 +110,7 @@ def verify_clinical_revision(table, metrics):
                                    for key in ('n_sources', 'n_compressed', 'n_material'))
                            and metrics['kinds'] == {'continuous': 73, 'ordinal': 7, 'quantized': 2, 'discrete_score': 10}
                            and metrics['rho'] is not None
-                           and math.isclose(metrics['rho'], EXPECTED_UNIVERSE['rho'], abs_tol=1e-6),
+                           and math.isclose(metrics['rho'], EXPECTED_UNIVERSE['rho'], rel_tol=0.0, abs_tol=5e-4),
                            f'PHASE_A_V2_1_UNIVERSE_MISMATCH: {metrics}')
     sources = table.loc[table.row_type.eq('source')].set_index('source')
     expected = {

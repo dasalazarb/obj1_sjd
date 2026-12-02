@@ -1,6 +1,5 @@
 """Training-only geometry for the prespecified corrected R0 representation."""
 from dataclasses import dataclass, replace
-from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -11,7 +10,9 @@ from .s02_reconstruction import TypedImputer
 from .s02_reconstruction_data import NotEstimable, encode_completed, fingerprint
 from .s02_representations import build_space
 
-POLICY = 'observed_scaling_v1'
+POLICY = 'observed_scaling_v1'  # archived compatibility route
+APPROVED_POLICY = 'observed_scaling_v2'
+QC_DOMAIN_ALIASES = {'GLANDULAR': 'SALIVARY_GLAND', 'HISTOPATHOLOGY': 'SALIVARY_GLAND'}
 LOG_KINDS = {'continuous', 'quantized'}
 RTOL = 32 * np.finfo(float).eps
 # Source contract for Theander & Mandl grade, graph/_baseline_preparation.py.
@@ -62,6 +63,24 @@ def log_decision(kind, enough, minimum, asymmetry, unit, review):
     if not review.get('zeros') or not review.get('censoring'):
         return 'DOMAIN_REVIEW_REQUIRED', None
     return 'LOG_APPROVED', float(reference)
+
+
+def training_log_decision(kind, values, enough, review):
+    """Frozen candidate list; reference statistics use only observed training data."""
+    if review.get('decision') != 'OBSERVED_LOG_APPROVED':
+        return 'IDENTITY_NOT_ELIGIBLE', None, 'NOT_SELECTED'
+    if kind not in LOG_KINDS:
+        raise NotEstimable('APPROVED_LOG_KIND_MISMATCH')
+    if not np.isfinite(values).all() or np.any(values < 0):
+        raise NotEstimable('NEGATIVE_OR_NONFINITE_OBSERVED_INPUT_FOR_APPROVED_LOG')
+    if not enough:
+        return 'NOT_APPLICABLE', None, 'INSUFFICIENT_TRAINING_SUPPORT'
+    median, q3 = float(np.median(values)), float(np.percentile(values, 75))
+    if median > 0:
+        return 'LOG_APPROVED', median, 'OBSERVED_MEDIAN'
+    if q3 > 0:
+        return 'LOG_APPROVED', q3, 'OBSERVED_Q3'
+    return 'NOT_APPLICABLE', None, 'MEDIAN_AND_Q3_ZERO'
 
 
 def column_scale(values, kind, enough, bounds):
@@ -116,10 +135,10 @@ class ColumnTransform:
 
 @dataclass(frozen=True)
 class ObservedScaler:
-    policy: ClassVar[str] = POLICY
     columns: dict
     audit: pd.DataFrame
     training_id: str
+    policy: str = POLICY
 
     @classmethod
     def fit(cls, bundle, settings, reviews):
@@ -136,6 +155,7 @@ class ObservedScaler:
         eligible = bundle.eligible(settings['allow_unknown'])
         raw = encode_completed(bundle, bundle.values.where(observed_mask), selected)
         transforms, audit = {}, []
+        policy = APPROVED_POLICY if any(r.get('decision') == 'OBSERVED_LOG_APPROVED' for r in reviews.values()) else POLICY
         for source, meta in bundle.metadata.iterrows():
             review = reviews.get(source, {})
             n = int(observed_mask[source].sum())
@@ -145,10 +165,19 @@ class ObservedScaler:
             values = raw[meta.encoded[0]].dropna().to_numpy()
             minimum = float(values.min()) if len(values) and meta.kind != 'nominal' else None
             asymmetry = adjusted_skew(values) if meta.kind in LOG_KINDS else np.nan
-            decision, reference = log_decision(meta.kind, enough, minimum, asymmetry, meta.units, review)
+
             domain_reason = 'NEGATIVE_OBSERVED_VALUES' if minimum is not None and minimum < 0 and meta.kind in LOG_KINDS else ''
-            if review.get('decision') in {'LOG_APPROVED', 'UNIT_REVIEW_REQUIRED'} and domain_reason:
-                decision = 'DOMAIN_REVIEW_REQUIRED'
+            observed_median = float(np.median(values)) if len(values) and meta.kind != 'nominal' else None
+            observed_q3 = float(np.percentile(values, 75)) if len(values) and meta.kind != 'nominal' else None
+            if policy == APPROVED_POLICY:
+                decision, reference, u_rule = training_log_decision(meta.kind, values, enough, review)
+                if review.get('decision') == 'OBSERVED_LOG_APPROVED' and decision == 'NOT_APPLICABLE':
+                    domain_reason = u_rule
+            else:
+                decision, reference = log_decision(meta.kind, enough, minimum, asymmetry, meta.units, review)
+                u_rule = 'PHYSICAL_REFERENCE' if reference is not None else 'NOT_SELECTED'
+                if review.get('decision') in {'LOG_APPROVED', 'UNIT_REVIEW_REQUIRED'} and domain_reason:
+                    decision = 'DOMAIN_REVIEW_REQUIRED'
             bounds = clinical_range(source, review) if meta.kind == 'ordinal' else None
             for name in meta.encoded:
                 values = raw[name].dropna().to_numpy()
@@ -160,21 +189,25 @@ class ObservedScaler:
                 transforms[name] = ColumnTransform(center, scale, reference)
                 observed_variance = float(np.var((values - center) / scale, ddof=1)) if scale is not None else None
                 audit.append(dict(source=source, encoded=name, construct=meta.construct, family=meta.family,
-                                  domain=meta.domain, kind=meta.kind, snapshot_unit=meta.units,
-                                  unit=review.get('unit') if reference is not None else meta.units,
+                                  domain=meta.domain, original_clinical_domain=meta.domain,
+                                  qc_domain=QC_DOMAIN_ALIASES.get(meta.domain, meta.domain) if policy == APPROVED_POLICY else meta.domain,
+                                  kind=meta.kind, snapshot_unit=meta.units,
+                                  unit=review.get('unit') if policy == POLICY and reference is not None else meta.units,
+                                  unit_limitation='SOURCE_UNIT_REVIEW_PENDING' if str(meta.units).startswith('requires_') else '',
                                   catalog_unit=review.get('catalog_unit'), n_observed=n,
                                   n_structural=int(bundle.applicability[source].eq('NOT_APPLICABLE').sum()),
                                   n_unknown=int(bundle.applicability[source].eq('UNKNOWN').sum()),
                                   n_levels_observed=int(raw[name].nunique()), observed_fraction=fraction,
-                                  observed_min=minimum, observed_skew=asymmetry, center=center, scale=scale,
+                                  observed_min=minimum, observed_median=observed_median, observed_q3=observed_q3,
+                                  observed_skew=asymmetry, center=center, scale=scale, u_rule=u_rule,
                                   observed_scaled_variance=observed_variance,
                                   scale_rule=rule, estimable=scale is not None, u=reference, decision=decision,
                                   decision_reason=domain_reason, evidence=review.get('evidence', ''),
                                   snapshot_unit_evidence=review.get('snapshot_unit_evidence', ''),
                                   zeros=review.get('zeros', ''), censoring=review.get('censoring', ''),
-                                  ordinal_range=bounds, policy=POLICY))
-        return cls(transforms, pd.DataFrame(audit), fingerprint(POLICY, bundle.values.index.tolist(),
-                                                               bundle.metadata.to_dict('index'), settings, reviews))
+                                  ordinal_range=bounds, policy=policy))
+        return cls(transforms, pd.DataFrame(audit), fingerprint(policy, bundle.values.index.tolist(),
+                                                               bundle.metadata.to_dict('index'), settings, reviews), policy)
 
     @property
     def pending(self):
@@ -231,6 +264,9 @@ class ObservedR0:
 
 def variance_by_feature(matrix, audit):
     result = audit.set_index('encoded').loc[matrix.columns, ['source', 'construct', 'domain', 'family']].copy()
+    result['original_clinical_domain'] = result['domain']
+    if 'qc_domain' in audit:
+        result['domain'] = audit.set_index('encoded').loc[matrix.columns, 'qc_domain']
     result['variance'] = matrix.var(ddof=1)
     total = result.variance.sum()
     if not np.isfinite(result.variance).all() or not np.isfinite(total) or total <= 0:
@@ -251,7 +287,7 @@ def representation_qc(model, space, completion, expected_domains, *, domain_mini
         raise NotEstimable('QC_INVALID_ESTIMATED_SCALE')
     contributions = variance_by_feature(matrix, audit)
     summaries = [contributions.reset_index().assign(level='encoded', name=contributions.index)]
-    for key in ('source', 'construct', 'domain', 'family'):
+    for key in ('source', 'construct', 'domain', 'original_clinical_domain', 'family'):
         grouped = contributions.groupby(key)[['variance', 'share']].sum()
         summaries.append(grouped.reset_index(names='name').assign(level=key))
 
@@ -266,8 +302,8 @@ def representation_qc(model, space, completion, expected_domains, *, domain_mini
     pca_components = pd.DataFrame(dict(pc=components, eigenvalue=eigenvalues, explained_fraction=fractions,
                                        cumulative_fraction=np.cumsum(fractions), in_lens=components <= 2))
     levels = [squared.rename_axis('group').assign(level='encoded')]
-    for key in ('source', 'construct', 'family', 'domain'):
-        grouped = squared.groupby(audit[key]).sum().rename_axis('group')
+    for key in ('source', 'construct', 'family', 'domain', 'original_clinical_domain'):
+        grouped = squared.groupby(audit['qc_domain'] if key == 'domain' else audit[key]).sum().rename_axis('group')
         if key == 'domain':
             grouped = grouped.reindex(sorted(set(expected_domains) | set(grouped.index)), fill_value=0.)
         levels.append(grouped.assign(level=key))
@@ -294,6 +330,9 @@ def representation_qc(model, space, completion, expected_domains, *, domain_mini
             reasons.append(f'DOMAIN_BELOW_1_PERCENT: {domain}')
     for domain in sorted(set(contributions.domain) - set(expected_domains)):
         reasons.append(f'UNEXPECTED_DOMAIN: {domain}')
+    original_by_pc = loadings.loc[loadings.level.eq('original_clinical_domain')].copy()
+    original_by_pc['retained_share'] = original_by_pc.squared_loading * original_by_pc.eigenvalue / eigenvalues.sum()
+    original_by_pc['lens_share'] = (original_by_pc.squared_loading * original_by_pc.eigenvalue / lens_mass).where(original_by_pc.in_lens, 0.)
     scaler_audit = model.scaler.audit.copy()
     imputed = completion.imputed_mask.mean()
     scaler_audit['imputed_fraction'] = scaler_audit.source.map(imputed)
@@ -332,6 +371,7 @@ def representation_qc(model, space, completion, expected_domains, *, domain_mini
         'block_weights.csv': balance,
         'construct_contribution_by_block.csv': block_constructs,
         'domain_contribution_by_pc.csv': by_pc,
+        'original_domain_contribution_by_pc.csv': original_by_pc,
         'retained_squared_loadings.csv': loadings,
         'pca_components.csv': pca_components,
     }
