@@ -1,0 +1,266 @@
+{
+  "schema_version": "graph02.observed_scaling_review.v1",
+  "policy": "observed_scaling_v1",
+  "domain_gate": {
+    "minimum": 0.01,
+    "approved": false,
+    "evidence": null
+  },
+  "historical_source_count": 107,
+  "corrected_construct_count": 103,
+  "corrected_lab_count": 76,
+  "sources": {
+    "lab__igg_subclass_4__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__igg_subclass_4__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 6.982,
+      "phase_a_min": 1.4
+    },
+    "lab__ast__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__ast__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 6.439,
+      "phase_a_min": 10.0
+    },
+    "lab__alt__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__alt__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 5.954,
+      "phase_a_min": 7.0
+    },
+    "lab__ferritin__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__ferritin__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 4.103,
+      "phase_a_min": 7.0
+    },
+    "lab__immature_granulocyte_absolute__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__immature_granulocyte_absolute__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 3.653,
+      "phase_a_min": 0.0
+    },
+    "lab__urine_squamous_cells__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__urine_squamous_cells__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 3.588,
+      "phase_a_min": 0.0
+    },
+    "lab__alkaline_phosphatase__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__alkaline_phosphatase__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 3.209,
+      "phase_a_min": 17.0
+    },
+    "lab__rheumatoid_factor__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__rheumatoid_factor__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 3.132,
+      "phase_a_min": 11.0
+    },
+    "lab__creatine_kinase__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__creatine_kinase__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.827,
+      "phase_a_min": 25.0
+    },
+    "lab__igm__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__igm__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.604,
+      "phase_a_min": 20.0
+    },
+    "lab__immature_granulocyte_percent__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__immature_granulocyte_percent__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.323,
+      "phase_a_min": 0.0
+    },
+    "lab__bilirubin_total__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__bilirubin_total__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.32,
+      "phase_a_min": 0.2
+    },
+    "ext__biopsy_focus_score": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=ext__biopsy_focus_score",
+        "src/studies/graph/_baseline_preparation.py"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.203,
+      "phase_a_min": 0.0
+    },
+    "lab__triglycerides__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__triglycerides__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.095,
+      "phase_a_min": 39.0
+    },
+    "lab__eosinophil_percent__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__eosinophil_percent__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.064,
+      "phase_a_min": 0.0
+    },
+    "ext__salivary_total_stimulated_flow": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=ext__salivary_total_stimulated_flow",
+        "src/studies/graph/_baseline_preparation.py",
+        "src/block_A/01_extended_clinical_phenotype.py"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.054,
+      "phase_a_min": 0.0
+    },
+    "ext__salivary_flow_unstimulated": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=ext__salivary_flow_unstimulated",
+        "src/studies/graph/_baseline_preparation.py",
+        "src/block_A/01_extended_clinical_phenotype.py"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.05,
+      "phase_a_min": 0.0
+    },
+    "lab__gamma_globulin__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__gamma_globulin__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.037,
+      "phase_a_min": 0.5
+    },
+    "lab__lactate_dehydrogenase__value": {
+      "decision": "UNIT_REVIEW_REQUIRED",
+      "catalog_unit": "requires_source_review",
+      "unit": null,
+      "u": null,
+      "evidence": [
+        "src/studies/graph/configs/clinical_domains_02.yaml#source_column=lab__lactate_dehydrogenase__value"
+      ],
+      "zeros": null,
+      "censoring": null,
+      "phase_a_skew_rounded": 2.021,
+      "phase_a_min": 115.0
+    }
+  }
+}

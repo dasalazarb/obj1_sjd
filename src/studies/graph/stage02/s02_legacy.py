@@ -81,7 +81,7 @@ class Representation:
     def __init__(self, raw: pd.DataFrame, families: dict[str, str],
                  embedding: np.ndarray, pca: PCA,
                  transformed_features: list[str], balance_audit: pd.DataFrame,
-                 fitted_blocks: tuple = ()) -> None:
+                 fitted_blocks: tuple = (), *, observed_scaler=None) -> None:
         self.raw = raw
         self.families = families
         self.embedding = embedding
@@ -89,13 +89,21 @@ class Representation:
         self.transformed_features = transformed_features
         self.balance_audit = balance_audit
         self.fitted_blocks = fitted_blocks
+        self.observed_scaler = observed_scaler
+        self.scaling_policy = 'legacy_completed_scaling' if observed_scaler is None else observed_scaler.policy
+
+    def pca_input(self, raw: pd.DataFrame) -> pd.DataFrame:
+        """Apply the fitted S3 transformation in its original feature order."""
+        if not self.fitted_blocks or raw.columns.has_duplicates or set(raw) != set(self.transformed_features):
+            raise ValueError('Invalid input for frozen S3 projection')
+        if self.observed_scaler is not None:
+            raw = self.observed_scaler.transform(raw)
+        return pd.concat([block.transform(raw) for block in self.fitted_blocks], axis=1)[self.transformed_features]
 
     def project(self, raw: pd.DataFrame) -> np.ndarray:
-        """Apply the fitted S3 transform in its original feature order."""
-        if not self.fitted_blocks or list(raw) != self.transformed_features:
+        if self.observed_scaler is None and list(raw) != self.transformed_features:
             raise ValueError('Invalid input for frozen S3 projection')
-        matrix = pd.concat([block.transform(raw) for block in self.fitted_blocks], axis=1)
-        return self.pca.transform(matrix[self.transformed_features].to_numpy())
+        return self.pca.transform(self.pca_input(raw).to_numpy())
 
 
 def family_name(value: str) -> str:
@@ -423,6 +431,17 @@ class FittedMFABlock:
         return pd.DataFrame(scaled * self.weights / self.sigma, index=raw.index, columns=columns)
 
 
+@dataclass(frozen=True)
+class FittedObservedBlock:
+    columns: tuple[str, ...]
+    weights: tuple[float, ...]
+    sigma: float
+
+    def transform(self, scaled):
+        block = scaled.loc[:, list(self.columns)]
+        return block * self.weights / self.sigma if self.sigma else block * 0.
+
+
 def scale_mfa_block(block: pd.DataFrame, block_name: str, *,
                     allow_zero: bool = False, weights=None, fitted_blocks=None) -> tuple[np.ndarray, float]:
     medians = block.median(axis=0)
@@ -456,9 +475,14 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
                    lab_group_balance: bool = False,
                    lab_group_by_lab: dict[str, str] | None = None,
                    feature_to_lab: dict[str, str] | None = None,
-                   scenario: str = "", *, weights=None, fitted_blocks=None) -> tuple[np.ndarray, list[str], pd.DataFrame]:
+                   scenario: str = "", *, weights=None, fitted_blocks=None,
+                   observed_scaler=None) -> tuple[np.ndarray, list[str], pd.DataFrame]:
     """Refit imputation and MFA; constant LAB groups contribute zero, never epsilon."""
     blocks, names, audit = [], [], []
+    if observed_scaler is not None:
+        if scenario != 'S3' or not balance or lab_group_balance or set(raw) != observed_scaler.columns.keys():
+            raise ValueError('OBSERVED_SCALING_REQUIRES_EXACT_S3_PANEL')
+        raw = observed_scaler.transform(raw)
     if lab_group_balance and not any(families.get(name) == "LAB" for name in raw):
         raise BlockNotEstimable("NO_LABS_FOR_S4: no effective LAB block")
     if lab_group_balance and (not balance or lab_group_by_lab is None or feature_to_lab is None):
@@ -509,6 +533,16 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
                 # The effective subgroup weight includes the outer LAB normalization.
                 for row in audit[group_audit_start:]:
                     row["effective_weight"] *= 1.0 / sigma
+            elif observed_scaler is not None:
+                multipliers = tuple((weights or {}).get(column, 1.) for column in columns)
+                if not np.isfinite(multipliers).all() or np.any(np.asarray(multipliers) <= 0):
+                    raise BlockNotEstimable(f'{family}: INVALID_CONSTRUCT_WEIGHTS')
+                sigma = _first_singular_value(raw[columns].to_numpy() * multipliers, family)
+                block = FittedObservedBlock(tuple(columns), multipliers, sigma)
+                scaled = block.transform(raw).to_numpy()
+                active = int(sigma > 0)
+                if fitted_blocks is not None:
+                    fitted_blocks.append(block)
             elif balance:
                 scaled, sigma = scale_mfa_block(raw[columns], family, weights=weights, fitted_blocks=fitted_blocks)
                 active = 1
@@ -528,11 +562,14 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
             record("FAMILY", family, columns, np.nan, "invalid", active)
             raise BlockNotEstimable(str(exc), pd.DataFrame(audit, columns=BALANCE_COLUMNS)) from exc
         if balance:
-            record("FAMILY", family, columns, sigma, "active", active)
+            record("FAMILY", family, columns, sigma, "active" if active else "zero_variance", active)
         blocks.append(scaled)
         names.extend(columns)
     if not blocks:
         raise BlockNotEstimable("No representation families can be constructed")
+    if observed_scaler is not None and (len(names) != len(raw.columns) or not any(row['n_active_groups'] for row in audit)):
+        raise BlockNotEstimable('OBSERVED_S3_HAS_NO_SIGNAL_OR_UNMAPPED_COLUMNS',
+                                pd.DataFrame(audit, columns=BALANCE_COLUMNS))
     transformed = np.column_stack(blocks)
     order = [names.index(column) for column in raw]
     transformed = transformed[:, order]
@@ -545,14 +582,15 @@ def fit_embedding(raw: pd.DataFrame, families: dict[str, str], scenario: str,
                   config: dict,
                   lab_group_by_lab: dict[str, str] | None = None,
                   feature_to_lab: dict[str, str] | None = None, *,
-                  retain_transform: bool = False) -> Representation:
+                  retain_transform: bool = False, observed_scaler=None) -> Representation:
     if retain_transform and scenario != 'S3':
         raise ValueError('Frozen transformation is available for S3')
     blocks = [] if retain_transform else None
     transformed, names, balance_audit = prepare_matrix(
         raw, families, SCENARIOS[scenario]["balance"],
         SCENARIOS[scenario]["lab_group_balance"], lab_group_by_lab,
-        feature_to_lab, scenario, weights=config.get('construct_weights'), fitted_blocks=blocks)
+        feature_to_lab, scenario, weights=config.get('construct_weights'), fitted_blocks=blocks,
+        observed_scaler=observed_scaler)
     try:
         max_possible = min(len(raw) - 1, transformed.shape[1])
         if max_possible < 2:
@@ -570,7 +608,7 @@ def fit_embedding(raw: pd.DataFrame, families: dict[str, str], scenario: str,
         dimensions = max(2, int(hits[0] + 1) if len(hits) else limit)
         pca = PCA(n_components=dimensions, random_state=seed).fit(transformed)
         return Representation(raw, families, pca.transform(transformed), pca, names, balance_audit,
-                              tuple(blocks or ()))
+                              tuple(blocks or ()), observed_scaler=observed_scaler)
     except (ValueError, np.linalg.LinAlgError) as exc:
         exc.balance_audit = balance_audit
         raise

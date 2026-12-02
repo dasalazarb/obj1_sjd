@@ -25,7 +25,7 @@ DEMOGRAPHIC_LINEAGE = re.compile(
 )
 
 
-def exclude_demography(frozen, plan):
+def exclude_demography(frozen, plan, *, require_supported=True):
     meta = frozen.bundle.metadata
     excluded = meta.index[meta.domain.eq(plan['exclude_domain'])]
     audit.require(set(excluded) == set(plan['exclude_sources']), 'UNEXPECTED_DEMOGRAPHIC_SOURCES')
@@ -47,7 +47,7 @@ def exclude_demography(frozen, plan):
     encoded = candidate.feature.tolist()
     audit.require(set(encoded) == {x for enc in bundle.metadata.encoded for x in enc}
                   and bundle.values.index.equals(frozen.bundle.values.index)
-                  and list(supported_columns(bundle, frozen.protocol.settings)) == list(retained),
+                  and (not require_supported or list(supported_columns(bundle, frozen.protocol.settings)) == list(retained)),
                   'ABLATION_INPUT_SUPPORT_OR_IDENTITY_MISMATCH')
     families = {name: audit.legacy.family_name(candidate.at[name, 'family']) for name in encoded}
     audit.require(all(families[name] == frozen.families[name] for name in encoded), 'RETAINED_FAMILY_MISMATCH')
