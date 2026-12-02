@@ -8,6 +8,7 @@ This analysis deliberately does not optimize Mapper or run longitudinal models.
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import importlib.util
 import json
@@ -79,13 +80,22 @@ class BlockNotEstimable(ValueError):
 class Representation:
     def __init__(self, raw: pd.DataFrame, families: dict[str, str],
                  embedding: np.ndarray, pca: PCA,
-                 transformed_features: list[str], balance_audit: pd.DataFrame) -> None:
+                 transformed_features: list[str], balance_audit: pd.DataFrame,
+                 fitted_blocks: tuple = ()) -> None:
         self.raw = raw
         self.families = families
         self.embedding = embedding
         self.pca = pca
         self.transformed_features = transformed_features
         self.balance_audit = balance_audit
+        self.fitted_blocks = fitted_blocks
+
+    def project(self, raw: pd.DataFrame) -> np.ndarray:
+        """Apply the fitted S3 transform in its original feature order."""
+        if not self.fitted_blocks or list(raw) != self.transformed_features:
+            raise ValueError('Invalid input for frozen S3 projection')
+        matrix = pd.concat([block.transform(raw) for block in self.fitted_blocks], axis=1)
+        return self.pca.transform(matrix[self.transformed_features].to_numpy())
 
 
 def family_name(value: str) -> str:
@@ -400,22 +410,38 @@ def _first_singular_value(block: np.ndarray, name: str) -> float:
     return sigma1
 
 
+@dataclass(frozen=True)
+class FittedMFABlock:
+    medians: pd.Series
+    scaler: RobustScaler
+    weights: tuple[float, ...]
+    sigma: float
+
+    def transform(self, raw):
+        columns = self.medians.index
+        scaled = self.scaler.transform(raw[columns].fillna(self.medians).to_numpy(dtype=float))
+        return pd.DataFrame(scaled * self.weights / self.sigma, index=raw.index, columns=columns)
+
+
 def scale_mfa_block(block: pd.DataFrame, block_name: str, *,
-                    allow_zero: bool = False, weights=None) -> tuple[np.ndarray, float]:
+                    allow_zero: bool = False, weights=None, fitted_blocks=None) -> tuple[np.ndarray, float]:
     medians = block.median(axis=0)
     if not np.isfinite(medians.to_numpy(dtype=float)).all():
         raise BlockNotEstimable(f"{block_name}: features lack a finite median")
     filled = block.fillna(medians).to_numpy(dtype=float)
     if not np.isfinite(filled).all():
         raise BlockNotEstimable(f"{block_name}: invalid non-finite input after imputation")
-    scaled = RobustScaler().fit_transform(filled)
-    if weights:
-        scaled *= [weights.get(column,1.) for column in block]
+    scaler = RobustScaler()
+    scaled = scaler.fit_transform(filled)
+    multipliers = tuple((weights or {}).get(column, 1.) for column in block)
+    scaled *= multipliers
     sigma1 = _first_singular_value(scaled, block_name)
     if sigma1 == 0:
         if allow_zero:
             return np.zeros_like(scaled), 0.0
         raise BlockNotEstimable(f"{block_name}: ZERO_VARIANCE_BLOCK; family has no active signal")
+    if fitted_blocks is not None:
+        fitted_blocks.append(FittedMFABlock(medians, scaler, multipliers, sigma1))
     return scaled / sigma1, sigma1
 
 
@@ -430,7 +456,7 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
                    lab_group_balance: bool = False,
                    lab_group_by_lab: dict[str, str] | None = None,
                    feature_to_lab: dict[str, str] | None = None,
-                   scenario: str = "", *, weights=None) -> tuple[np.ndarray, list[str], pd.DataFrame]:
+                   scenario: str = "", *, weights=None, fitted_blocks=None) -> tuple[np.ndarray, list[str], pd.DataFrame]:
     """Refit imputation and MFA; constant LAB groups contribute zero, never epsilon."""
     blocks, names, audit = [], [], []
     if lab_group_balance and not any(families.get(name) == "LAB" for name in raw):
@@ -484,7 +510,7 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
                 for row in audit[group_audit_start:]:
                     row["effective_weight"] *= 1.0 / sigma
             elif balance:
-                scaled, sigma = scale_mfa_block(raw[columns], family, weights=weights)
+                scaled, sigma = scale_mfa_block(raw[columns], family, weights=weights, fitted_blocks=fitted_blocks)
                 active = 1
             else:
                 medians = raw[columns].median(axis=0)
@@ -518,11 +544,15 @@ def prepare_matrix(raw: pd.DataFrame, families: dict[str, str], balance: bool,
 def fit_embedding(raw: pd.DataFrame, families: dict[str, str], scenario: str,
                   config: dict,
                   lab_group_by_lab: dict[str, str] | None = None,
-                  feature_to_lab: dict[str, str] | None = None) -> Representation:
+                  feature_to_lab: dict[str, str] | None = None, *,
+                  retain_transform: bool = False) -> Representation:
+    if retain_transform and scenario != 'S3':
+        raise ValueError('Frozen transformation is available for S3')
+    blocks = [] if retain_transform else None
     transformed, names, balance_audit = prepare_matrix(
         raw, families, SCENARIOS[scenario]["balance"],
         SCENARIOS[scenario]["lab_group_balance"], lab_group_by_lab,
-        feature_to_lab, scenario, weights=config.get('construct_weights'))
+        feature_to_lab, scenario, weights=config.get('construct_weights'), fitted_blocks=blocks)
     try:
         max_possible = min(len(raw) - 1, transformed.shape[1])
         if max_possible < 2:
@@ -539,7 +569,8 @@ def fit_embedding(raw: pd.DataFrame, families: dict[str, str], scenario: str,
             raise ValueError(f"{scenario} PCA could not reach target variance {target:.0%}")
         dimensions = max(2, int(hits[0] + 1) if len(hits) else limit)
         pca = PCA(n_components=dimensions, random_state=seed).fit(transformed)
-        return Representation(raw, families, pca.transform(transformed), pca, names, balance_audit)
+        return Representation(raw, families, pca.transform(transformed), pca, names, balance_audit,
+                              tuple(blocks or ()))
     except (ValueError, np.linalg.LinAlgError) as exc:
         exc.balance_audit = balance_audit
         raise
