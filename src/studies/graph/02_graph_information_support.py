@@ -64,7 +64,9 @@ def require(condition, reason):
 
 
 def columns(frame, required, key=()):
-    require(set(required) | set(key) <= set(frame), 'MISSING_ARTIFACT_COLUMNS')
+    missing = (set(required) | set(key)) - set(frame)
+    require(not missing, 'MISSING_ARTIFACT_COLUMNS:' + frame.attrs.get('artifact', 'dataframe')
+            + ':' + ','.join(sorted(missing)))
     if key:
         require(not frame[list(key)].isna().any().any() and not frame.duplicated(list(key)).any(),
                 'MISSING_OR_DUPLICATE_ARTIFACT_KEYS')
@@ -115,9 +117,12 @@ class Release:
             frame = pd.read_parquet(path)
             if 'patient_id' in frame:
                 frame['patient_id'] = frame.patient_id.astype('string')
+            frame.attrs['artifact'] = name
             return frame
         dtypes = {'patient_id': 'string', **options.pop('dtype', {})}
-        return pd.read_csv(path, dtype=dtypes, float_precision='round_trip', **options)
+        frame = pd.read_csv(path, dtype=dtypes, float_precision='round_trip', **options)
+        frame.attrs['artifact'] = name
+        return frame
 
 
 def experiment(frame, method, draw):
@@ -218,10 +223,12 @@ def hard_populations(release, ref, patients, log):
     frame = columns(release.read(PARQUETS['membership']), ['hard', 'experiment_id'])
     frame = frame.loc[frame.experiment_id.eq(ref.row.experiment_id)]
     columns(frame, [], ('patient_id', 'community_id'))
-    for community, block in frame.groupby('community_id'):
-        require(set(block.patient_id) <= ref.communities.get(community, set()), 'HARD_MEMBERSHIP_OUTSIDE_NODE_UNION')
+    # Softmax can give nonzero probability outside a patient's node union.
+    # Only actual hard assignments must belong to their assigned community.
     assignments = frame.loc[_flag(frame.hard, 'hard')]
     columns(assignments, [], ('patient_id',))
+    for community, block in assignments.groupby('community_id'):
+        require(set(block.patient_id) <= ref.communities.get(community, set()), 'HARD_MEMBERSHIP_OUTSIDE_NODE_UNION')
     valid = set(assignments.patient_id)
     c0 = set(assignments.loc[assignments.community_id.eq(0), 'patient_id'])
     require(len(valid) == N_HARD and valid <= ref.covered <= set(patients), 'FROZEN_HARD_ASSIGNMENT_COUNT_MISMATCH')
@@ -431,7 +438,7 @@ def frozen_panel(release, obs, ref, panel, encoded, selection, log):
     registry = columns(release.read('02_graph_clinical_domain_registry.csv', dtype={'category': 'string'},
                                     keep_default_na=False, na_values=['']),
                        ['source_column', 'category', 'family', 'technical_family', 'clinical_domain', 'subdomain',
-                        'derivation_group', 'role', 'units', 'encoding', 'threshold'], ('feature',))
+                        'derivation_group', 'role', 'unit', 'encoding', 'threshold'], ('feature',))
     registry_index = registry.set_index('feature')
     require(set(encoded) <= set(registry_index.index), 'R0_ENCODING_MISSING_FROM_CLINICAL_REGISTRY')
     encoded = registry.loc[registry.feature.isin(encoded), 'feature'].tolist()
@@ -470,7 +477,7 @@ def frozen_panel(release, obs, ref, panel, encoded, selection, log):
                 'FROZEN_FEATURE_LEVELS_MISMATCH')
         feature = reg.iloc[0]
         metadata.append(dict(feature=name, kind=row.kind, levels=levels, encoded=feature_names, encoding=encoding,
-                             family=row.family, domain=row.domain, role=row.role, units=row.units,
+                             family=row.family, domain=row.domain, role=row.role, units=feature.unit,
                              construct=feature.derivation_group, subdomain=feature.subdomain))
     evidence = (matrix.loc[values.index, values.columns] for matrix in (obs.applicability, obs.opportunity, obs.reasons))
     applicability, opportunity, reasons = evidence
