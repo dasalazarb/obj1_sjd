@@ -96,6 +96,8 @@ class Release:
             self.compatibility = companion
             if entry:
                 self.verified.add(MANIFEST)
+        if MANIFEST not in self.verified:
+            self.unhashed.add(MANIFEST)
 
     def read(self, name, **options):
         path = self.path / name
@@ -543,7 +545,9 @@ def weighted_audit(log, frozen, space, obs, groups):
     nonstructural = obs.applicability[source_weights.index].ne('NOT_APPLICABLE')
     numerator = observed.mul(source_weights).sum(axis=1)
     denominator = nonstructural.mul(source_weights).sum(axis=1)
-    compare(log, 'R0_weighted_support', 'R0', numerator / denominator.where(denominator > 0), groups, rate=True)
+    weighted = numerator / denominator.where(denominator > 0)
+    compare(log, 'R0_weighted_support', 'R0', weighted, groups, rate=True)
+    return weighted
 
 
 def fixed_distances(points, center, node_centers, c0_center):
@@ -554,7 +558,7 @@ def fixed_distances(points, center, node_centers, c0_center):
     }
 
 
-def projection_experiment(log, frozen, fit, ref, obs, support):
+def projection_experiment(log, frozen, fit, ref, obs, support, *, artifacts=None):
     imputer, space, signs, original = fit
     score = support['balanced_support', 'CLINICAL']
     receivers = sorted(set(score.index[score.ge(.80)]) & (ref.covered - ref.communities[0]))
@@ -584,7 +588,8 @@ def projection_experiment(log, frozen, fit, ref, obs, support):
     log.add('B', 'no-mask projection check', status='PASS', n=len(receivers))
     records = []
     no_hidden = 0
-    for donor in sampled:
+    coordinates = [f'PC{i + 1}' for i in range(before.shape[1])]
+    for pattern_id, donor in enumerate(sampled):
         hidden = recipient_observed & donor_absence.loc[donor]
         effective = hidden.any(axis=1)
         no_hidden += int((~effective).sum())
@@ -612,6 +617,11 @@ def projection_experiment(log, frozen, fit, ref, obs, support):
                 record[f'before_{geometry}_{key}'] = prior
                 record[f'after_{geometry}_{key}'] = changed
                 record[f'delta_{geometry}_{key}'] = changed - prior
+        if artifacts is not None:
+            record['pattern_id'] = pattern_id
+            for i, component in enumerate(coordinates):
+                record[f'before_{component}'] = before[:, i]
+                record[f'after_{component}'] = after[:, i]
         records.append(record.loc[effective])
     log.add('B', 'effective perturbations', n_no_effective_mask=no_hidden,
             n_pairs=len(receivers)*len(sampled), n_effective_pairs=len(receivers)*len(sampled)-no_hidden)
@@ -620,12 +630,17 @@ def projection_experiment(log, frozen, fit, ref, obs, support):
     patient_summary = pairs.groupby(level=0).median()
     require(len(patient_summary) >= MIN_RECEIVERS, 'INSUFFICIENT_RECEIVERS_WITH_EFFECTIVE_MASKS')
     for metric in patient_summary:
+        if metric == 'pattern_id' or metric.startswith(('before_PC', 'after_PC')):
+            continue
         values = patient_summary[metric].dropna()
         raw_pairs = pairs[metric].dropna()
         delta = metric.startswith('delta_')
         log.add('B', 'patient-level median across masks', metric=metric, **description(values),
                 n_pairs=len(raw_pairs), p_patients_negative=values.lt(0).mean() if delta else np.nan,
                 p_pairs_negative=raw_pairs.lt(0).mean() if delta else np.nan)
+    if artifacts is not None:
+        artifacts.update(pairs=pairs, components=coordinates, center=center, c0_center=c0_center,
+                         c0_node_centers=node_centers, units='Frozen PCA score units')
     return patient_summary
 
 
@@ -656,7 +671,7 @@ def subset_counts(log, score, retained, ref, label, threshold=None):
             n_c0_excluded=len(ref.communities[0])-n_c0, **description(score.loc[sorted(retained)]))
 
 
-def subset_mapper(log, frozen, ref, retained, label):
+def subset_mapper(log, frozen, ref, retained, label, *, artifacts=None):
     require(len(retained) >= max(MIN_REFERENCE, frozen.config['mapper']['min_samples']),
             'TOO_FEW_PATIENTS_FOR_FROZEN_I0_PCA_MAPPER')
     bundle = frozen.bundle.slice(frozen.bundle.values.index[frozen.bundle.values.index.isin(retained)])
@@ -693,6 +708,8 @@ def subset_mapper(log, frozen, ref, retained, label):
             n_covered=int(mapped['covered'].sum()), n_communities=len(candidates),
             n_supported_communities=int(mapped['supported'].sum()))
     recovery_rows(log, label, ref.communities, candidates, retained, int(mapped['covered'].sum()))
+    if artifacts is not None:
+        artifacts.update(ids=ids, lens=space.lens, mapped=mapped)
 
 
 class Results:
