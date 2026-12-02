@@ -7,7 +7,7 @@ from src.studies.graph.stage02.s02_focused_decision import (
 from src.studies.graph.stage02.s02_focused_geometry import hierarchical_matrix, gower_observed
 from src.studies.graph.stage02.s02_reconstruction_data import make_bundle
 from src.studies.graph.stage02.s02_observed_scaling import ObservedR0
-from test_graph02_observed_scaling import make_panel
+from tests.test_graph02_observed_scaling import make_panel
 
 
 def test_permutation_preserves_mask_and_marginal():
