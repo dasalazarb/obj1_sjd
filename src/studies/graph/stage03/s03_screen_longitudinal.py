@@ -50,7 +50,7 @@ def model(data, *, adjusted, minimum, min_group, min_visits):
         return {**row, 'reason': 'TIME_MODEL_FIT_FAILED'}
 
 
-def longitudinal(master, baseline, contrasts, source_status, validation):
+def longitudinal(master, baseline, contrasts, source_status, validation, *, primary_only=False):
     visits, n_missing_date = followup_episodes(master, baseline)
     models, summaries = [], []
     for endpoint in ENDPOINTS:
@@ -94,7 +94,7 @@ def longitudinal(master, baseline, contrasts, source_status, validation):
                                       status='DESCRIPTIVE' if len(latest) else 'NOT_ESTIMABLE',
                                       reason=no_source or ('NO_POST_BASELINE_OBSERVED_SCORE' if latest.empty else '')))
             cases = [('post_baseline', analysis, False)]
-            if name == 'principal':
+            if name == 'principal' and not primary_only:
                 counts = analysis.groupby('patient_id').time_years.transform('size')
                 cases += [('baseline_score_adjusted', analysis.dropna(subset=['baseline_score']), True),
                           ('repeated_observations_only', analysis.loc[counts.ge(validation['minimum_visits_per_patient'])], False)]

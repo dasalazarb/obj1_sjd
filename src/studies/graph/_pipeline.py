@@ -166,7 +166,7 @@ def output_lock(directory, *, shared=False):
 
 
 @contextmanager
-def stage_outputs(destinations, owned, *, failure, completion=None, diagnostic=False, obsolete_dirs=()):
+def stage_outputs(destinations, owned, *, failure, completion=None, diagnostic=False, obsolete_dirs=(), failure_details=None):
     """Stage files on the destination filesystem and roll back failed publication.
 
     Each destination maps to a staging directory. Only direct, stage-owned files
@@ -185,7 +185,7 @@ def stage_outputs(destinations, owned, *, failure, completion=None, diagnostic=F
             yield staging
             _publish_outputs(destinations, staging, owned, failed, completion, diagnostic, obsolete_dirs)
         except Exception as exc:
-            status = {'execution_status': 'FAILED', 'exception_type': type(exc).__name__,
+            status = {**(failure_details or {}), 'execution_status': 'FAILED', 'exception_type': type(exc).__name__,
                       'failed_at_utc': utc_now(), 'preflight_only': diagnostic}
             code = getattr(exc, 'code', str(exc))
             if isinstance(code, str) and re.fullmatch(r'[A-Z][A-Z0-9_]{2,100}', code):
