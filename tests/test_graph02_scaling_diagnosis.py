@@ -226,16 +226,24 @@ def test_revision_verifies_and_preserves_original(release, tmp_path, monkeypatch
         audit.run(release, original, original_dir=original)
 
 
-def test_pre_mapper_publishes_only_restricted_aggregates_when_gates_are_pending(release, tmp_path, monkeypatch):
+@pytest.mark.parametrize('domain_approved', [False, True])
+def test_pre_mapper_publishes_only_restricted_aggregates_when_gates_are_pending(release, tmp_path, monkeypatch, domain_approved):
     entrypoint = import_module('src.studies.graph.02_graph_observed_scaling')
     original = tmp_path / 'original'
     assert audit.run(release, original)['status'] == 'PASS_AWAITING_INVESTIGATOR_REVIEW'
     monkeypatch.setattr(audit, 'verify_clinical_revision', lambda table, metrics: None)
     monkeypatch.setattr(entrypoint, 'prepare_reference',
                         lambda replay, review: (entrypoint.ObservedR0(replay[2], {}), ('IMMUNOLOGY',)))
-    qc, destination = entrypoint.run(release, original, entrypoint.DEFAULT_REVIEW, tmp_path / 'qc')
+    config = entrypoint.load_review(entrypoint.DEFAULT_REVIEW)
+    config['domain_gate'].update(approved=domain_approved, evidence='Synthetic gate approval' if domain_approved else None)
+    review = tmp_path / 'review.json'
+    review.write_text(json.dumps(config))
+    qc, destination = entrypoint.run(release, original, review, tmp_path / 'qc')
     assert qc['status'] == 'QC_BLOCKED'
-    assert qc['reasons'] == ['PENDING_TRANSFORMATION_REVIEW', 'DOMAIN_MINIMUM_AWAITING_APPROVAL']
+    expected = ['PENDING_TRANSFORMATION_REVIEW']
+    if not domain_approved:
+        expected.append('DOMAIN_MINIMUM_AWAITING_APPROVAL')
+    assert qc['reasons'] == expected
     assert qc['n_mapper_refits'] == 0 and qc['n_pca_fits'] == 0
     assert not (destination / 'release').exists()
     assert not (destination / 'pca_components.csv').exists()
