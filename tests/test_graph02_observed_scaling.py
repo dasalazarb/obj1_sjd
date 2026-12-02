@@ -193,3 +193,31 @@ def test_qc_blocks_dominant_construct_and_gate_prevents_any_pca(monkeypatch):
     monkeypatch.setattr(model, 'fit_imputer', lambda *a: pytest.fail('PCA preconditions not met'))
     qc, tables = entrypoint.evaluate_reference(model, ['IMMUNOLOGY'], {'approved': False, 'minimum': .01})
     assert qc['status'] == 'QC_BLOCKED' and qc['n_pca_fits'] == 0 and not tables
+
+def test_v2_observed_reference_frozen_candidates_and_qc_alias():
+    from src.studies.graph.stage02.s02_observed_scaling import APPROVED_POLICY
+    review = {'x': {'decision': 'OBSERVED_LOG_APPROVED'}}
+    values = np.array([0., 0., 0., 1., 3., 8.])
+    fitted = []
+    for factor in (1., 1000.):
+        panel = make_panel({'x': values * factor, 'unselected': [0., 0., 0., 0., 0., 999.]},
+                           domains={'x': 'GLANDULAR', 'unselected': 'HISTOPATHOLOGY'})
+        model = ObservedR0(panel, review)
+        assert model.scaler.policy == APPROVED_POLICY
+        a = model.scaler.audit.set_index('source')
+        assert a.at['x', 'u'] == pytest.approx(.5 * factor)
+        assert a.at['x', 'decision'] == 'LOG_APPROVED'
+        assert a.at['unselected', 'decision'] == 'IDENTITY_NOT_ELIGIBLE'
+        assert set(a.qc_domain) == {'SALIVARY_GLAND'}
+        assert set(a.original_clinical_domain) == {'GLANDULAR', 'HISTOPATHOLOGY'}
+        fitted.append(model.scaler.transform(panel.bundle.values).x)
+    np.testing.assert_allclose(fitted[0], fitted[1])
+
+
+def test_v2_reference_fallback_and_negatives():
+    from src.studies.graph.stage02.s02_observed_scaling import training_log_decision
+    review = {'decision': 'OBSERVED_LOG_APPROVED'}
+    assert training_log_decision('continuous', np.array([0., 0., 0., 2., 4.]), True, review) == ('LOG_APPROVED', 2., 'OBSERVED_Q3')
+    assert training_log_decision('continuous', np.array([0., 0., 0., 0., 4.]), True, review) == ('NOT_APPLICABLE', None, 'MEDIAN_AND_Q3_ZERO')
+    with pytest.raises(NotEstimable, match='NEGATIVE'):
+        training_log_decision('continuous', np.array([-1., 2., 3.]), True, review)
