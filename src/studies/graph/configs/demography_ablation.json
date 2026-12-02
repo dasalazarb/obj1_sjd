@@ -1,0 +1,60 @@
+{
+  "schema_version": "graph02.demography_ablation.v1",
+  "designation": "prespecified targeted sensitivity after reference discovery",
+  "reference": {
+    "release_id": "16f1031bef75281d6bed7e20",
+    "experiment_id": "2dcf315208c09f3d19f858ed",
+    "source_commit": "fb12a93dc96b98eb6cfff07432467462a42e46c2",
+    "configuration": "R0/I0/NATIVE",
+    "feature_set_id": "e80eec372d9682b1004cc01ea6665c3ac53791d4db1079a38422221f4b2784db",
+    "release_seed": 20261130,
+    "experiment_seed": 4241475584,
+    "cohort_size": 159,
+    "covered": 131,
+    "c0_size": 71,
+    "source_constructs": 107,
+    "encoded_columns": 113,
+    "lens_rtol": 1e-5,
+    "lens_atol": 1e-7,
+    "topology_replay": "Exact coverage, community node unions, node membership multisets and supported hard assignments, up to identifier relabeling."
+  },
+  "ablation": {
+    "exclude_domain": "DEMOGRAPHY",
+    "exclude_sources": ["demo__age_at_baseline", "demo__sex", "demo__race", "demo__ethnicity"],
+    "retained_source_constructs": 103,
+    "refits": 1,
+    "thread_limit": 1,
+    "policy": "Reuse the frozen I0 and R0/S3 settings and Mapper rules. Refit preprocessing, PCA and Mapper on the full frozen cohort."
+  },
+  "matching": {
+    "universe": "all frozen patients including uncovered",
+    "primary_reference": 0,
+    "secondary_reference": 2,
+    "minimum_candidate_size": 8,
+    "minimum_global_reference_size": 3,
+    "jaccard_threshold": 0.5,
+    "tie_break": ["maximum_jaccard", "maximum_intersection", "lowest_candidate_id"],
+    "membership": "nonexclusive Mapper node union"
+  },
+  "follow_through": {
+    "restricted_features": ["demo__age_at_baseline", "lab__complement_c3__value", "lab__complement_c4__value", "lab__rheumatoid_factor__value", "lab__igg__value", "lab__igg_total__value"],
+    "additional_recovered_features": ["demo__sex", "demo__race", "demo__ethnicity", "essdai__total", "esspri__total", "ext__sgus_score", "lab__bun__value", "lab__total_cholesterol__value", "lab__hemoglobin_a1c__value", "lab__alkaline_phosphatase__value", "lab__rdw__value"],
+    "restricted_contrasts": ["principal", "covered", "hard", "support70", "support80"],
+    "uncertainty": "Frozen Graph03 pointwise patient bootstrap and primary post-baseline cluster-robust ESSDAI/ESSPRI specification only."
+  },
+  "recruitment": {
+    "protocols": ["11-D-0172", "15-D-0051"],
+    "era_bands": [[2011, 2015], [2016, 2020], [2021, 2026]],
+    "dual_enrollment_date_rule": "Earliest verified enrollment among both target protocols, only when both dates are resolved.",
+    "fallback": "Report selected baseline calendar year separately. Episode source protocol is a separate context view."
+  },
+  "figure": {
+    "contrasts": ["C1", "C2", "C3", "C4"],
+    "scale": [-1, 1],
+    "policy": "Frozen Graph03 feature selection and community-minus-C0 effects. Withhold protected values and inventory all cells."
+  },
+  "disclosure": {
+    "classification": "INTERNAL_RESTRICTED",
+    "minimum_cell_policy": "Frozen Graph03 minimum group support, including zero-event and complementary withholding for sensitive tables. Institutional review required for external use."
+  }
+}

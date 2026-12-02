@@ -483,3 +483,43 @@ cobertura. C0 describe una región central exploratoria de la cohorte.
   Los intervalos son exploratorios y no se calculan valores p. Si falta el
   Effective congelado, las estimaciones que lo requieren se marcan como no
   estimables.
+
+## Frozen Screen demographic sensitivity
+
+Run from the repository root on Biowulf with the frozen Screen release and its
+original Effective source available. The preflight verifies the release,
+cohort, fixed panel, and reference lens and Mapper replay. The full command
+adds the single demographic ablation and the independent original-C0
+recruitment audit. See the [versioned plan](configs/demography_ablation.json)
+for the pinned experiment, seed, and decision rules.
+
+```bash
+PY=/usr/local/Anaconda/envs/py3.10/bin/python
+"$PY" src/studies/graph/02_graph_demography_ablation.py --preflight-only
+"$PY" src/studies/graph/02_graph_demography_ablation.py
+```
+
+The audit writes restricted aggregate artifacts to
+`outputs/graph02_demography_ablation/`. Use `--graph02-release` for a relocated
+copy and `--effective-input` for the identical Effective bytes at a new path.
+Enrollment protocol and year require a reviewed source. Without one, the audit
+reports the selected baseline calendar year and, when supported by the frozen
+Effective schema, the selected episode's source protocol.
+
+Pass `--enrollment-contract` with an internal JSON descriptor for a reviewed,
+locally linked Parquet export. The descriptor uses these fields.
+
+| Field | Value |
+| --- | --- |
+| `schema_version` | `graph02.reviewed_enrollment.v1` |
+| `release_id` and `effective_sha256` | Frozen Screen release directory ID and Effective file hash |
+| `artifact` and `sha256` | Parquet path relative to the descriptor and its SHA-256 |
+| `source_id`, `schema_or_codebook`, and `linkage_review` | Internal references identifying the source, field definitions, and completed linkage review |
+| `protocol_semantics` | `authoritative_enrollment_in_both_target_protocols` |
+| `date_semantics` | `actual_protocol_enrollment_date` |
+| `fields` | Object mapping `patient_id`, `clinical_episode_id`, `protocol`, and `enrollment_date` to documented Parquet column names |
+
+Each enrollment record must link to the selected clinical baseline episode
+through both keys. A patient can have separate verified enrollment rows for
+both target protocols. Their earliest verified date supplies the year when
+both dates are resolved. External use requires institutional disclosure review.
