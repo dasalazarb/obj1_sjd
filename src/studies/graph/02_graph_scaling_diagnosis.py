@@ -3,6 +3,8 @@
 from argparse import ArgumentParser
 from importlib import import_module
 from pathlib import Path
+import json
+import math
 import re
 import sys
 
@@ -15,12 +17,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.studies.graph._baseline_preparation import _flag
-from src.studies.graph._pipeline import stage_outputs, write_json
+from src.studies.graph._pipeline import digest, stage_outputs, write_json
 from src.studies.graph.stage02.s02_reconstruction_data import encode_completed, fingerprint
 
 frozen_support = import_module('src.studies.graph.02_graph_information_support')
 
-OUTPUT = ROOT / 'outputs' / 'graph02_observed_scaling' / 'phase_a'
+OUTPUT = ROOT / 'outputs' / 'graph02_observed_scaling' / 'phase_a_v2_1'
 CSV = 'scaling_diagnosis.csv'
 SUMMARY = 'scaling_diagnosis_summary.json'
 FAILURE = 'scaling_diagnosis_failure.json'
@@ -39,18 +41,93 @@ def statistics(series, prefix, *, nominal=False):
     return {f'{prefix}_{name}': value for name, value in result.items()}
 
 
-def scale_status(n_levels, observed_iqr, completed_iqr, historical_scale):
+RELATIVE_TOLERANCE = 1e-9
+EXPECTED_UNIVERSE = dict(n_sources=92, n_compressed=77, n_material=41, rho=0.8299427)
+
+
+def close(left, right):
+    return math.isclose(left, right, rel_tol=RELATIVE_TOLERANCE, abs_tol=0.)
+
+
+def scale_status(n_levels, observed_iqr, completed_iqr, historical_scale, *, indicator=False):
     if not n_levels:
-        return 'OTHER'
+        return 'NO_OBSERVATIONS'
     if n_levels == 1:
         return 'OBSERVED_CONSTANT'
     if observed_iqr == 0:
         return 'OBSERVED_IQR_ZERO_NONCONSTANT'
-    if observed_iqr > 0 and completed_iqr == 0 and historical_scale == 1:
+    if observed_iqr is None or completed_iqr is None:
+        return 'OTHER'
+    if completed_iqr == 0:
         return 'COLLAPSED_AFTER_IMPUTATION'
-    if completed_iqr == historical_scale == 1:
+    if 0 < completed_iqr < observed_iqr and not close(completed_iqr, observed_iqr):
+        return 'PARTIALLY_COLLAPSED'
+    if indicator:
+        return 'TYPED_INDICATOR'
+    if close(observed_iqr, completed_iqr) and close(completed_iqr, 1.) and close(historical_scale, 1.):
         return 'LEGITIMATE_UNIT_SCALE'
     return 'OTHER'
+
+
+def distortion(row, *, indicator):
+    observed, completed, scale = (row[key] for key in ('observed_iqr', 'completed_iqr', 'historical_scale'))
+    ratio = completed / observed if observed and observed > 0 and completed is not None else None
+    reason = ''
+    factor = None
+    if not row['n_levels_observed']:
+        reason = 'NO_OBSERVATIONS'
+    elif not observed or not math.isfinite(observed) or observed < 0:
+        reason = 'NO_POSITIVE_FINITE_OBSERVED_IQR'
+    elif not math.isfinite(scale) or scale <= 0:
+        reason = 'NO_POSITIVE_FINITE_HISTORICAL_SCALE'
+    else:
+        factor = (np.float64(observed) / scale) ** 2
+        if not np.isfinite(factor):
+            reason, factor = 'NONFINITE_VARIANCE_FACTOR', None
+    direction = 'not_estimable'
+    if factor is not None:
+        direction = 'unchanged' if close(factor, 1.) else ('inflated' if factor > 1 else 'deflated')
+    return dict(iqr_completed_over_observed=ratio,
+                iqr_compression_fraction=1 - ratio if ratio is not None else None,
+                material_compression=ratio < .90 if ratio is not None else None,
+                scale_historical_over_observed_iqr=scale / observed if observed and observed > 0 else None,
+                variance_inflation_factor=factor, variance_distortion=direction, variance_factor_reason=reason,
+                typed_indicator=indicator,
+                scale_status=scale_status(row['n_levels_observed'], observed, completed, scale, indicator=indicator))
+
+
+def universe_summary(table):
+    sources = table.loc[table.row_type.eq('source') & table.domain.ne('DEMOGRAPHY') & table.kind.ne('binary')]
+    ratios = sources.iqr_completed_over_observed.dropna()
+    rho = sources.loc[ratios.index, 'observed_fraction'].corr(ratios, method='spearman') if len(ratios) >= 2 else None
+    return dict(n_sources=len(sources), n_estimable=len(ratios), n_compressed=int(ratios.lt(1).sum()),
+                n_material=int(ratios.lt(.90).sum()), rho=rho, kinds=sources.kind.value_counts().to_dict())
+
+
+def verify_clinical_revision(table, metrics):
+    frozen_support.require(metrics['n_estimable'] == EXPECTED_UNIVERSE['n_sources']
+                           and all(metrics[key] == EXPECTED_UNIVERSE[key]
+                                   for key in ('n_sources', 'n_compressed', 'n_material'))
+                           and metrics['kinds'] == {'continuous': 73, 'ordinal': 7, 'quantized': 2, 'discrete_score': 10}
+                           and metrics['rho'] is not None
+                           and math.isclose(metrics['rho'], EXPECTED_UNIVERSE['rho'], abs_tol=1e-6),
+                           f'PHASE_A_V2_1_UNIVERSE_MISMATCH: {metrics}')
+    sources = table.loc[table.row_type.eq('source')].set_index('source')
+    expected = {
+        'lab__rheumatoid_factor__value': ('COLLAPSED_AFTER_IMPUTATION', 2730.0625),
+        'ext__biopsy_focus_score': ('PARTIALLY_COLLAPSED', 4.),
+        **{name: ('PARTIALLY_COLLAPSED', 4.) for name in sources.index
+           if 'theander' in name.lower() and sources.at[name, 'kind'] == 'ordinal'},
+    }
+    frozen_support.require(len(expected) == 3, 'PHASE_A_V2_1_THEANDER_SOURCE_MISMATCH')
+    for source, (status, factor) in expected.items():
+        frozen_support.require(source in sources.index and sources.at[source, 'scale_status'] == status
+                               and close(sources.at[source, 'variance_inflation_factor'], factor),
+                               f'PHASE_A_V2_1_DISTORTION_MISMATCH: {source}')
+    for group in ('alpha2', 'beta1'):
+        source = f'lab__{group}_globulin__value'
+        frozen_support.require(source in sources.index and close(sources.at[source, 'variance_inflation_factor'], .01),
+                               f'PHASE_A_V2_1_GLOBULIN_DISTORTION_MISMATCH: {source}')
 
 
 def audit_panel(bundle, completion, encoded_names, blocks, *, allow_unknown):
@@ -107,18 +184,14 @@ def audit_panel(bundle, completion, encoded_names, blocks, *, allow_unknown):
             row = dict(info, row_type='encoded', encoded=name,
                        n_levels_observed=before.nunique(), n_levels_completed=after.nunique(),
                        **statistics(before, 'observed'), **statistics(after, 'completed'), **fitted[name])
-            iqr = row['observed_iqr']
-            row.update(
-                iqr_completed_over_observed=row['completed_iqr'] / iqr if iqr and iqr > 0 else None,
-                scale_historical_over_observed_iqr=row['historical_scale'] / iqr if iqr and iqr > 0 else None,
-                scale_status=scale_status(row['n_levels_observed'], iqr, row['completed_iqr'], row['historical_scale']),
-            )
+            row.update(distortion(row, indicator=meta.kind in {'binary', 'nominal'}))
             encoded_rows.append(row)
         rows.extend(encoded_rows)
         if len(encoded_rows) == 1 and meta.kind != 'nominal':
             rows.append(dict(encoded_rows[0], row_type='source', encoded=None))
         else:
-            rows.append(dict(info, row_type='source', **source_summary))
+            rows.append(dict(info, row_type='source', variance_distortion='not_estimable',
+                             variance_factor_reason='NOMINAL_SOURCE_HAS_NO_SHARED_SCALE', **source_summary))
 
     sources = pd.DataFrame(row for row in rows if row['row_type'] == 'source')
     frozen_support.require(sources.construct.notna().all(), 'MISSING_FROZEN_CONSTRUCT')
@@ -131,7 +204,9 @@ def audit_panel(bundle, completion, encoded_names, blocks, *, allow_unknown):
         metadata = {key: '|'.join(sorted(set(group[key].dropna().astype(str))))
                     for key in ('kind', 'domain', 'family', 'units', 'applicability_states')}
         rows.append(dict(row_type='construct', construct=construct, count_unit='patient_source',
-                         observed_fraction=totals['n_observed'] / totals['n_total'], **metadata, **totals))
+                         observed_fraction=totals['n_observed'] / totals['n_total'],
+                         variance_distortion='not_estimable', variance_factor_reason='MULTIPLE_SOURCES',
+                         **metadata, **totals))
     return pd.DataFrame(rows)
 
 
@@ -157,7 +232,7 @@ def verify_imputed_mask(release, ref, bundle, completion, *, allow_unknown):
         'FROZEN_I0_COMPLETION_EVIDENCE_MISMATCH')
 
 
-def diagnose(release_path):
+def frozen_replay(release_path):
     release = frozen_support.Release(release_path)
     # The folder identifier and the manifest's internal study identifier use
     # different fingerprints. The latter must reproduce the frozen experiment.
@@ -189,36 +264,77 @@ def diagnose(release_path):
     verify_imputed_mask(release, ref, panel.bundle, completion, allow_unknown=allow_unknown)
     frozen_support.require(frozen_support.PARQUETS['imputed'] in release.verified,
                            'UNVERIFIED_FROZEN_I0_IMPUTED_MASK')
+    return release, ref, panel, space, completion, log
+
+
+def summarize_replay(replay, *, original_dir=None):
+    release, ref, panel, space, completion, log = replay
     table = audit_panel(panel.bundle, completion, panel.encoded, space.legacy_rep.fitted_blocks,
-                        allow_unknown=allow_unknown)
+                        allow_unknown=panel.protocol.settings['allow_unknown'])
+    metrics = universe_summary(table)
+    original_hashes = {}
+    if original_dir is not None:
+        original_summary = json.loads((original_dir / SUMMARY).read_text())
+        frozen_support.require(original_summary.get('release_id') == frozen_support.RELEASE_ID
+                               and original_summary.get('experiment_id') == ref.row.experiment_id
+                               and original_summary.get('status') == 'PASS_AWAITING_INVESTIGATOR_REVIEW'
+                               and original_summary.get('n_mapper_refits') == 0,
+                               'ORIGINAL_PHASE_A_DIAGNOSIS_IDENTITY_MISMATCH')
+        original_paths = {name: original_dir / name for name in (CSV, SUMMARY)}
+        original_hashes = {name: digest(path) for name, path in original_paths.items()}
+        original_table = pd.read_csv(original_paths[CSV])
+        columns = ['row_type', 'source', 'construct', 'encoded', 'n_observed', 'n_imputed',
+                   'observed_iqr', 'completed_iqr', 'historical_scale']
+        try:
+            dtypes = dict.fromkeys(columns[:4], 'string')
+            pd.testing.assert_frame_equal(original_table[columns].astype(dtypes), table[columns].astype(dtypes),
+                                          check_dtype=False,
+                                          check_exact=False, rtol=RELATIVE_TOLERANCE, atol=0.)
+        except AssertionError as exc:
+            raise ValueError('ORIGINAL_PHASE_A_METRICS_MISMATCH') from exc
+        verify_clinical_revision(table, metrics)
     encoded = table.loc[table.row_type.eq('encoded')]
     unit_scale = encoded.loc[encoded.historical_scale.eq(1), ['encoded', 'scale_status']]
     counts = {row_type: int(table.row_type.eq(row_type).sum())
               for row_type in ('encoded', 'source', 'construct')}
     return table, dict(
-        phase='A', status='PASS_AWAITING_INVESTIGATOR_REVIEW',
+        phase='A', version='2.1', status='PASS_AWAITING_INVESTIGATOR_REVIEW',
         release_id=frozen_support.RELEASE_ID, experiment_id=ref.row.experiment_id,
-        n_patients=len(patients), row_counts=counts, n_mapper_refits=0,
+        n_patients=len(panel.bundle.values), row_counts=counts, n_mapper_refits=0,
         verified_inputs=sorted(release.verified), reference_lens_replay=log.select('B', 'reference replay')[0],
         encoded_scale_status_counts=encoded.scale_status.value_counts().to_dict(),
         encoded_scale_status_by_domain=(encoded.groupby(['domain', 'scale_status']).size()
                                         .rename('n_columns').reset_index().to_dict(orient='records')),
         historical_unit_scale_columns=unit_scale.to_dict(orient='records'),
+        original_sha256=original_hashes, original_verified=bool(original_hashes),
+        source_universe=dict(exclude_domains=['DEMOGRAPHY'], exclude_kinds=['binary'], **metrics),
+        spearman='Observed fraction versus completed IQR / observed IQR.',
+        variance_factor='(observed IQR / historical scale)^2 for the same completed column before weights, without log.',
+        iqr_comparison_rtol=RELATIVE_TOLERANCE,
         skewness='Adjusted Fisher–Pearson sample skewness, n >= 3 and nonconstant.',
         visibility='INTERNAL_RESTRICTED_INSTITUTIONAL_REVIEW_BEFORE_SHARING',
     )
 
 
-def run(release_path, output):
+def diagnose(release_path, *, original_dir=None):
+    return summarize_replay(frozen_replay(release_path), original_dir=original_dir)
+
+
+def run(release_path, output, *, original_dir=None):
     release_path, output = release_path.resolve(), output.resolve()
     frozen_support.require(not output.is_relative_to(release_path) and not release_path.is_relative_to(output),
                            'SCALING_DIAGNOSIS_OUTPUT_OVERLAPS_FROZEN_RELEASE')
+    for protected in (original_dir, OUTPUT.with_name('phase_a')):
+        if protected is not None:
+            protected = protected.resolve()
+            frozen_support.require(not output.is_relative_to(protected) and not protected.is_relative_to(output),
+                                   'SCALING_DIAGNOSIS_OUTPUT_OVERLAPS_ORIGINAL_PHASE_A')
     with stage_outputs({'audit': output}, lambda _, name: name in {CSV, SUMMARY},
                        failure=('audit', FAILURE), completion=output / SUMMARY) as staging:
-        summary = dict(phase='A', release_id=frozen_support.RELEASE_ID, n_mapper_refits=0,
+        summary = dict(phase='A', version='2.1', release_id=frozen_support.RELEASE_ID, n_mapper_refits=0,
                        status='BLOCKED', visibility='INTERNAL_RESTRICTED_INSTITUTIONAL_REVIEW_BEFORE_SHARING')
         log = frozen_support.Results()
-        result = log.check('A', 'scaling diagnosis', lambda: diagnose(release_path))
+        result = log.check('A', 'scaling diagnosis', lambda: diagnose(release_path, original_dir=original_dir))
         target = staging['audit']
         if result is None:
             summary['reason'] = log.rows[0]['reason']
@@ -232,10 +348,11 @@ def run(release_path, output):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--release-dir', type=Path, default=frozen_support.RELEASE)
+    parser.add_argument('--original-dir', type=Path, default=OUTPUT.with_name('phase_a'))
     parser.add_argument('--output-dir', type=Path, default=OUTPUT)
     args = parser.parse_args()
     with threadpool_limits(limits=1):
-        summary = run(args.release_dir, args.output_dir)
+        summary = run(args.release_dir, args.output_dir, original_dir=args.original_dir)
     print(summary['status'], summary.get('reason', ''))
     return int(summary['status'] == 'BLOCKED')
 

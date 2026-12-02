@@ -162,7 +162,11 @@ def famd_matrix(frame,kinds, *, weights=None):
 
 
 def build_space(identifier, raw, families, config, registry, manifest, baseline, lab_groups, feature_to_lab,
-                *, retain_transform=False):
+                *, retain_transform=False, observed_scaler=None):
+    if observed_scaler is not None:
+        if identifier != 'R0' or 'threshold' not in manifest:
+            raise ValueError('OBSERVED_SCALING_REQUIRES_R0_WITH_CONSTRUCT_REGISTRY')
+        raw = raw.reindex(columns=sorted(raw.columns))
     if identifier in {'R0-I','R0-D','R0-M','R2-I','R2-D','R2-M'}:
         from .s02_missingness_variants import build_variant
         policy=config.get('missingness_methods')
@@ -173,7 +177,7 @@ def build_space(identifier, raw, families, config, registry, manifest, baseline,
         if 'threshold' in manifest:
             config = {**config, 'construct_weights':construct_weights(registry,raw.columns)}
         rep=legacy.fit_embedding(raw,families,scenario,config,lab_groups,feature_to_lab,
-                                 retain_transform=retain_transform)
+                                 retain_transform=retain_transform, observed_scaler=observed_scaler)
         x=rep.embedding
         return Space(raw,x[:,:2],x,pairwise_distances(x),rep.balance_audit,'PCA',list(raw),rep)
     if identifier=='R2':

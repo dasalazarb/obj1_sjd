@@ -38,7 +38,7 @@ def release(tmp_path, monkeypatch):
         dict(feature=name, source_column=source, category=meta.encoding[i] if meta.encoding else '',
              family=meta.family, technical_family=meta.family, clinical_domain=meta.domain,
              subdomain=meta.subdomain, derivation_group=meta.construct, role=meta.role,
-             units=meta.units, encoding='one_hot' if meta.encoding else 'raw', threshold='test')
+             unit=meta.units, encoding='one_hot' if meta.encoding else 'raw', threshold='test')
         for source, meta in metadata.iterrows() for i, name in enumerate(meta.encoded)
     ])
     cfg = load_pipeline()
@@ -185,3 +185,87 @@ def test_replay_disagrees_with_checksummed_artifact(release, tmp_path, artifact,
     summary = audit.run(release, output)
     assert summary['status'] == 'BLOCKED' and summary['reason'] == reason
     assert not (output / audit.CSV).exists()
+
+
+@pytest.mark.parametrize(('observed', 'completed', 'scale', 'factor', 'status'), [
+    (52.25, 0., 1., 2730.0625, 'COLLAPSED_AFTER_IMPUTATION'),
+    (2., 1., 1., 4., 'PARTIALLY_COLLAPSED'),
+    (.1, 0., 1., .01, 'COLLAPSED_AFTER_IMPUTATION'),
+    (.1, .1, 1., .01, 'OTHER'),
+    (1., 1., 1., 1., 'LEGITIMATE_UNIT_SCALE'),
+    (0., 0., 1., None, 'OBSERVED_IQR_ZERO_NONCONSTANT'),
+])
+def test_scale_distortion_order(observed, completed, scale, factor, status):
+    result = audit.distortion(dict(n_levels_observed=2, observed_iqr=observed, completed_iqr=completed,
+                                   historical_scale=scale), indicator=False)
+    assert result['scale_status'] == status
+    if factor is None:
+        assert result['variance_inflation_factor'] is None and result['variance_factor_reason']
+    else:
+        assert result['variance_inflation_factor'] == pytest.approx(factor)
+
+
+def test_indicator_is_tracked_separately():
+    row = dict(n_levels_observed=2, observed_iqr=1., completed_iqr=.5, historical_scale=.5)
+    result = audit.distortion(row, indicator=True)
+    assert result['typed_indicator'] and result['material_compression']
+    assert result['scale_status'] == 'PARTIALLY_COLLAPSED'
+    assert audit.scale_status(2, 1., 1., 1., indicator=True) == 'TYPED_INDICATOR'
+    assert audit.scale_status(0, None, None, 1.) == 'NO_OBSERVATIONS'
+
+
+def test_revision_verifies_and_preserves_original(release, tmp_path, monkeypatch):
+    original, revision = tmp_path / 'phase_a', tmp_path / 'phase_a_v2_1'
+    audit.run(release, original)
+    hashes = {name: digest(original / name) for name in (audit.CSV, audit.SUMMARY)}
+    monkeypatch.setattr(audit, 'verify_clinical_revision', lambda table, metrics: None)
+    revised = audit.run(release, revision, original_dir=original)
+    assert revised['original_verified'] and revised['original_sha256'] == hashes
+    assert {name: digest(original / name) for name in hashes} == hashes
+    with pytest.raises(ValueError, match='OVERLAPS_ORIGINAL_PHASE_A'):
+        audit.run(release, original, original_dir=original)
+
+
+def test_pre_mapper_publishes_only_restricted_aggregates_when_gates_are_pending(release, tmp_path, monkeypatch):
+    entrypoint = import_module('src.studies.graph.02_graph_observed_scaling')
+    original = tmp_path / 'original'
+    assert audit.run(release, original)['status'] == 'PASS_AWAITING_INVESTIGATOR_REVIEW'
+    monkeypatch.setattr(audit, 'verify_clinical_revision', lambda table, metrics: None)
+    monkeypatch.setattr(entrypoint, 'prepare_reference',
+                        lambda replay, review: (entrypoint.ObservedR0(replay[2], {}), ('IMMUNOLOGY',)))
+    qc, destination = entrypoint.run(release, original, entrypoint.DEFAULT_REVIEW, tmp_path / 'qc')
+    assert qc['status'] == 'QC_BLOCKED'
+    assert qc['reasons'] == ['PENDING_TRANSFORMATION_REVIEW', 'DOMAIN_MINIMUM_AWAITING_APPROVAL']
+    assert qc['n_mapper_refits'] == 0 and qc['n_pca_fits'] == 0
+    assert not (destination / 'release').exists()
+    assert not (destination / 'pca_components.csv').exists()
+    manifest = json.loads((destination / entrypoint.MANIFEST).read_text())
+    assert manifest['clinical_release'] is False
+    for name, checksum in manifest['artifact_sha256'].items():
+        path = destination / name
+        assert digest(path) == checksum and path.stat().st_mode & 0o777 == 0o600
+        if path.suffix == '.csv':
+            assert 'patient_id' not in pd.read_csv(path).columns
+
+
+def test_pre_mapper_writes_pca_audit_but_blocks_dominant_construct(release, tmp_path, monkeypatch):
+    entrypoint = import_module('src.studies.graph.02_graph_observed_scaling')
+    original = tmp_path / 'original'
+    audit.run(release, original)
+    monkeypatch.setattr(audit, 'verify_clinical_revision', lambda table, metrics: None)
+    documented_log = dict(decision='LOG_APPROVED', unit='test_unit', u=1., evidence=['synthetic'],
+                          zeros='observed zero', censoring='none')
+    monkeypatch.setattr(entrypoint, 'prepare_reference', lambda replay, review: (
+        entrypoint.ObservedR0(replay[2], {'zero_iqr': documented_log}), ('IMMUNOLOGY',)))
+    config = entrypoint.load_review(entrypoint.DEFAULT_REVIEW)
+    config['domain_gate'].update(approved=True, evidence='Synthetic gate approval')
+    review = tmp_path / 'review.json'
+    review.write_text(json.dumps(config))
+    qc, destination = entrypoint.run(release, original, review, tmp_path / 'qc')
+    assert qc['status'] == 'QC_BLOCKED', qc
+    assert qc['n_pca_fits'] == 1 and qc['n_mapper_refits'] == 0
+    assert any(item.startswith('CONSTRUCT_ABOVE_10_PERCENT') for item in qc['reasons'])
+    assert not (destination / 'release').exists()
+    contributions = pd.read_csv(destination / 'feature_contribution.csv')
+    assert contributions.loc[contributions.level.eq('encoded'), 'historical_common_panel_share'].sum() == pytest.approx(1)
+    assert len(pd.read_csv(destination / 'pca_components.csv')) == qc['n_components']

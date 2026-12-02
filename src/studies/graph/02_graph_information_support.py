@@ -444,7 +444,9 @@ def frozen_panel(release, obs, ref, panel, encoded, selection, log):
     registry_index = registry.set_index('feature')
     require(set(encoded) <= set(registry_index.index), 'R0_ENCODING_MISSING_FROM_CLINICAL_REGISTRY')
     encoded = registry.loc[registry.feature.isin(encoded), 'feature'].tolist()
+    baseline_columns = {'patient_id', 'clinical_episode_id', *panel.index}
     baseline = columns(release.read('02_graph_baseline_raw.csv', keep_default_na=False, na_values=[''],
+                       usecols=lambda name: name in baseline_columns,
                        dtype={'clinical_episode_id': 'string',
                               **{name: 'string' for name in panel.index[panel.kind.eq('nominal')]}}),
                        ['clinical_episode_id', *panel.index], ('patient_id',)).set_index('patient_id')
