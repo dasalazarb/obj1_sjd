@@ -21,7 +21,13 @@ DATA_NAME = "13_essdai_interactive_data_v2.js"
 def make_payload(df, audit, sequence, *, context=None, registry=None, origin="canonical", cutoff=None):
     """Use existing v2 labels and Step 15 observation contracts, never classify."""
     cutoff = cutoff or date.today().isoformat()
-    groups = fixed_groups(audit.loc[audit.n_distinct_essdai_dates.ge(2)], 3)
+    df = df.copy()
+    for key in ("patient_id", "clinical_episode_id", "clinical_baseline_episode_id"):
+        df[key] = df[key].astype("string")
+    eligible = audit.loc[audit.n_distinct_essdai_dates.ge(2)]
+    if eligible.empty:
+        return dict(origin=origin, threshold=3, cutoff=cutoff, labels=LABELS, colors=COLORS, patients={}, variables={})
+    groups = fixed_groups(eligible, 3)
     x = attach_context(df, context)
     specs, catalog = build_catalog(df, registry)
     patients = {}
