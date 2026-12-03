@@ -1,0 +1,67 @@
+schema_version: graph03a.structural_geometry.v2
+seed: 20261130
+outcome_access: false
+clinical_release: false
+panel: COMMON_V24_FIXED_103
+representations:
+  primary_dimensional: R2_MFA
+  primary_relational: R3_OBS
+  comparator_relational: R3_IMPUTED
+  technical_comparators: [R0, R1]
+  technical_comparators_enabled: false # opcional; no ampliar principal
+imputation:
+  reference: I0
+  stress: [I1, I6]
+  sensitivity: [I3, I4]
+  excluded: {I2: NEGATIVE_APPROVED_LOG_INPUT, I5: CORRECTED_NATIVE_COMPLETION_NOT_VALIDATED}
+  screen_draws: {I0: 1, I1: 10, I3: 3, I4: 3, I6: 10}
+gower:
+  weight: equal_active_construct
+  shared_applicable_weight_min: 0.40
+  shared_total_active_weight_min: 0.25 # nuevo piso conservador, sujeto a revisión
+  shared_domains_min: 2
+  shared_applicable_weight_sensitivity: [0.25, 0.50]
+  shared_domains_sensitivity: [3]
+  k_primary: 10
+  k_sensitivity: [5, 15]
+  tie_policy: seeded_stable_tie_break
+  min_node_coverage_for_global_claim: 0.80 # regla operativa, no clínica
+"null":
+  primary: N0
+  sensitivity: N1
+  alpha: 0.05
+  screen_permutations: 199
+  smoke_permutations: 5
+  invalid_policy: no_confirmatory_gate_if_incomplete
+  spectrum: full_rank
+  multiplicity: simultaneous_standardized_max_statistic
+stability:
+  screen_subsamples: 25
+  patient_fraction: 0.80
+  smoke_subsamples: 2
+  screen_combined_draws_per_subset: 3 # I1/I6; crossed design
+  smoke_combined_draws_per_subset: 2
+  primary_k: 10
+  report_angles_deg: true
+  min_success_fraction: 0.95
+masking:
+  rates: [0.10, 0.20, 0.30]
+  mechanisms: [MCAR, EMPIRICAL]
+  high_support_quantile: 0.75
+  screen_repeats: 10
+  smoke_repeats: 2
+  no_refit_for_mask_only_projection: true
+review:
+  gate1: investigator_review_required
+  gate2: technical_and_null_eligibility
+  gate3: investigator_review_required
+  no_automatic_promotion: true
+association:
+  folds: 5
+  ridge_alpha: 1
+  screen_permutations: 199
+  smoke_permutations: 5
+disclosure:
+  report_minimum_cell: 8
+interpretation:
+  adjacent_eigenvalue_relative_gap: 0.05
