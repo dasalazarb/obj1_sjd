@@ -1,6 +1,6 @@
 """Exploratory corrected representation/imputation Screen; never a clinical release."""
 from dataclasses import replace
-from types import SimpleNamespace
+from hashlib import sha256
 import numpy as np
 import pandas as pd
 from . import s02_legacy as legacy
@@ -16,12 +16,121 @@ REPS = ('R0','R1','R2','R3','R4')
 METHODS = ('I0','I1','I2','I3','I4','I5','I6')
 
 
+BUNDLE_FRAMES = ('values','metadata','applicability','opportunity','reasons')
+
+
+def same_panel(left, right):
+    """Exact equality, not just equal dimensions or a feature-set hash."""
+    a,b=left.panel,right.panel
+    return (a.encoded==b.encoded and a.families==b.families
+            and a.config==b.config and left.settings==right.settings
+            and a.protocol.seed==b.protocol.seed and left.reviews==right.reviews
+            and all(getattr(a.bundle,name).equals(getattr(b.bundle,name)) for name in BUNDLE_FRAMES)
+            and a.registry.sort_values('feature').reset_index(drop=True).equals(
+                b.registry.sort_values('feature').reset_index(drop=True)))
+
+
+def canonical_panels(models):
+    """Deduplicate only within one representation; COMMON is preferred."""
+    aliases={}
+    for rep,panel in models:
+        if panel=='NATIVE' and (rep,'COMMON') in models and same_panel(
+                models[rep,'COMMON'],models[rep,panel]):
+            aliases[rep,panel]=(rep,'COMMON')
+    return {key:m for key,m in models.items() if key not in aliases},aliases
+
+
+def training_identity(bundle, settings):
+    """Hash training content, order, metadata and observation evidence."""
+    frames=[]
+    for name in BUNDLE_FRAMES:
+        frame=getattr(bundle,name)
+        if name=='metadata':
+            payload=fingerprint(frame.to_dict('split'),frame.dtypes.astype(str).tolist())
+        else:
+            hashes=pd.util.hash_pandas_object(frame,index=True).to_numpy(dtype=np.uint64)
+            payload=sha256(hashes.tobytes()).hexdigest()
+        frames.append((name,frame.columns.tolist(),frame.dtypes.astype(str).tolist(),
+                       str(frame.index.dtype),list(frame.index.names),payload))
+    return fingerprint(frames,settings)
+
+
+class SharedCompletions:
+    """Run-local cache; exact training content/settings/method/seed/draw."""
+    def __init__(self):
+        self.entries={}
+        self.hits=0
+        self.misses=0
+        self.peak_entries=0
+
+    def get(self,bundle,settings,method,seed,draw):
+        key=(training_identity(bundle,settings),method,int(seed),int(draw))
+        if key in self.entries:
+            self.hits+=1
+            return self.entries[key]
+        self.misses+=1
+        result=TypedImputer(method,settings,seed).fit(bundle).transform(bundle,draw=draw)
+        self.entries[key]=result
+        self.peak_entries=max(self.peak_entries,len(self.entries))
+        return result
+
+    def clear(self):
+        self.entries.clear()
+
+    def summary(self):
+        return dict(hits=self.hits,misses=self.misses,peak_entries=self.peak_entries,
+                    persistence='RUN_LOCAL_MEMORY_ONLY')
+
+
+class _CachedTrainingImputer:
+    """Supplementary geometry reconstructs only the exact training bundle."""
+    def __init__(self,model,method,seed):
+        self.train=model.panel.bundle
+        self.model=model
+        self.method=method
+        self.seed=seed
+
+    def transform(self,bundle,*,draw=0):
+        if bundle is not self.train:
+            raise ValueError('SHARED_COMPLETION_REQUIRES_EXACT_TRAINING_BUNDLE')
+        return self.model.completion_cache.get(bundle,self.model.settings,self.method,self.seed,draw)
+
+
 class SupplementaryModel(ObservedR0):
     """Same observed preprocessing; wider typed imputation sensitivity."""
+    def __init__(self,panel,reviews,completion_cache=None):
+        super().__init__(panel,reviews)
+        self.completion_cache=completion_cache
+
+    def training_subset(self,rows):
+        subset=super().training_subset(rows)
+        subset.completion_cache=self.completion_cache
+        return subset
+
     def fit_imputer(self, method, seed):
         if method not in COMMON_METHODS or self.scaler.pending:
             raise NotEstimable('SUPPLEMENTARY_IMPUTER_OR_TRANSFORMATION_NOT_ESTIMABLE')
+        if self.completion_cache is not None:
+            return _CachedTrainingImputer(self,method,seed)
         return TypedImputer(method,self.settings,seed).fit(self.panel.bundle)
+
+
+def negative_log_audit(model,completion):
+    """Aggregate nonnegative-domain violations; never modify predictions."""
+    bundle=model.panel.bundle
+    eligible=bundle.eligible(model.settings['allow_unknown'])
+    observed=bundle.observed
+    rows=[]
+    for source in sorted(model.reviews):
+        negative=completion.values[source].lt(0).fillna(False)
+        imputed=completion.imputed_mask[source]
+        rows.append(dict(source=source,n_observed=int(observed[source].sum()),
+                         n_eligible_missing=int((eligible[source]&~observed[source]).sum()),
+                         n_imputed=int(imputed.sum()),
+                         n_negative_observed=int((negative&observed[source]).sum()),
+                         n_negative_imputed=int((negative&imputed).sum()),
+                         n_negative_total=int(negative.sum())))
+    return rows
 
 
 def frozen_native(frozen, corrected, feature_table, rep):
