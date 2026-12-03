@@ -299,12 +299,16 @@ def run(args):
 
 def main():
     parser=ArgumentParser(description=__doc__)
-    parser.add_argument('--profile',choices=('smoke','screen'),required=True)
+    parser.add_argument('--profile',choices=('smoke','screen','full'),required=True,
+                        help='full is an alias for the complete supplementary screen; not the focused Full release')
     parser.add_argument('--release-dir',type=Path,default=entry.support.RELEASE)
     parser.add_argument('--original-dir',type=Path,default=entry.diagnosis.OUTPUT.with_name('phase_a'))
     parser.add_argument('--prior-c',type=Path,default=entry.OUTPUT/'26f3764c7e787c0c338dfa0f')
     parser.add_argument('--prior-d',type=Path,default=entry.OUTPUT.with_name('phase_d')/'02a461e0bb7b206147fedd4d')
     args=parser.parse_args()
+    if args.profile=='full':
+        print('PROFILE full -> screen (supplementary only)',flush=True)
+        args.profile='screen'
     os.umask(0o077)
     with threadpool_limits(limits=1):
         return run(args)
