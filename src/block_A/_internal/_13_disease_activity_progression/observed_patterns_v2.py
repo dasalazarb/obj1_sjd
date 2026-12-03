@@ -455,7 +455,10 @@ def source_paths(root):
     block = root/"src/block_A"
     modules = block/"_internal/_13_disease_activity_progression"
     return (root/"config.py", block/"13_disease_activity_progression.py",
-            modules/"observed_patterns.py", modules/"observed_patterns_v2.py")
+            modules/"observed_patterns.py", modules/"observed_patterns_v2.py",
+            modules/"interactive_report.py", modules/"interactive_report_template.html",
+            block/"_internal/_15_secondary_trajectories_by_essdai_pattern/secondary_trajectory_analysis.py",
+            block/"_internal/_15_secondary_trajectories_by_essdai_pattern/secondary_trajectory_catalog.py")
 
 
 def write_observed_pattern_outputs_v2(df, baseline, endpoints, output_root, *,
@@ -513,6 +516,9 @@ def write_observed_pattern_outputs_v2(df, baseline, endpoints, output_root, *,
         plot_patterns_v2(audit, staging["figures"]/"13_essdai_observed_pattern_aggregate_v2.pdf", input_origin)
         from .observed_patterns_v2_figures import make_companion_figures
         make_companion_figures(audit, sequence, staging["figures"])
+        from .interactive_report import write_interactive_report
+        report_sources = write_interactive_report(
+            df, audit, sequence, staging["figures"], input_paths=input_paths, origin=input_origin)
         paths = sorted(p for d in staging.values() for p in d.iterdir())
         artifacts = [{"path": str(p.relative_to(stage)), "sha256": sha256(p)} for p in paths]
         manifest = dict(definition_version=DEFINITION_VERSION, input_origin=input_origin, code_commit=commit,
@@ -524,6 +530,7 @@ def write_observed_pattern_outputs_v2(df, baseline, endpoints, output_root, *,
             sensitivity_policy="exclude whole discordant date; no replacement official index; reselect fallback from retained dates",
             privacy="controlled research artifacts; no external disclosure authorization; sparse aggregates require institutional review",
             thresholds=list(ESSDAI_ABSOLUTE_CHANGE_THRESHOLDS), inputs=inputs,
+            interactive_report_sources=report_sources,
             input_frame_sha256=hashlib.sha256(pd.util.hash_pandas_object(df, index=True).values.tobytes()).hexdigest(),
             baseline_frame_sha256=hashlib.sha256(pd.util.hash_pandas_object(baseline, index=True).values.tobytes()).hexdigest(),
             source_hashes={p.relative_to(code_root).as_posix(): sha256(p) for p in source_paths(code_root)},
