@@ -1,0 +1,33 @@
+{
+  "schema": "graph02.focused_structural_screen.v2.4",
+  "seed": 20261130,
+  "panel": "COMMON",
+  "n_patients": 159,
+  "n_constructs": 103,
+  "representations": [
+    "R0",
+    "R2",
+    "R3"
+  ],
+  "imputation": "I0",
+  "subsamples": 25,
+  "permutations": 20,
+  "i3_draws": 3,
+  "full_subsamples": 200,
+  "patient_fraction": 0.8,
+  "minimum_match_patients": 3,
+  "match_jaccard": 0.5,
+  "stability": 0.8,
+  "availability": 0.8,
+  "success": 0.95,
+  "construct_max": 0.1,
+  "domain_min": 0.01,
+  "gower_out_of_range": "SATURATE_PAIR_CONTRIBUTION_ONLY",
+  "gower_gate": "DISTANCE_SUPPORT_NOT_PCA",
+  "null": "INDEPENDENT_OBSERVED_SOURCE_PERMUTATION_FIXED_MASK_GLOBAL_MAX",
+  "r2_purpose": "exploratory",
+  "r0_reference_c": "26f3764c7e787c0c338dfa0f",
+  "r0_reference_d": "02a461e0bb7b206147fedd4d",
+  "graph03_defining": false,
+  "scope": "Investigator v2.4 and subsequent implementation request; shared new screen subsamples; no outcome selection"
+}
