@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Observed disease activity | Step 13</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,sans-serif;background:#f4f7fa;color:#182b3c;margin:0}main{max-width:1450px;margin:auto;padding:25px}h1{font-size:30px;margin:8px 0}h2{font-size:21px}p{line-height:1.55}.muted{color:#526779}.warning{background:#fff4df;padding:12px;border-left:4px solid #d28641}.cards,.panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.cards{grid-template-columns:repeat(4,minmax(0,1fr))}.card,.panel,.tools{background:white;border:1px solid #dce4ec;border-radius:10px;padding:16px}.card strong{font-size:27px;display:block}.tools{display:flex;gap:14px;flex-wrap:wrap;align-items:end;margin:15px 0}label{display:grid;gap:5px;font-size:13px}input,select,button{font:inherit;padding:8px;border:1px solid #b8c8d5;border-radius:6px;background:white;color:inherit}button{cursor:pointer}button:hover{background:#eaf2f7}svg{width:100%;height:auto;display:block;overflow:visible}.trace{cursor:pointer}.trace:focus{outline:none;stroke:#172b3b;stroke-width:4}.panel h3{margin:0 0 3px;font-size:16px}.panel small{color:#526779}#detail{white-space:pre-wrap}.tooltip{position:fixed;pointer-events:none;background:#172b3b;color:white;padding:9px;border-radius:6px;white-space:pre-line;z-index:5;display:none;font-size:12px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8ef}@media(max-width:800px){.cards,.panels{grid-template-columns:1fr 1fr}main{padding:10px}}@media(max-width:550px){.panels{grid-template-columns:1fr}}
+</style></head><body><main>
+<div class="muted">BLOCK A / STEP 13 / OBSERVED PATTERNS V2</div>
+<h1>Disease activity trajectory explorer</h1>
+<p class="warning">Controlled research use only. Patient-level identifiers and trajectories are sensitive. Do not distribute this bundle without institutional disclosure review. Retrospective descriptive groups, not predictive or causal.</p>
+<p id="origin" class="muted"></p><div id="cards" class="cards"></div>
+<div class="tools"><label>Patient ID<input id="search" list="ids" placeholder="Search or select patient"></label><datalist id="ids"></datalist><label>ESSDAI support<select id="support"><option value="all">All eligible patients</option><option value="2">Exactly 2 dates</option><option value="3">3+ dates</option></select></label><button id="clear">Clear selection</button><button id="only">Show selected only</button></div>
+<div class="card" id="detail">Click a line or point to select a patient. Click again to deselect; multiple selections are supported.</div>
+<h2>01 / ESSDAI change from first observed index (±3)</h2><p class="muted">Dashed lines: two dates only. Lines connect observed measurements; intermediate values are unknown.</p>
+<div id="primary" class="panels"></div>
+<h2>02 / Secondary variable explorer</h2>
+<div class="tools"><label>Variable domain<select id="domain"></select></label><label>Clinical variable<select id="variable"></select></label><label>Display<select id="mode"><option value="absolute">Observed values</option><option value="delta">Change from first valid measurement</option></select></label></div>
+<p id="varnote" class="muted"></p><div id="secondary" class="panels"></div>
+<p class="muted">Secondary observations use the same ESSDAI index clock, including valid measurements before that index but after the official clinical baseline. No interpolation or imputation. Group membership is never recalculated from the selected variable. Different follow-up and measurement availability limit comparisons.</p>
+</main><div id="tip" class="tooltip"></div>
+<script src="13_essdai_interactive_data_v2.js"></script>
+<script>
+"use strict";
+const D=window.SJD_REPORT;
+if(!D){document.getElementById("origin").textContent="Missing local data sidecar. Keep the HTML and JS files together.";throw Error("Missing report data");}
+const $=id=>document.getElementById(id), P=Object.entries(D.patients), groups=Object.keys(D.labels), selected=new Set();
+let only=false;
+const el=(tag,text,parent)=>{const e=document.createElement(tag);if(text!==null)e.textContent=text;if(parent)parent.append(e);return e;};
+const S=(tag,attrs,parent)=>{const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(parent)parent.append(e);return e;};
+const fmt=n=>Number(n.toFixed(2)).toString();
+$("origin").textContent=D.origin+" | cutoff "+D.cutoff+" | "+P.length+" eligible patients | threshold ±3 points";
+for(const [id] of P){const o=el("option",null,$("ids"));o.value=id;}
+function addOptions(node,items){node.replaceChildren();for(const [value,label] of items){const o=el("option",label,node);o.value=value;}}
+const entries=Object.entries(D.variables);
+addOptions($("domain"),[["all","All domains"],...Array.from(new Set(entries.map(([_,v])=>v.domain))).sort().map(v=>[v,v])]);
+function populate(){const old=$("variable").value;addOptions($("variable"),entries.filter(([_,v])=>$("domain").value==="all"||v.domain===$("domain").value).map(([id,v])=>[id,v.label+(Object.keys(v.points).length?"":" — unavailable")]));if(Array.from($("variable").options).some(o=>o.value===old))$("variable").value=old;else if(Array.from($("variable").options).some(o=>o.value==="biopsy_focus_score"))$("variable").value="biopsy_focus_score";}
+function filtered(){return P.filter(([id,p])=>($("support").value==="all"||($("support").value==="2"?p.n===2:p.n>=3))&&(!only||selected.has(id)));}
+function toggle(id){selected.has(id)?selected.delete(id):selected.add(id);if(!selected.size)only=false;render();}
+function tip(e,id,p,value){const t=$("tip");t.textContent=id+" | "+D.labels[p.pattern]+"\n"+value;t.style.display="block";t.style.left=Math.min(e.clientX+12,window.innerWidth-220)+"px";t.style.top=Math.min(e.clientY+12,window.innerHeight-80)+"px";}
+function hide(){ $("tip").style.display="none"; }
+function extent(values,defaults){if(!values.length)return defaults;let lo=Math.min(...values),hi=Math.max(...values);if(lo===hi){lo-=1;hi+=1;}return [lo,hi];}
+function draw(target,rows,points,primary,variable,delta){
+ target.replaceChildren();
+ const all=rows.flatMap(([id,p])=>points(id,p));
+ let [xmin,xmax]=extent(all.map(p=>p[0]).concat([0]),[0,1]);
+ let [ymin,ymax]=extent(all.map(p=>p[1]).concat(primary?[-3,0,3]:[]),[0,1]);
+ if(xmax===xmin)xmax=xmin+1;
+ const pad=(ymax-ymin)*.06;ymin-=pad;ymax+=pad;
+ for(const g of groups){
+  const members=rows.filter(([id,p])=>p.pattern===g),available=members.filter(([id,p])=>points(id,p).length);
+  const box=el("section",null,target);box.className="panel";
+  el("h3",D.labels[g],box);
+  el("small",primary?"n="+members.length+" | 2 dates: "+members.filter(([id,p])=>p.n===2).length:"n observed="+available.length+"/"+members.length+" | repeated: "+available.filter(([id,p])=>points(id,p).length>=2).length,box);
+  const svg=S("svg",{viewBox:"0 0 560 300",role:"group","aria-label":D.labels[g]+" trajectories"},box);
+  const L=61,R=542,T=15,B=250,X=t=>L+(t-xmin)/(xmax-xmin)*(R-L),Y=v=>B-(v-ymin)/(ymax-ymin)*(B-T);
+  for(let i=0;i<=5;i++){
+   const y=ymin+(ymax-ymin)*i/5,x=xmin+(xmax-xmin)*i/5;
+   S("line",{x1:L,x2:R,y1:Y(y),y2:Y(y),stroke:"#e0e7ed"},svg);
+   const yl=S("text",{x:L-7,y:Y(y)+4,"text-anchor":"end","font-size":11,fill:"#526779"},svg);yl.textContent=fmt(y);
+   const xl=S("text",{x:X(x),y:B+17,"text-anchor":"middle","font-size":11,fill:"#526779"},svg);xl.textContent=fmt(x);
+  }
+  S("path",{d:"M"+L+" "+T+"V"+B+"H"+R,fill:"none",stroke:"#80909b"},svg);
+  const axis=S("text",{x:(L+R)/2,y:292,"text-anchor":"middle","font-size":12,fill:"#526779"},svg);axis.textContent="Years since first observed ESSDAI index";
+  for(const v of primary?[-3,0,3]:delta?[0]:[]){if(v<ymin||v>ymax)continue;S("line",{x1:L,x2:R,y1:Y(v),y2:Y(v),stroke:v===0?"#83929d":v>0?"#d28641":"#369a90","stroke-dasharray":v===0?"":"3 3"},svg);}
+  for(const [id,p] of available.sort((a,b)=>Number(selected.has(a[0]))-Number(selected.has(b[0])))){
+   const pts=points(id,p),active=selected.has(id),color=active?"#172b3b":D.colors[g],opacity=active?1:selected.size?.13:.5;
+   const path=S("polyline",{points:pts.map(v=>X(v[0])+","+Y(v[1])).join(" "),fill:"none",stroke:color,"stroke-width":active?3:1.5,"stroke-opacity":opacity,"stroke-dasharray":(primary?p.n===2:pts.length===2)?"5 4":"","pointer-events":"none"},svg);
+   const hit=S("polyline",{points:path.getAttribute("points"),fill:"none",stroke:"transparent","stroke-width":12,class:"trace",tabindex:0,"aria-label":"Select "+id},svg);
+   hit.addEventListener("click",()=>toggle(id));hit.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle(id);}});
+   hit.addEventListener("pointermove",e=>tip(e,id,p,pts.length+" observed dates"));hit.addEventListener("pointerleave",hide);
+   for(const v of pts){
+    const c=S("circle",{cx:X(v[0]),cy:Y(v[1]),r:active?4:3,fill:color,opacity,class:"trace",tabindex:0,"aria-label":"Select "+id+" at "+fmt(v[0])+" years"},svg);
+    c.addEventListener("click",()=>toggle(id));c.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle(id);}});
+    c.addEventListener("pointermove",e=>tip(e,id,p,"Year "+fmt(v[0])+" | "+fmt(v[1])+(primary?" ΔESSDAI | absolute "+fmt(v[2]):" "+variable.unit)));c.addEventListener("pointerleave",hide);
+   }
+  }
+  if(!available.length){const t=S("text",{x:300,y:130,"text-anchor":"middle",fill:"#526779"},svg);t.textContent="No valid observations";}
+ }
+}
+function render(){
+ hide();const rows=filtered();$("cards").replaceChildren();
+ for(const g of groups){const c=el("div",null,$("cards"));c.className="card";el("span",D.labels[g],c);el("strong",String(rows.filter(([id,p])=>p.pattern===g).length),c);}
+ $("detail").textContent=selected.size?Array.from(selected).map(id=>{const p=D.patients[id];return id+" | "+D.labels[p.pattern]+" | "+p.n+" ESSDAI dates | "+p.index_source+" | "+p.pop+" | baseline "+fmt(p.essdai[0][2])+" | last "+fmt(p.essdai.at(-1)[2])+" | Δ "+fmt(p.essdai.at(-1)[1]);}).join("\n"):"Click a line or point to select a patient. Click again to deselect; multiple selections are supported.";
+ $("only").textContent=only?"Show all patients":"Show selected only";$("only").disabled=!selected.size;
+ draw($("primary"),rows,(id,p)=>p.essdai,true,null,false);
+ const v=D.variables[$("variable").value];
+ if(!v){$("secondary").replaceChildren();$("varnote").textContent="No eligible variables in this domain.";return;}
+ const canDelta=v.type==="numeric"&&v.status==="plot_ready";
+ $("mode").options[1].disabled=!canDelta;if(!canDelta)$("mode").value="absolute";
+ const delta=$("mode").value==="delta";
+ $("varnote").textContent=v.label+" | "+(v.type==="binary"?"0 = absent, 1 = present":v.unit)+" | "+v.status+" | date basis: "+v.date_basis+" | "+v.limitation+(v.derived?" | Partly mechanical association with ESSDAI.":"")+(delta?" | Reference: first valid observation of this variable, not necessarily ESSDAI index.":"");
+ draw($("secondary"),rows,id=>{const p=v.points[id]||[];return delta?(p.length>=2?p.map(a=>[a[0],a[1]-p[0][1]]):[]):p;},false,v,delta);
+}
+$("search").addEventListener("change",()=>{const id=$("search").value.trim();if(Object.hasOwn(D.patients,id)){selected.add(id);$("search").value="";render();}});
+$("clear").onclick=()=>{selected.clear();only=false;render();};$("only").onclick=()=>{only=!only;render();};
+$("support").onchange=render;$("domain").onchange=()=>{populate();render();};$("variable").onchange=render;$("mode").onchange=render;
+populate();render();
+</script></body></html>
