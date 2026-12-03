@@ -12,7 +12,7 @@ The focused v2.4 result remains INCONCLUSIVE. This separately labelled explorato
 - 25 refits for I0/I1 in each distinct panel; other imputers draw-only. 20 fixed-mask negative controls with 25 subsamples each, I0 per eligible configuration; per-configuration maxima are descriptive and cannot replace the focused global null.
 - Historical artificial masking benchmark, observation fusion and legacy release/consensus are not repeated by this runner. No old-scale results are relabelled corrected. All aggregate tables and internal checkpoints are restricted.
 - QC gates unchanged: construct 10%, domain 1% for PCA-based geometry; Gower support gate. QC failures remain explicit. Successful completion means artifacts written, not scientific validation.
-- Smoke: two draws/refits and one null; Screen: three draws, 25 refits, 20 nulls. Serial and checkpointed; no runtime guarantee.
+- Smoke: two draws/refits and one null; Screen: three draws, 25 refits, 20 nulls. `full` is an exact CLI alias for `screen`, not authorization of the focused Full or Graph03; both use the canonical `screen` profile, output directory and checkpoint identity within the same commit. Serial and checkpointed; no runtime guarantee.
 
 ```bash
 cd /data/salazarda/data/obj1_sjd
@@ -26,6 +26,8 @@ mkdir -p logs
 sbatch src/studies/graph/run_graph02_supplementary.slurm smoke
 # Inspect smoke manifests and statuses before the full supplementary Screen:
 sbatch src/studies/graph/run_graph02_supplementary.slurm screen
+# Equivalent alternative (submit only one of these):
+# sbatch src/studies/graph/run_graph02_supplementary.slurm full
 ```
 
 Output: outputs/graph02_supplementary_screen/<profile>/<identity>/.
