@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from .observed_patterns_v2_figures import LABELS, COLORS
+from .observed_patterns_v2 import validate_pattern_inputs
 from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import (
     attach_context, fixed_groups, observations, read_table, sha256,
 )
@@ -90,6 +91,8 @@ def write_interactive_report(df, audit, sequence, directory, *, input_paths=None
                     context = table
                 else:
                     registry = table
+    if "step10" in inputs and "step11" in inputs:
+        df, _ = validate_pattern_inputs(read_table(inputs["step10"]), read_table(inputs["step11"]))
     payload = make_payload(df, audit, sequence, context=context, registry=registry, origin=origin)
     directory = Path(directory)
     # Separate compact visualization data from the HTML. No calendar dates, episode
