@@ -314,7 +314,7 @@ def run(args, reference_loader=reference):
         snapshot[args.parent_run_dir / 'run_manifest.json'] = parent_sha
         snapshot.update({args.parent_run_dir / name: sha for name, sha in parent['artifact_sha256'].items()})
         parent_decision = focused.read_json(args.parent_run_dir / 'graph03a_decision.json')
-        if args.resume_from in ('null', 'interpretation'):
+        if args.review is not None:
             gate = 'gate1' if args.resume_from == 'null' else 'gate3'
             review, checked = review_document(args.review, args.review_key, args.review_key_sha256, gate, parent_sha, parent)
             snapshot.update(checked)
@@ -370,7 +370,7 @@ def run_phases(args, model, mfa, observed, ds, protocol, cfg, directory, run_id,
     ids = model.panel.bundle.values.index
     tie = tie_ranks(ids, ids, cfg['seed'])
     start = args.resume_from or 'missingness'
-    stop = args.stop_after or ('stability' if args.profile == 'smoke' or args.resume_from == 'null' else start)
+    stop = args.stop_after or ('interpretation' if start == 'interpretation' else 'stability')
     technical = args.profile == 'smoke' or args.technical_only
     tables = {}
     scope = list(FAMILIES)
@@ -380,7 +380,7 @@ def run_phases(args, model, mfa, observed, ds, protocol, cfg, directory, run_id,
             previous = pd.read_csv(args.parent_run_dir / f'{name}.csv', float_precision='round_trip')
             previous = previous.loc[previous.status.ne('NOT_RUN_GATE_BLOCKED')]
             tables[name] = previous.astype(object).where(previous.notna(), None).to_dict('records')
-        for key in ('gate1', 'gate2', 'gate3', 'limitations', 'scope'):
+        for key in ('gate1', 'gate1_basis', 'gate2', 'gate3', 'limitations', 'scope'):
             if key in parent_decision:
                 decision[key] = parent_decision[key]
         scope = decision.get('scope', scope)
@@ -388,20 +388,26 @@ def run_phases(args, model, mfa, observed, ds, protocol, cfg, directory, run_id,
         decision['limitations'] = list(dict.fromkeys([*decision['limitations'], 'NOT_ESTIMABLE_DESIGN_METADATA']))
     phase = start
     if start == 'missingness':
+        print('GRAPH03A MISSINGNESS', flush=True)
         tables.update(gate1_tables(model, mfa, ds, observed, protocol, tie, cfg, args.profile,
                                    checkpoints(directory, run_id, 'missingness')))
         decision.update(gate1='TECHNICAL_ONLY' if technical else 'AWAITING_OBSERVATION_REVIEW',
                         status='SMOKE_ONLY' if args.profile == 'smoke' else 'AWAITING_OBSERVATION_REVIEW')
-        if args.profile == 'screen' or stop == 'missingness':
+        if stop == 'missingness':
             return decision, tables, phase
-    if start == 'null':
-        scope = review['scope']
-        decision.update(gate1=review['decision'], scope=scope)
-        if review['decision'] != 'CONTINUE_EXPLORATORY':
-            decision.update(status='COMPLETE_WITH_LIMITATIONS', limitations=[*decision['limitations'], review['decision']])
-            return decision, tables, phase
+    if start in ('missingness', 'null') and not technical:
+        if review is not None:
+            scope = review['scope']
+            decision.update(gate1=review['decision'], gate1_basis='OPTIONAL_SIGNED_REVIEW', scope=scope)
+            if review['decision'] != 'CONTINUE_EXPLORATORY':
+                decision.update(status='COMPLETE_WITH_LIMITATIONS', limitations=[*decision['limitations'], review['decision']])
+                return decision, tables, phase
+        else:
+            decision.update(gate1='CONTINUE_EXPLORATORY', gate1_basis='UNSIGNED_EXPLORATORY_EXECUTION', scope=scope)
+            decision['limitations'] = list(dict.fromkeys([*decision['limitations'], 'OBSERVATION_REVIEW_NOT_CERTIFIED']))
     if start in ('missingness', 'null'):
         phase = 'null'
+        print('GRAPH03A STRUCTURAL_NULL', flush=True)
         results, gate2 = null_stage(model, mfa, ds, protocol, tie, cfg, args.profile,
                                     checkpoints(directory, run_id, 'null'))
         tables.update(results)
@@ -418,6 +424,7 @@ def run_phases(args, model, mfa, observed, ds, protocol, cfg, directory, run_id,
             return decision, tables, phase
     if start != 'interpretation':
         phase = 'stability'
+        print('GRAPH03A STABILITY', flush=True)
         gate2 = decision['gate2']
         dimensional = gate2['R2_MFA']
         q = (dimensional.get('q_null') or 0) if dimensional['status'] in CANDIDATES else 0
@@ -431,9 +438,27 @@ def run_phases(args, model, mfa, observed, ds, protocol, cfg, directory, run_id,
                               'AWAITING_ROBUSTNESS_REVIEW' if any(
                                   r['status'] == 'AWAITING_ROBUSTNESS_REVIEW' for r in decision['gate3'].values())
                               else 'COMPLETE_WITH_LIMITATIONS')
+        if not technical:
+            # Export numerical candidate summaries, not an adjudication of robustness.
+            allowed = [rep for rep in scope if decision['gate3'].get(rep, {}).get('status') == 'AWAITING_ROBUSTNESS_REVIEW'
+                       and gate2[rep]['status'] != 'CLINICAL_QC_REVIEW']
+            if allowed:
+                rows = contributions(model, mfa, ds, ids, tie, cfg, allowed, q)
+                tables['feature_contribution'] = [dict(row, interpretation_status='EXPLORATORY_UNADJUDICATED') for row in rows]
+                decision['limitations'] = list(dict.fromkeys([*decision['limitations'], 'ROBUSTNESS_NOT_ADJUDICATED']))
     else:
         if technical or decision['gate1'] != 'CONTINUE_EXPLORATORY':
             raise ValueError('INTERPRETATION_GATE1_BLOCKED')
+        if review is None:
+            # No signature is necessary to inspect exploratory numerical results.
+            allowed = [rep for rep in scope if decision['gate3'].get(rep, {}).get('status') == 'AWAITING_ROBUSTNESS_REVIEW'
+                       and decision['gate2'][rep]['status'] != 'CLINICAL_QC_REVIEW']
+            q = decision['gate2']['R2_MFA'].get('q_null') or 0
+            rows = contributions(model, mfa, ds, ids, tie, cfg, allowed, q)
+            tables['feature_contribution'] = [dict(row, interpretation_status='EXPLORATORY_UNADJUDICATED') for row in rows]
+            decision['limitations'] = list(dict.fromkeys([*decision['limitations'], 'ROBUSTNESS_NOT_ADJUDICATED']))
+            decision['status'] = 'AWAITING_ROBUSTNESS_REVIEW' if allowed else 'COMPLETE_WITH_LIMITATIONS'
+            return decision, tables, phase
         allowed = []
         for rep, status in review['decisions'].items():
             previous = decision['gate3'].get(rep, {})

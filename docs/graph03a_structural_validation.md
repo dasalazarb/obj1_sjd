@@ -31,8 +31,8 @@ Los argumentos opcionales `--protocol-metadata CSV --protocol-sha256 SHA256` adm
 
 ```bash
 cd /data/salazarda/data/obj1_sjd
-git fetch origin
-git switch --track origin/graph03a-structural-geometry  # primera vez tras publicarse la rama
+git switch main
+git pull --ff-only origin main
 PY=/usr/local/Anaconda/envs/py3.10/bin/python
 unset PYTHONHOME
 umask 077
@@ -45,7 +45,7 @@ export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
   tests/test_graph02_supplementary_screen.py -q
 mkdir -p logs
 sbatch src/studies/graph/run_graph03a.slurm smoke
-sbatch src/studies/graph/run_graph03a.slurm screen --stop-after missingness
+sbatch src/studies/graph/run_graph03a.slurm screen
 sacct --starttime 2026-12-03T00:00:00 --name=graph03a \
   --format=JobID,JobName%25,State,Elapsed,MaxRSS,ExitCode
 ```
@@ -56,24 +56,20 @@ El Smoke de Biowulf utiliza la referencia restringida y produce `SMOKE_ONLY`. Pa
 
 La carpeta es `outputs/graph03a_structural_geometry/<profile>/<run_id>/`. Cada fase hija se vincula al manifiesto padre y a sus hashes de evidencia. El manifiesto separa `execution_status` del estado científico. Una ejecución técnicamente correcta con resultado negativo o en revisión sale con código 0. Un preflight bloqueado o un fallo técnico sale con código distinto de cero.
 
-1. Screen termina por defecto en `AWAITING_OBSERVATION_REVIEW`. Revise `missingness_audit.csv`, `geometry_mask_association.csv`, `mask_prediction_cv.csv`, `artificial_masking_results.csv`, los denominadores de soporte y las limitaciones de diseño.
-2. Complete una copia del template de revisión fuera de la carpeta de evidencia. Use el SHA-256 del `run_manifest.json` padre como `parent_manifest_sha256` y copie `config_sha256` y `evidence_sha256` desde el manifiesto. Incluya ID de revisión, autor, fecha ISO, justificación, decisión y alcance por familia. El revisor autorizado debe firmar los bytes exactos en un archivo adyacente `<review>.sig`. Obtenga la clave pública confiable y su SHA-256 por el canal institucional de revisión.
-3. Continúe el null únicamente con `CONTINUE_EXPLORATORY`. Las decisiones de suspender, restringir o solicitar evidencia cierran esa rama de ejecución. Una restricción metodológica exige repetir auditoría y null en el protocolo nuevo.
+Screen ejecuta la auditoría, N0 (y N1 si existe metadata verificable) y estabilidad si hay candidatos bajo el null, sin firma ni revisión manual obligatoria para calcular los resultados exploratorios. Registra `UNSIGNED_EXPLORATORY_EXECUTION` y `OBSERVATION_REVIEW_NOT_CERTIFIED`; no adjudica robustez automáticamente. Si el null no respalda ninguna familia, termina sin promoverla. Los candidatos con suficiente éxito técnico pueden producir contribuciones numéricas etiquetadas `EXPLORATORY_UNADJUDICATED`; no son dimensiones clínicas validadas. Los candidatos con QC clínico pendiente no se interpretan automáticamente.
 
 ```bash
-sbatch src/studies/graph/run_graph03a.slurm screen --resume-from null --stop-after null \
-  --parent-run-dir "$GRAPH03A_MISSINGNESS_RUN" --review "$GRAPH03A_GATE1_REVIEW" \
-  --review-key "$GRAPH03A_REVIEW_PUBLIC_KEY" --review-key-sha256 "$GRAPH03A_REVIEW_KEY_SHA256"
-sbatch src/studies/graph/run_graph03a.slurm screen --resume-from stability \
-  --parent-run-dir "$GRAPH03A_NULL_RUN"
-sbatch src/studies/graph/run_graph03a.slurm screen --resume-from interpretation \
-  --parent-run-dir "$GRAPH03A_STABILITY_RUN" --review "$GRAPH03A_GATE3_REVIEW" \
-  --review-key "$GRAPH03A_REVIEW_PUBLIC_KEY" --review-key-sha256 "$GRAPH03A_REVIEW_KEY_SHA256"
+sbatch src/studies/graph/run_graph03a.slurm screen
+# Opcional: ejecutar por etapas, sin firmas.
+sbatch src/studies/graph/run_graph03a.slurm screen --stop-after missingness
+sbatch src/studies/graph/run_graph03a.slurm screen --resume-from null --parent-run-dir "$GRAPH03A_MISSINGNESS_RUN"
 ```
+
+El contrato de identidad incluye código, configuración y entradas. Una ejecución previa al cambio de workflow no se reutiliza como padre: ejecute un Screen nuevo. La firma histórica permanece disponible únicamente como adjudicación opcional y separada, nunca como condición para obtener los análisis exploratorios.
 
 En `graph03a_decision.json`, Gate 2 informa el estado de cada familia y los resultados separados de N0/N1. `NULL_COMPATIBLE` describe el resultado bajo el null preespecificado. `INCONCLUSIVE_NULL_INCOMPLETE` bloquea la confirmación en esa familia. `INSUFFICIENT_SUPPORT` refleja cobertura o disponibilidad insuficiente. `DESIGN_SENSITIVE` y el N1 no estimable limitan afirmaciones sobre independencia del protocolo.
 
-Gate 3 incluye denominadores por conjunto de refits. En el documento firmado use `decisions` indexado por familia, con una decisión de estabilidad, sensibilidad o evidencia insuficiente. Incluya la familia en `clinical_qc_reviewed` solo si el QC clínico se adjudicó expresamente. Las contribuciones se activan por familia tras verificar las tres fases. El informe local usa agregados filtrados. Aplique revisión institucional de disclosure antes de compartir HTTP, HTML, CSV o figuras. Los resultados y checkpoints son internos y el launcher no exporta archivos ni abre conexiones externas.
+Gate 3 incluye denominadores por conjunto de refits. Si se realiza la adjudicación firmada opcional, use `decisions` indexado por familia, con una decisión de estabilidad, sensibilidad o evidencia insuficiente. Incluya la familia en `clinical_qc_reviewed` solo si el QC clínico se adjudicó expresamente. Las contribuciones numéricas exploratorias se generan por familia tras el null y el éxito técnico de estabilidad; su validación clínica sigue pendiente. El informe local usa agregados filtrados. Aplique revisión institucional de disclosure antes de compartir HTTP, HTML, CSV o figuras. Los resultados y checkpoints son internos y el launcher no exporta archivos ni abre conexiones externas.
 
 ## Verificación
 

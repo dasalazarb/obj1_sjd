@@ -171,3 +171,50 @@ def test_screen_stops_at_gate_then_accepts_signed_resume(tmp_path, monkeypatch):
             assert pd.read_csv(child / 'mask_prediction_cv.csv').r2.iloc[0] == .2
     finally:
         os.umask(old)
+
+
+def test_screen_runs_unsigned_by_default_and_keeps_null_gate(tmp_path, monkeypatch):
+    import os
+    pipeline = import_module('src.studies.graph.stage03.dimensional.d03_pipeline')
+    old = os.umask(0o077)
+    try:
+        args = cli.parse_args(['--profile', 'screen', '--output-dir', str(tmp_path)])
+        monkeypatch.setattr(pipeline, 'gate1_tables', lambda *a: dict(mask_prediction_cv=[dict(fold=0, status='COMPLETE', r2=.2)]))
+        monkeypatch.setattr(pipeline, 'null_stage', lambda *a: ({}, {rep: dict(status='NULL_COMPATIBLE', q_null=0) for rep in ('R2_MFA', 'R3_OBS')}))
+        def unexpected(*args):
+            raise AssertionError('Null-compatible families must not run candidate stability')
+        monkeypatch.setattr(pipeline, 'stability_stage', unexpected)
+        with threadpool_limits(limits=1):
+            assert run(args, synthetic_reference) == 0
+        directory, = (tmp_path / 'screen').iterdir()
+        decision = json.loads((directory / 'graph03a_decision.json').read_text())
+        manifest = json.loads((directory / 'run_manifest.json').read_text())
+        assert manifest['phase'] == 'null'
+        assert decision['gate1'] == 'CONTINUE_EXPLORATORY'
+        assert decision['gate1_basis'] == 'UNSIGNED_EXPLORATORY_EXECUTION'
+        assert decision['status'] == 'NO_STRUCTURAL_CANDIDATE'
+        assert decision['graph03b_authorized'] is False
+    finally:
+        os.umask(old)
+
+
+def test_unsigned_candidate_reaches_stability_without_auto_promotion(tmp_path, monkeypatch):
+    import os
+    pipeline = import_module('src.studies.graph.stage03.dimensional.d03_pipeline')
+    old = os.umask(0o077)
+    try:
+        args = cli.parse_args(['--profile', 'screen', '--output-dir', str(tmp_path)])
+        monkeypatch.setattr(pipeline, 'gate1_tables', lambda *a: {})
+        monkeypatch.setattr(pipeline, 'null_stage', lambda *a: ({}, {'R2_MFA': dict(status='STRUCTURAL_CANDIDATE', q_null=1), 'R3_OBS': dict(status='NULL_COMPATIBLE', q_null=None)}))
+        monkeypatch.setattr(pipeline, 'stability_stage', lambda *a: dict(fit_manifest=[], subspace_stability=[], neighborhood_stability=[]))
+        monkeypatch.setattr(pipeline, 'gate3_status', lambda *a: {'R2_MFA': dict(status='AWAITING_ROBUSTNESS_REVIEW', experiments=[]), 'R3_OBS': dict(status='NOT_RUN_GATE_BLOCKED', experiments=[])})
+        with threadpool_limits(limits=1):
+            assert run(args, synthetic_reference) == 0
+        directory, = (tmp_path / 'screen').iterdir()
+        decision = json.loads((directory / 'graph03a_decision.json').read_text())
+        assert decision['status'] == 'AWAITING_ROBUSTNESS_REVIEW'
+        assert decision['gate3']['R2_MFA']['status'] == 'AWAITING_ROBUSTNESS_REVIEW'
+        assert decision['graph03b_authorized'] is decision['clinical_release'] is False
+        assert pd.read_csv(directory / 'feature_contribution.csv').interpretation_status.eq('EXPLORATORY_UNADJUDICATED').all()
+    finally:
+        os.umask(old)

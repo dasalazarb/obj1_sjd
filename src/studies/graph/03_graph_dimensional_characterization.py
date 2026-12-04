@@ -35,18 +35,16 @@ def parse_args(argv=None):
     for key, default in DEFAULTS.items():
         parser.add_argument('--' + key.replace('_', '-'), type=Path, default=default)
     args = parser.parse_args(argv)
-    needs_review = args.resume_from in ('null', 'interpretation')
+    # Signed adjudication remains optional; exploratory computation needs no signature.
     review_set = (args.review, args.review_key, args.review_key_sha256)
     if bool(args.resume_from) != bool(args.parent_run_dir):
         parser.error('--resume-from and --parent-run-dir must be supplied together')
-    if (needs_review and not all(review_set)) or (not needs_review and any(review_set)):
-        parser.error('Resuming null or interpretation requires --review, --review-key and --review-key-sha256')
+    if any(review_set) and (not all(review_set) or args.resume_from not in ('null', 'interpretation')):
+        parser.error('Optional signed review requires all three review arguments and null/interpretation resume')
     if args.preflight_only and (args.resume_from or args.stop_after):
         parser.error('--preflight-only cannot be combined with phase controls')
     if args.resume_from and args.profile == 'smoke':
         parser.error('Smoke is a technical run and uses its own checkpoints')
-    if args.profile == 'screen' and not args.resume_from and args.stop_after not in (None, 'missingness'):
-        parser.error('Screen starts at missingness before review')
     if args.resume_from and args.stop_after and STAGES.index(args.stop_after) < STAGES.index(args.resume_from):
         parser.error('--stop-after cannot precede --resume-from')
     if args.resume_from == 'interpretation' and args.technical_only:

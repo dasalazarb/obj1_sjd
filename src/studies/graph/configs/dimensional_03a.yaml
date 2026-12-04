@@ -52,9 +52,9 @@ masking:
   smoke_repeats: 2
   no_refit_for_mask_only_projection: true
 review:
-  gate1: investigator_review_required
+  gate1: exploratory_execution_no_signature
   gate2: technical_and_null_eligibility
-  gate3: investigator_review_required
+  gate3: scientific_review_after_exploratory_outputs
   no_automatic_promotion: true
 association:
   folds: 5
