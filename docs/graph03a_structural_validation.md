@@ -27,7 +27,7 @@ Los argumentos opcionales `--protocol-metadata CSV --protocol-sha256 SHA256` adm
 - Gate 3 exige una tasa de éxito técnico de al menos 95% por conjunto y revisión de la evidencia por familia. Los ángulos principales usan scores centrados de los mismos pacientes. El informe trata cambios de la métrica de variables como una limitación de comparabilidad. La presentación de un eje firmado después de Gate 3 aplica una separación relativa operativa de 5% frente a eigenvalues adyacentes.
 - Esta propuesta requiere revisión de los pisos Gower, cobertura, multiplicidad, tamaños de permutación y draws, criterios de Gate 1/Gate 3 y alcance de cualquier afirmación sobre diseño antes de una interpretación de Screen. Los tamaños y umbrales están congelados en `configs/dimensional_03a.yaml`. Una modificación metodológica requiere una revisión versionada del protocolo.
 
-## Biowulf
+## HPC
 
 ```bash
 cd /data/salazarda/data/obj1_sjd
@@ -50,7 +50,7 @@ sacct --starttime 2026-12-03T00:00:00 --name=graph03a \
   --format=JobID,JobName%25,State,Elapsed,MaxRSS,ExitCode
 ```
 
-El Smoke de Biowulf utiliza la referencia restringida y produce `SMOKE_ONLY`. Para un chequeo aislado de acceso y replay, agregue `--preflight-only`. Consulte `logs/graph03a_<jobid>.out` y `.err` para el estado y la ruta del run. El job solicita inicialmente una CPU, 32 GB y 48 h según el launcher suplementario. Mida RSS y tiempo efectivos del Smoke antes de ajustar los recursos.
+El Smoke de HPC utiliza la referencia restringida y produce `SMOKE_ONLY`. Para un chequeo aislado de acceso y replay, agregue `--preflight-only`. Consulte `logs/graph03a_<jobid>.out` y `.err` para el estado y la ruta del run. El job solicita inicialmente una CPU, 32 GB y 48 h según el launcher suplementario. Mida RSS y tiempo efectivos del Smoke antes de ajustar los recursos.
 
 ## Handoff de fases
 
@@ -73,4 +73,4 @@ Gate 3 incluye denominadores por conjunto de refits. Si se realiza la adjudicaci
 
 ## Verificación
 
-Las pruebas sintéticas cubren el replay algebraico de Gower, el ajuste MFA y las proyecciones, máscaras y marginales de los nulls, p-values de permutación, kNN, ángulos principales, firma de revisión, checkpoints y Smoke con el flujo de análisis. El Smoke restringido y el Screen dependen de los artefactos congelados y del entorno BioWulf. No use el resultado sintético para inferir propiedades de la cohorte clínica.
+Las pruebas sintéticas cubren el replay algebraico de Gower, el ajuste MFA y las proyecciones, máscaras y marginales de los nulls, p-values de permutación, kNN, ángulos principales, firma de revisión, checkpoints y Smoke con el flujo de análisis. El Smoke restringido y el Screen dependen de los artefactos congelados y del entorno HPC. No use el resultado sintético para inferir propiedades de la cohorte clínica.

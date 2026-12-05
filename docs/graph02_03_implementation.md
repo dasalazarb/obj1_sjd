@@ -84,7 +84,7 @@ labels. The additional repeated-discovery effect distribution is an empirical
 sensitivity analysis, not a confirmatory confidence interval. No external clinical
 validation or clinical-release approval is inferred from technical resampling.
 
-Real Biowulf source preflight, domain/assay approval, manuscript Results with real
+Real HPC source preflight, domain/assay approval, manuscript Results with real
 numbers, and a final real-data run require that infrastructure and its reviewed
 sources. They are not replaced by the synthetic CI fixture. No patient-level
 artifacts or real-data logs are committed.
@@ -96,4 +96,4 @@ selection passed 23 tests, including the additional future-measurement-date and
 clinical-unit/anchor-role gates. All three zero-argument entrypoints were exercised
 against synthetic Pharma00 outputs. Synthetic Mapper PNGs were visually checked
 for node support, actual nerve edges, reference-matched colors, and uncovered
-patients. `git diff --check` passed. No real Biowulf run was performed.
+patients. `git diff --check` passed. No real HPC run was performed.

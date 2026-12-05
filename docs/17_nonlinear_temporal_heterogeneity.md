@@ -385,7 +385,7 @@ Revision validation (2026-10-29): see the [C_RELAXED_SUPPORT_V1 software QC repo
 V3 acceptance coverage and numerical V2 compatibility are recorded in
 [the V3 software validation report](17_temporal_spline_v3_validation.md). Clinical
 recovery of the previously reported 23 + 7 A-only outcomes is pending execution
-on identical authorized inputs in Biowulf; synthetic QC cannot certify that count.
+on identical authorized inputs in HPC; synthetic QC cannot certify that count.
 
 ## Global longitudinal validation supplement (`validation_global_v1`)
 

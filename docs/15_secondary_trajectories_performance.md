@@ -164,12 +164,12 @@ host and repetitions for a production capacity decision.
 
 The full two-threshold PNG run wrote 38 figures: 349.09 → 53.12 seconds (6.57×); peak RSS 653.2 → 451.3 MiB. All 16 CSVs (including QC, with PNG hashes excluded) matched at the stated tolerances. The residual runtime is mostly figure layout and PNG encoding.
 
-Canonical/Biowulf performance is **not measured**. Rendering and 250-DPI PNG
+Canonical/HPC performance is **not measured**. Rendering and 250-DPI PNG
 encoding remain a material cost once analysis becomes inexpensive. No synthetic
 speedup is a promise for the real cohort. No production Step 10/11/13 inputs were
 regenerated, and no canonical Step 15 bundle was published as part of this change.
 
-For Biowulf, use the existing authenticated products and unchanged commands:
+For HPC, use the existing authenticated products and unchanged commands:
 
 ```bash
 PY=/usr/local/Anaconda/envs/py3.10/bin/python

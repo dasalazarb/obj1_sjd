@@ -108,7 +108,7 @@ No changes were made to Steps 10/11/13/15/16 or upstream artifacts.
 
 The reported 23 A-only outcomes at ±3 and 7 at ±5 cannot be certified by synthetic
 runs. After review/integration and an institutional pull, run the default command
-inside Biowulf with the identical authorized freeze and a new V3 output root.
+inside HPC with the identical authorized freeze and a new V3 output root.
 Verify per-outcome shared support, QC PASS, and all 30 recovered A outcomes there.
 Do not export individual records or overwrite V1/V2. Compare all C3/C4 outcomes
 and failure causes, regardless of p/q, with separate exploratory BH denominators.

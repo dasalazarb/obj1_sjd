@@ -85,7 +85,7 @@ def concatenate(frames, columns):
 
 
 def source_code_hashes(source_files, project_root):
-    """Record source identities using canonical paths (supports Biowulf /data aliases)."""
+    """Record source identities using canonical paths (supports HPC /data aliases)."""
     canonical_root = Path(project_root).resolve()
     return {
         str(Path(path).resolve().relative_to(canonical_root)): sha256(path)
@@ -154,7 +154,7 @@ def _run(args, cleanup, runtime):
             raise ContractError("missing explicit "+role)
     input_hashes = {role: dict(path=str(p), sha256=sha256(p)) for role, p in inputs.items()}
     # Check code provenance before expensive rendering: /data and /vf/users
-    # can refer to the same Biowulf directory but differ as lexical paths.
+    # can refer to the same HPC directory but differ as lexical paths.
     source_files = [Path(__file__), *ROOT.glob("src/block_A/_internal/_15_secondary_trajectories_by_essdai_pattern/*.py")]
     source_sha256 = source_code_hashes(source_files, ROOT)
     code_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()

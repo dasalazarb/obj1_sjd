@@ -14,7 +14,7 @@ La V2 de `obj1_sjd` publica la tabla clínica Effective y sus sidecars tipados d
 
 La armonización usa los archivos existentes de Step 10 y lee el Parquet opcional de mediciones. Los sidecars de disponibilidad temporal conservan la procedencia de la observación. Solo registran disponibilidad por episodio cuando la evidencia documenta una fecha compatible con el ancla.
 
-## Entorno aislado y Biowulf
+## Entorno aislado y HPC
 
 Usa Python 3.12 y un directorio autorizado de transferencia con los modelos y metadatos permitidos. `requirements.lock` se verificó con pruebas de CPU. `requirements-gpu.resolved.lock` fija la resolución Linux x86-64 de vLLM, Torch, Transformers y Harmony. La asignación Slurm y la compatibilidad CUDA/MXFP4 necesitan el smoke del job en el hardware destino. El modelo GPT-OSS se carga exclusivamente desde los pesos locales configurados.
 
@@ -143,7 +143,7 @@ El progreso usa unidades de trabajo reproducibles a partir de los segmentos orig
 
 ### Cierre operativo V2
 
-Desde la raíz del repositorio autorizado en Biowulf, con recursos ya preparados, ejecuta:
+Desde la raíz del repositorio autorizado en HPC, con recursos ya preparados, ejecuta:
 
 ```bash
 sbatch src/semantic_harmonization/run_harmonization.sbatch

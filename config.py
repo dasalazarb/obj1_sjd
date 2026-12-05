@@ -25,7 +25,7 @@ from typing import Optional
 
 # ── Rutas ─────────────────────────────────────────────────────────────────────
 
-# Ajustar DATA_DIR a la ubicación real del dataset en Biowulf
+# Ajustar DATA_DIR a la ubicación real del dataset en HPC
 DATA_DIR = Path("data/raw")
 OUT_DIR  = Path("outputs")
 OUT_DIR.mkdir(parents=True, exist_ok=True)

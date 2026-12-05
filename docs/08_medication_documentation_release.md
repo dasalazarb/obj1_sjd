@@ -14,7 +14,7 @@ This is a separately invoked protected export, not a replacement for the Step 08
 - OMOP CDM keeps order and exposure provenance, allows unmapped source vocabulary rather than forcing erroneous concepts, and only constructs medication eras after specifying exposure-end and gap assumptions; see https://ohdsi.github.io/CommonDataModel/cdm54.html.
 - NLM RxNorm gives ingredient, form, strength, and brand normalization but does not cover all supplements, devices, or ambiguous descriptions: https://www.nlm.nih.gov/research/umls/rxnorm/overview.html.
 
-## Run (Biowulf)
+## Run (HPC)
 
 ```bash
 cd /data/salazarda/data/obj1_sjd

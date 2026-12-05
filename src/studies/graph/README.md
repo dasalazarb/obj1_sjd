@@ -58,7 +58,7 @@ Revisa `02_baseline_selection.csv`, `02_graph_baseline_raw.csv`,
 `02_graph_release_manifest.json` en el directorio de Graph02. Los artefactos con
 identificadores o mediciones clínicas se conservan en el entorno autorizado.
 
-## Graph03 sobre el release congelado en Biowulf
+## Graph03 sobre el release congelado en HPC
 
 ```bash
 python src/studies/graph/03_graph_community_characterization.py --preflight-only
@@ -334,7 +334,7 @@ La CI utiliza únicamente fuentes sintéticas. Los CSV de pacientes, nodos,
 coasignación y réplicas permanecen bajo `outputs/` ignorado por Git, dentro de la
 infraestructura clínica autorizada; no se publican en GitHub. La aprobación del
 mapa clínico, la comprobación de fechas/unidades reales y la ejecución definitiva
-en Biowulf siguen dependiendo de fuentes y revisión clínica reales.
+en HPC siguen dependiendo de fuentes y revisión clínica reales.
 
 Ver [inventario y límites de implementación](../../../docs/graph02_03_implementation.md).
 
@@ -486,7 +486,7 @@ cobertura. C0 describe una región central exploratoria de la cohorte.
 
 ## Frozen Screen demographic sensitivity
 
-Run from the repository root on Biowulf with the frozen Screen release and its
+Run from the repository root on HPC with the frozen Screen release and its
 original Effective source available. The preflight verifies the release,
 cohort, fixed panel, and reference lens and Mapper replay. The full command
 adds the single demographic ablation and the independent original-C0

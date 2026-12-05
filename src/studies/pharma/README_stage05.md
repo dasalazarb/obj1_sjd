@@ -1,6 +1,6 @@
 # Pharma 05 · Clinical and Translational Evidence
 
-Ejecuta ambos comandos desde la raíz de `obj1_sjd` en el entorno de análisis de Biowulf.
+Ejecuta ambos comandos desde la raíz de `obj1_sjd` en el entorno de análisis de HPC.
 
 ```bash
 python src/studies/pharma/05_pharma_deck_evidence.py
@@ -19,7 +19,7 @@ La ejecución usa `config_stage05.yaml` y `05_pharma_mapping.json`. Hereda semil
 
 Si los productores solo publicaron en subdirectorios semánticos, el responsable de upstream debe publicar los archivos canónicos coherentes antes de ejecutar Pharma 05. Un archivo con el nombre esperado puede seguir siendo incompatible. Preflight exige que el hash de Pharma 00 identifique el master efectivo, verifica los hashes disponibles, comprueba las claves de pacientes y episodios, y recalcula disponibilidad, soporte y escalado de Pharma 01–03. El refit de riesgo coteja los coeficientes publicados con la misma muestra y diseño. Las fuentes legadas sin manifiesto quedan identificadas en QC.
 
-Step 10 ordena episodios por fecha y número de visita canónico. Se auditan los episodios de igual fecha y las adyacencias que tocan visitas no clasificables. Se conservan únicamente intervalos canónicos de duración positiva cuyas dos visitas son clasificables. La cohorte basal usa exclusivamente la bandera clínica. Las diferencias con el primer Pop clasificable y con Step 11 se cuantifican por claves internas cuando hay referencia. La discrepancia histórica 148/159 requiere verificar el universo y las claves de ambos conteos en Biowulf.
+Step 10 ordena episodios por fecha y número de visita canónico. Se auditan los episodios de igual fecha y las adyacencias que tocan visitas no clasificables. Se conservan únicamente intervalos canónicos de duración positiva cuyas dos visitas son clasificables. La cohorte basal usa exclusivamente la bandera clínica. Las diferencias con el primer Pop clasificable y con Step 11 se cuantifican por claves internas cuando hay referencia. La discrepancia histórica 148/159 requiere verificar el universo y las claves de ambos conteos en HPC.
 
 ## Mapeos y alcance
 
@@ -34,7 +34,7 @@ Step 10 ordena episodios por fecha y número de visita canónico. Se auditan los
 | Muerte y cutoff administrativo | Desactivados en la configuración recibida. Se necesita una fuente confirmada con fecha para activar la incidencia acumulada con Aalen–Johansen. |
 | Inventario CTDB | Opcional y restringido. Ruta `data/restricted/pharma/ctdb_specimen_inventory.parquet`, reservada para un inventario autorizado. Requiere clave de episodio y de espécimen, fecha de toma, tipo, preservación, fecha de inventario y disponibilidad observada en esa fecha. `aliquot_id` habilita el conteo de alícuotas. El QC registra ausencia sin generar ceros. El denominador HV requiere un universo autorizado aparte. |
 
-Se documentan mapeos presentes, ausentes, unidades y exclusiones temporales en el preflight y el inventario agregado. La verificación del código revisa los productores y contratos. La verificación de qué columnas opcionales están presentes y llenas en la cohorte requiere los insumos de Biowulf.
+Se documentan mapeos presentes, ausentes, unidades y exclusiones temporales en el preflight y el inventario agregado. La verificación del código revisa los productores y contratos. La verificación de qué columnas opcionales están presentes y llenas en la cohorte requiere los insumos de HPC.
 
 ## Estimandos y esquemas de tablas
 

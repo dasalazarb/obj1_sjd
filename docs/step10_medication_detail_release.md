@@ -22,7 +22,7 @@ The master and scientific context keep a single row per authoritative Step 00 cl
 - `meddoc__medication_names` uses only `ingredient_canonical` (not unreviewed raw names) so records with unknown/unmapped names will be counted but may not appear in the name list. It does not preserve multiplicity; consult the protected detail and count columns.
 - `meddoc__n_high_exact_identity_documents` is a legacy name for **high_exact drug-classification confidence**, not independently confirmed patient identity; its interpretation must not be overstated.
 
-## Run in Biowulf
+## Run in HPC
 
 ```bash
 cd /vf/users/salazarda/data/obj1_sjd

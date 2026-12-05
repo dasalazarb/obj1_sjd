@@ -21,7 +21,7 @@ python -m pytest -q \
 Resultado final: **170 passed**, dos advertencias de deprecación de timedelta
 preexistentes en un fixture. Los archivos Python modificados pasan compilación y
 parseo con la gramática Python 3.10. `git diff --check` pasa. El intérprete local
-es Python 3.12; no se afirma haber ejecutado el Python real de Biowulf.
+es Python 3.12; no se afirma haber ejecutado el Python real de HPC.
 
 Cobertura de regresiones: inventario sintético de 485 columnas / 177 stems;
 12 PRO y 96 EXT; nombres compuestos; Schirmer derecho/izquierdo/mínimo;
@@ -103,7 +103,7 @@ se conserva aunque no alcance 80% de varianza; los datos de consola lo muestran.
 
 ## Límites para el run real
 
-Se debe reperfilar el parquet real en Biowulf y revisar denominadores, fuentes,
+Se debe reperfilar el parquet real en HPC y revisar denominadores, fuentes,
 unidades, covariación y exclusiones antes de presentar resultados. Las cifras
 497/159/485/177 del documento son referencias informativas, nunca condiciones
 hardcodeadas. El inventario de 485 columnas de la prueba valida la forma del

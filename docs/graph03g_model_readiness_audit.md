@@ -4,7 +4,7 @@
 > Los comandos de esta guía corresponden al tag de recuperación indicado en el
 > [archivo N3](../old/graph03_n3/README.md).
 
-En Biowulf, ejecute el comando con los resultados canónicos de Graph02, Graph03 y Graph03e disponibles.
+En HPC, ejecute el comando con los resultados canónicos de Graph02, Graph03 y Graph03e disponibles.
 
 ```bash
 /usr/local/Anaconda/envs/py3.10/bin/python \

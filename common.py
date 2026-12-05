@@ -12,7 +12,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 
 # Authoritative upstream repository.  The environment override keeps Step 00
-# portable while retaining the standard Biowulf location as its default.
+# portable while retaining the standard HPC location as its default.
 EDA_SJD_ROOT = Path(
     os.environ.get(
         "EDA_SJD_ROOT",

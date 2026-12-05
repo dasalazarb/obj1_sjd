@@ -118,7 +118,7 @@ Las decisiones de 03e cubren protocolo, baseline y era, medición, independencia
 
 En el entorno de desarrollo, Python 3.12.14 completó las 171 pruebas de las seis suites con una advertencia de pandas en una prueba existente de resolución de runs. El modo de auditoría local sin los insumos institucionales devolvió `SOURCE_CONTRACT_NOT_READY` y escribió solo los dos informes restringidos.
 
-Biowulf y los insumos institucionales no estaban disponibles en el entorno de desarrollo. El comando de abajo usa el intérprete esperado en Biowulf y también admite el intérprete de desarrollo mediante `PY`. Los fixtures generan releases temporales, timestamps, claves y firmas exclusivamente sintéticos.
+HPC y los insumos institucionales no estaban disponibles en el entorno de desarrollo. El comando de abajo usa el intérprete esperado en HPC y también admite el intérprete de desarrollo mediante `PY`. Los fixtures generan releases temporales, timestamps, claves y firmas exclusivamente sintéticos.
 
 ```bash
 PY="${PY:-/usr/local/Anaconda/envs/py3.10/bin/python}"

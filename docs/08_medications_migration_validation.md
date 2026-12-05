@@ -1,6 +1,6 @@
 # Step 08 migration validation
 
-Validation date: **2026-10-26**. Executor: **Codex managed cloud environment, Python 3.12**, using invented fixtures only. This is not a Biowulf validation or permission to promote clinical outputs.
+Validation date: **2026-10-26**. Executor: **Codex managed cloud environment, Python 3.12**, using invented fixtures only. This is not a HPC validation or permission to promote clinical outputs.
 
 The branch starts at `origin/main` commit `64ca32b0bc4d2b37b4bf2247e41c5a3bf83d627c`. The protected source datasets, established protected HMAC key and prior clinical-run manifests were unavailable here. No real patient data were downloaded, committed or published. No canonical clinical Step 10 dataset was regenerated or overwritten.
 
@@ -60,7 +60,7 @@ The deliberately malformed order date remains visible in parsing QC; its consent
 
 Intended migration differences are removal of the bidirectional dependency and old medication counts, separate source/time evidence for names, preservation of previously unmapped names, explicit omission instead of silent absence, strict publication validation, and retention of protected source multiplicity. No baseline count is forced and no order or consent becomes verified exposure.
 
-## Protected Biowulf comparison — still pending
+## Protected HPC comparison — still pending
 
 | Check from the supplied historical baseline | Previous result | New clinical data run |
 |---|---:|---|
@@ -72,6 +72,6 @@ Intended migration differences are removal of the bidirectional dependency and o
 | Rituximab order-date relations / episodes / patients | 2 / 1 / 1 | Not executed |
 | Rituximab consent-only relations / episodes / patients | 28 / 10 / 6 | Not executed |
 
-Before promotion, an authorized operator must freeze prior manifests and input hashes, verify the established HMAC scope, run the two staged commands in `08_medications_analytic_contract.md`, inspect all source and parsing exclusions, reconcile rituximab and other count differences, and compare all nonmedication Step10 values/dtypes and episode identities. Record the actual Biowulf executor, date, code SHA, source hashes and scientific review outcome here or in a protected companion record. Do not copy rows, patient identifiers, pseudonyms, raw drug detail or keys into this repository.
+Before promotion, an authorized operator must freeze prior manifests and input hashes, verify the established HMAC scope, run the two staged commands in `08_medications_analytic_contract.md`, inspect all source and parsing exclusions, reconcile rituximab and other count differences, and compare all nonmedication Step10 values/dtypes and episode identities. Record the actual HPC executor, date, code SHA, source hashes and scientific review outcome here or in a protected companion record. Do not copy rows, patient identifiers, pseudonyms, raw drug detail or keys into this repository.
 
 The real-data acceptance gates and clinical promotion remain **open**. This commit supplies the implementation, synthetic tests and migration evidence; it does not claim a clinical data run or authorize a merge/promotion.

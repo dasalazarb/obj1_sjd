@@ -23,7 +23,7 @@ su versión ejecutable se registran en el [archivo N3](../old/graph03_n3/README.
 | `s03_n3_measurement_source.py`, `s03_n3_measurement_review.py`, `s03_n3_source_adapter.py` | Construcción firmada de la selección compartida, auditoría histórica explícita y adaptador Step01/Context con etiqueta de procedencia. |
 | `__init__.py`, `s03_characterization.py`, `s03_figure_qc.py`, `s03_incremental_value.py`, `s03_method_context.py`, `s03_n3_candidate_audit.py`, `s03_n3_incremental.py`, `s03_n3_resolution_support.py`, `s03_profiles.py`, `s03_rare_events.py`, `s03_release_reader.py`, `s03_reporting.py`, `s03_statistics.py`, `s03_uncertainty.py` | Conservan algoritmos, contratos de insumo o componentes descriptivos. |
 
-## Ejecución habitual en Biowulf
+## Ejecución habitual en HPC
 
 Desde el checkout institucional, con el entorno Python del estudio activo,
 ejecute el preflight y luego Graph03. El preflight verifica el release congelado.

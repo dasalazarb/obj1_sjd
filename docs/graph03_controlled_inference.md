@@ -24,7 +24,7 @@ alternativo. Una enmienda del estimando necesita otro contrato revisado.
 
 ## 1. Inventario sin filas clínicas
 
-En Biowulf, usando el intérprete institucional y las rutas reales:
+En HPC, usando el intérprete institucional y las rutas reales:
 
 ```bash
 BASE=/data/salazarda/data/obj1_sjd

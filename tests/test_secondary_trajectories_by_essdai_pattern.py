@@ -463,7 +463,7 @@ def test_protocol_availability_counts_each_observed_protocol_once(upstream):
 
 
 def test_source_code_hashes_normalize_symlinked_root(tmp_path):
-    """Biowulf /data and /vf/users aliases must produce the same manifest keys."""
+    """HPC /data and /vf/users aliases must produce the same manifest keys."""
     root = tmp_path / "canonical_repo"
     source = root / "src" / "block_A" / "module.py"
     source.parent.mkdir(parents=True)

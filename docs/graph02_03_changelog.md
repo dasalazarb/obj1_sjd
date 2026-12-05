@@ -16,4 +16,4 @@
   incremental associations, post-index real-time models and refit sensitivity.
 * Produce per-test estimability, PNG/PDF figures, summaries, master index and logs.
 * Add synthetic acceptance/failure tests and CI. Clinical source/map approval and
-  real Biowulf execution remain explicitly separate from synthetic validation.
+  real HPC execution remain explicitly separate from synthetic validation.

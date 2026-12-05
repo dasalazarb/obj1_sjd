@@ -36,7 +36,7 @@ Smoke creates synthetic inputs through the existing Pharma00 producer when
 called without `--input`. Screen requests three I1 draws, 25 priority
 subsamples, and a reduced Mapper grid. Full requests 20 I1 draws, 200
 subsamples for each priority configuration, and the versioned Mapper grid.
-Workers are limited to one per process. On an authorized Slurm/Biowulf checkout,
+Workers are limited to one per process. On an authorized Slurm/HPC checkout,
 activate the project environment before submission or set `GRAPH02_PYTHON` to
 its interpreter.
 
