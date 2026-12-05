@@ -2,7 +2,7 @@
 
 Approval dated 2026-12-02: frozen 19 candidates, observed median then Q3 reference, five QC domains (GLANDULAR + HISTOPATHOLOGY -> SALIVARY_GLAND for QC only), 10% maximum construct share and 1% minimum retained domain share. No inferred units; upstream censoring unchanged. Graph03 remains frozen. No automatic concentration fallback is specified.
 
-Run with the original NIH Python environment, from repository root:
+Run with the original research Python environment, from repository root:
 
 ```bash
 umask 077

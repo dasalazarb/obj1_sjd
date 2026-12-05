@@ -31,7 +31,7 @@ sbatch src/studies/graph/run_graph02_supplementary.slurm screen
 ```
 
 Output: outputs/graph02_supplementary_screen/<profile>/<identity>/.
-Do not change the commit during execution; the same submission resumes exact checkpoints. Never export internal_checkpoints. No tests or NIH job executed by this implementation change.
+Do not change the commit during execution; the same submission resumes exact checkpoints. Never export internal_checkpoints. No tests or clinical data job executed by this implementation change.
 
 ## Deduplication validation
 

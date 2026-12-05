@@ -123,7 +123,7 @@ def prepare(cfg: dict) -> dict:
     gpt = Path(paths["gpt_oss"])
     local("gpt_oss", gpt, license="Apache-2.0", url="https://github.com/openai/gpt-oss",
           parser="vLLM Harmony", **model_info(gpt, gpt=True))
-    local("codebook", Path(paths["codebook"]), license="NIH authorized local use", parser="openpyxl")
+    local("codebook", Path(paths["codebook"]), license="Institutionally authorized local use", parser="openpyxl")
     local("pharma_registry", Path(paths["pharma_registry"]), license="Repository source", parser="PyYAML")
     for name, fetch, dest in (
         ("sapbert", sapbert, Path(paths["embedding_model"])),

@@ -166,7 +166,7 @@ No establecer umbrales de similitud retrospectivamente con los resultados conoci
 
 **Edad al diagnóstico**: mantener la regla de que `age_dx` no se sustituye por edad en visita o baseline. Verificar si el insumo `11_integrated_baseline_patient_level.csv` posee una columna **real** con edad al diagnóstico bajo otro nombre autorizado; si no existe, continuar excluyéndola y registrar la carencia. No inferir ni inventar fechas/edades.
 
-**`numexpr`**: emitir recomendación de usar `numexpr >= 2.8.4` en el entorno Python 3.10 que ejecuta pandas, verificando compatibilidad de dependencias; no modificar silenciosamente el entorno NIH o paquetes de usuario sin aprobación.
+**`numexpr`**: emitir recomendación de usar `numexpr >= 2.8.4` en el entorno Python 3.10 que ejecuta pandas, verificando compatibilidad de dependencias; no modificar silenciosamente el entorno de investigación o paquetes de usuario sin aprobación.
 
 **`FutureWarning` de pandas**: antes de `pd.concat(redundancy_rows, ignore_index=True)` confirmar schema/dtypes, ignorar DataFrames realmente vacíos de forma segura y, si todos están vacíos, construir DataFrame vacío con esquema explícito. Conservar `scenario` y columnas esperadas y no perder filas de auditoría.
 

@@ -60,7 +60,7 @@ No time period or medication era is inferred. No overlapping records are dropped
 
 Default release retains **pseudonymous linked patient IDs** only. Downstream joins to clinical episodes MUST NOT rely on presumed equality of pseudonyms.
 
-ONLY in a protected, authorized NIH analysis environment and after confirming that the `patient_id` identifiers match the Step 08 source-eligibility contract:
+ONLY in a protected, authorized research analysis environment and after confirming that the `patient_id` identifiers match the Step 08 source-eligibility contract:
 
 ```bash
 /usr/local/Anaconda/envs/py3.10/bin/python src/block_A/audit/08_medications/legacy/08_build_medication_dataset.py \

@@ -29,7 +29,7 @@ After inspecting the real schema, a reviewed endpoint policy records:
 
 Column names are not inferred or approved from their spelling. Synthetic tests
 supply explicit attestations about invented records; these policies never approve
-NIH data. Multiple instruments are resolved independently. Technical repeats
+real clinical data. Multiple instruments are resolved independently. Technical repeats
 collapse only when the reviewed identity, date, endpoint value and declared
 source/instrument provenance agree. All original row references remain in the
 in-memory reconciled record. Conflicting values/dates and distinct same-day

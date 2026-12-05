@@ -33,7 +33,7 @@ pytest -q tests/test_graph_pipeline.py tests/test_graph_representation_sensitivi
 
 ## Límite de datos reales
 
-**No se ejecutó la corrida NIH real**: el entorno no contiene el dataset Step10, el bundle Pharma00 original ni el ZIP del release previo. Estado de esa validación: `NOT_ESTIMABLE / SOURCE_UNAVAILABLE`; n real no evaluado. No se regeneraron fuentes upstream y no se presentan cifras clínicas nuevas ni una comparación before/after real.
+**No se ejecutó la corrida clínica real**: el entorno no contiene el dataset Step10, el bundle Pharma00 original ni el ZIP del release previo. Estado de esa validación: `NOT_ESTIMABLE / SOURCE_UNAVAILABLE`; n real no evaluado. No se regeneraron fuentes upstream y no se presentan cifras clínicas nuevas ni una comparación before/after real.
 
 Los 159 pacientes, 118 cubiertos y 41 no cubiertos del snapshot histórico provienen de la especificación suministrada; no son resultados esperados fijados en el código.
 
@@ -231,6 +231,6 @@ ARI/NMI quedan ausentes si solo existe una clase soportada; no se fabrican ceros
 
 ## Rutas de resultados y Graph03
 
-En el entorno NIH, el comando sin flags publica el resultado vigente en `outputs/tables/studies/graph/02_graph_representation_sensitivity/`. Los PNG, los PDF y sus CSV asociados se guardan en `outputs/figures/studies/graph/02_graph_representation_sensitivity/`. El inventario de figuras registra las rutas relativas al directorio de tablas. La prueba de integración verifica ambas ubicaciones con datos sintéticos.
+En el entorno de investigación, el comando sin flags publica el resultado vigente en `outputs/tables/studies/graph/02_graph_representation_sensitivity/`. Los PNG, los PDF y sus CSV asociados se guardan en `outputs/figures/studies/graph/02_graph_representation_sensitivity/`. El inventario de figuras registra las rutas relativas al directorio de tablas. La prueba de integración verifica ambas ubicaciones con datos sintéticos.
 
-La compatibilidad técnica del release congelado está probada con sintéticos. Sigue pendiente ejecutar Graph02 con las fuentes NIH originales, revisar sus limitaciones y obtener revisión clínica humana de mapa, temporalidad, unidades y anticircularidad. La estabilidad no equivale a fenotipo validado, progresión temporal, etapa ni etiología. Missingness asociado estadísticamente no identifica MCAR/MAR/MNAR. Los artefactos quedan restringidos por defecto; no se preparó un paquete público de pacientes. Graph03 puede interpretar exploratoriamente un release real solo tras verificar sus hashes, QC, cobertura y roles de descubrimiento/validación.
+La compatibilidad técnica del release congelado está probada con sintéticos. Sigue pendiente ejecutar Graph02 con las fuentes originales protegidas, revisar sus limitaciones y obtener revisión clínica humana de mapa, temporalidad, unidades y anticircularidad. La estabilidad no equivale a fenotipo validado, progresión temporal, etapa ni etiología. Missingness asociado estadísticamente no identifica MCAR/MAR/MNAR. Los artefactos quedan restringidos por defecto; no se preparó un paquete público de pacientes. Graph03 puede interpretar exploratoriamente un release real solo tras verificar sus hashes, QC, cobertura y roles de descubrimiento/validación.

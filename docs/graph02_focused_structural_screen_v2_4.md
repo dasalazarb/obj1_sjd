@@ -2,7 +2,7 @@
 
 This independent runner preserves all historical releases. The frozen corrected R0 panel is the only COMMON panel. R0 reproduction checks previous Phase C shares and local Phase D membership sets; R2 is explicitly exploratory and refuses incomplete mapping; R3 uses observed-range Gower with pairwise saturation, not PCA gates. R4 and I5 are not run. New shared 25 subsamples are a preregistered repeat, not a selection among R0 runs. The 20 fixed observed-column permutations share masks and sample positions across all eligible representations. The global null maximum must be strictly exceeded. I3 is conditional, 2/3 matching draws; a failed draw is a non-recovery. Full requires an intact Screen manifest and preselected regions. No automatic Graph03.
 
-Use the same Biowulf environment and retain umask 077. Do not export internal_checkpoints; it includes patient positions and membership sets. Only approved aggregates may leave NIH.
+Use the same Biowulf environment and retain umask 077. Do not export internal_checkpoints; it includes patient positions and membership sets. Only approved aggregates may leave the authorized environment.
 
 ```bash
 cd /data/salazarda/data/obj1_sjd

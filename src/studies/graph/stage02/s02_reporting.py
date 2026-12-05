@@ -175,7 +175,7 @@ def results_summary(path,results,perturbations,experiments,comparisons,registry,
         '## Límites y Graph03',
         'Graph03 puede consumir el contrato congelado tras validar los archivos y el QC; no recompone Mapper/PCA. Una comunidad estable no implica fenotipo validado, progresión temporal ni subtipo etiológico. Siguen pendientes la revisión clínica humana del mapa, temporalidad, unidades y anticircularidad. Las fuentes usadas para definir el grafo no son validadores independientes.',
         'Limitaciones: '+ '; '.join(qc['limitations']),
-        'artifact_risk=false es una regla automática limitada a los controles efectivamente estimados. No establece ausencia de sesgo administrativo. Los archivos por paciente son internos/restringidos; el inventario de privacidad excluye todos los artefactos de exportación automática hasta revisión NIH.']
+        'artifact_risk=false es una regla automática limitada a los controles efectivamente estimados. No establece ausencia de sesgo administrativo. Los archivos por paciente son internos/restringidos; el inventario de privacidad excluye todos los artefactos de exportación automática hasta revisión institucional.']
     path.write_text('\n\n'.join(text)+'\n')
 
 

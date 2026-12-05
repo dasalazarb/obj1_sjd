@@ -60,7 +60,7 @@ attempts; summaries separately report actual reconstruction, LOO and bootstrap a
 
 ## Remaining protected-site validation
 
-Real NIH data and diagnostic ZIPs are not required for synthetic software checks and
+Real clinical data and diagnostic ZIPs are not required for synthetic software checks and
 are not included in commits. Run the complete systematic inventory and a preregistered
 stratified deep pilot at the authorized site before broader deep validation. Confirm
 all four authentic V3 and V1 snapshots remain byte-identical. Review disclosure before

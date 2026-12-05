@@ -234,7 +234,7 @@ fingerprint; original source hashes/mtimes are rechecked at the end. A change
 during execution blocks the run. Previously generated summaries are not reused
 as current scientific results.
 
-## Validation and remaining NIH execution
+## Validation and remaining clinical data execution
 
 ```bash
 python -m pytest -q \
@@ -248,9 +248,9 @@ order types, combinations, conflicts, local/systemic routes, Myfortic/CellCept,
 identity safety/collisions, overlapping patient coverage, privacy, source and
 protected-code hashes, repeatable outputs/key and input/dictionary drift.
 
-The implementation environment has no actual NIH CTDB, eligibility, BTRIS or
+The implementation environment has no actual protected CTDB, eligibility, BTRIS or
 prior audit files. Synthetic tests do not update the investigator's reference
-counts. Run this entrypoint in the protected NIH environment to obtain real raw
+counts. Run this entrypoint in the protected research environment to obtain real raw
 and unique counts, the top 20 unresolved products, status/type distributions and
 coverage/QC reconciliation. Until then those clinical results remain pending.
 Stop at audit outputs and scientific review: no downstream integration is

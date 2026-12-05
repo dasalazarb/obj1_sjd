@@ -235,7 +235,7 @@ no incorporan datos individuales ni habilitan publicación automática.
 
 **`private/` sí contiene datos individuales**: vistas basales derivadas con
 protocolo/medición aprobados y listas exactas de cohortes para reproducibilidad.
-Permanecen dentro de NIH; no hay ruta de exportación, figura pública ni ZIP.
+Permanecen dentro del entorno autorizado; no hay ruta de exportación, figura pública ni ZIP.
 Una vista aprobada en fuente no implica que el endpoint haya aprobado independencia
 o que pueda estimarse. Los outputs de estado también son INTERNAL_RESTRICTED.
 

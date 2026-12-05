@@ -153,7 +153,7 @@ def main(argv=None):
     p.add_argument('--all-spine',type=Path,default=common.EPISODE_SPINE_PARQUET)
     p.add_argument('--cohort',type=Path,default=ROOT/'data/raw/list_ids_longitudinal.csv')
     p.add_argument('--output',type=Path,default=common.MEDICATION_EPISODE_FEATURES_PARQUET)
-    p.add_argument('--pseudonym-key',type=Path,help='Existing NIH protected key; never generated or exported')
+    p.add_argument('--pseudonym-key',type=Path,help='Existing institutionally protected key; never generated or exported')
     group=p.add_mutually_exclusive_group()
     group.add_argument('--force-rebuild',action='store_true')
     group.add_argument('--reuse-validated-inputs',action='store_true',help='Reuse complete publication only if source/code hashes and key scope match')

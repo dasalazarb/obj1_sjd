@@ -1,4 +1,4 @@
-"""Synthetic Graph03 acceptance tests; no NIH data or discovery refits."""
+"""Synthetic Graph03 acceptance tests; no real clinical data or discovery refits."""
 from copy import deepcopy
 import json
 from pathlib import Path

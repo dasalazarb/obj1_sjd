@@ -418,7 +418,7 @@ If a systematic validation snapshot already exists, start intensive work with
 `--depth deep --resume --backup-root ...` to preserve that snapshot, even for
 the first intensive batch. Each checkpoint scope has one writer at a time.
 
-Run canonical data only inside the authorized NIH environment. The no-argument
+Run canonical data only inside the authorized research environment. The no-argument
 cutoff comes from the four authenticated reference manifests, never the system
 date or a hard-coded assumption. An explicit `--data-cutoff` must match them.
 `--reference-root` can point to a different authorized project containing V3;

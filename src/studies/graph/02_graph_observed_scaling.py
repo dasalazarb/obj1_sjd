@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit corrected R0/I0 through the PCA quality gate on the frozen NIH cohort."""
+"""Audit corrected R0/I0 through the PCA quality gate on the frozen study cohort."""
 from argparse import ArgumentParser
 from importlib import import_module
 import json

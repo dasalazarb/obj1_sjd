@@ -56,7 +56,7 @@ MPLCONFIGDIR=/workspace/work/matplotlib XDG_CACHE_HOME=/workspace/work/cache \
 
 Se ejecutó en el Python 3.12 disponible. La sintaxis del script también se
 validó con `ast.parse(..., feature_version=(3, 10))`; esto no sustituye ejecutar
-la suite en el entorno NIH Python 3.10. No se modificaron paquetes ni filtros
+la suite en el entorno de investigación Python 3.10. No se modificaron paquetes ni filtros
 de warnings del usuario.
 
 Las pruebas verifican el universo que podría reingresar al bootstrap (incluida

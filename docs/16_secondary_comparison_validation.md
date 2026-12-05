@@ -1,6 +1,6 @@
 # Step 16 implementation validation — 2026-10-26
 
-This is software validation using fictional patients. It is not a report of NIH-cohort findings or clinical review.
+This is software validation using fictional patients. It is not a report of study-cohort findings or clinical review.
 
 ## Checks performed
 

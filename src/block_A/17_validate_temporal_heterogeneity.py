@@ -406,7 +406,7 @@ def run(args):
                 reference_hashes=reference_snapshot, upstream_status=upstream.get('qc_status'),
                 software=context['software'], seed=args.seed, created_at=datetime.now(timezone.utc).isoformat(),
                 duration_seconds=time.monotonic()-started,
-                privacy='Aggregate-only; cross-table complementary suppression; NIH disclosure review before release',
+                privacy='Aggregate-only; cross-table complementary suppression; Institutional disclosure review before release',
                 artifacts=artifact_manifest(paths['tables'])+[
                     dict(path='qc/'+a['path'], sha256=a['sha256']) for a in artifact_manifest(paths['qc'])])
             v.audit_payload(manifest, patient_ids)

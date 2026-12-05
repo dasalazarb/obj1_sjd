@@ -2,7 +2,7 @@
 
 Validation date: **2026-10-26**. Executor: **Codex managed cloud environment, Python 3.12**, using invented fixtures only. This is not a Biowulf validation or permission to promote clinical outputs.
 
-The branch starts at `origin/main` commit `64ca32b0bc4d2b37b4bf2247e41c5a3bf83d627c`. The protected source datasets, established NIH HMAC key and prior clinical-run manifests were unavailable here. No real patient data were downloaded, committed or published. No canonical clinical Step 10 dataset was regenerated or overwritten.
+The branch starts at `origin/main` commit `64ca32b0bc4d2b37b4bf2247e41c5a3bf83d627c`. The protected source datasets, established protected HMAC key and prior clinical-run manifests were unavailable here. No real patient data were downloaded, committed or published. No canonical clinical Step 10 dataset was regenerated or overwritten.
 
 ## Executed checks
 
@@ -32,7 +32,7 @@ Synthetic publication evidence from that run (3 episodes / 2 invented patients):
 - Step10 staged parquet SHA-256: `9b76a40701beab7f20e4b344b7fe99ee5ee1bdd2376fd7a93f77d1230f7ac17d`.
 - Step10 names match the manifest-validated Step08 fields in both analytic and context outputs; all nonmedication columns match the clinical-only build exactly, including dtypes.
 
-These hashes describe **invented local validation fixtures**, not the NIH inputs or real clinical outputs.
+These hashes describe **invented local validation fixtures**, not the protected research inputs or real clinical outputs.
 
 ## Wider repository checks and baseline reproduction
 
@@ -62,7 +62,7 @@ Intended migration differences are removal of the bidirectional dependency and o
 
 ## Protected Biowulf comparison — still pending
 
-| Check from the supplied historical baseline | Previous result | New NIH run |
+| Check from the supplied historical baseline | Previous result | New clinical data run |
 |---|---:|---|
 | Clinical patients / episodes | 159 / 497 | Not executed; validate against configured Step00 |
 | Consolidated BTRIS + CTDB documents | 9605 + 327 = 9932 | Not executed |
@@ -72,6 +72,6 @@ Intended migration differences are removal of the bidirectional dependency and o
 | Rituximab order-date relations / episodes / patients | 2 / 1 / 1 | Not executed |
 | Rituximab consent-only relations / episodes / patients | 28 / 10 / 6 | Not executed |
 
-Before promotion, an authorized NIH operator must freeze prior manifests and input hashes, verify the established HMAC scope, run the two staged commands in `08_medications_analytic_contract.md`, inspect all source and parsing exclusions, reconcile rituximab and other count differences, and compare all nonmedication Step10 values/dtypes and episode identities. Record the actual Biowulf executor, date, code SHA, source hashes and scientific review outcome here or in a protected companion record. Do not copy rows, patient identifiers, pseudonyms, raw drug detail or keys into this repository.
+Before promotion, an authorized operator must freeze prior manifests and input hashes, verify the established HMAC scope, run the two staged commands in `08_medications_analytic_contract.md`, inspect all source and parsing exclusions, reconcile rituximab and other count differences, and compare all nonmedication Step10 values/dtypes and episode identities. Record the actual Biowulf executor, date, code SHA, source hashes and scientific review outcome here or in a protected companion record. Do not copy rows, patient identifiers, pseudonyms, raw drug detail or keys into this repository.
 
-The real-data acceptance gates and clinical promotion remain **open**. This commit supplies the implementation, synthetic tests and migration evidence; it does not claim an NIH run or authorize a merge/promotion.
+The real-data acceptance gates and clinical promotion remain **open**. This commit supplies the implementation, synthetic tests and migration evidence; it does not claim a clinical data run or authorize a merge/promotion.

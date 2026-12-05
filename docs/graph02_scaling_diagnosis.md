@@ -1,7 +1,7 @@
 # Graph02 · Escalamiento observado v2.1
 
 La corrección usa el release Screen congelado `16f1031bef75281d6bed7e20` y
-el experimento `2dcf315208c09f3d19f858ed` (R0/I0/NATIVE). Ejecute en NIH
+el experimento `2dcf315208c09f3d19f858ed` (R0/I0/NATIVE). Ejecute en el entorno autorizado
 desde la raíz del checkout, con el entorno Anaconda original activado y
 los dos archivos originales de Fase A extraídos del ZIP.
 
@@ -64,7 +64,7 @@ congelado.
 
 El registro versionado incluye los 19 candidatos y los metadatos de fuente
 disponibles. Para una corrida clínica utilice una copia del JSON revisada
-en NIH. Cada aprobación de log requiere `decision: LOG_APPROVED`, unidad
+en el entorno autorizado. Cada aprobación de log requiere `decision: LOG_APPROVED`, unidad
 canónica `unit`, referencia positiva `u`, evidencia de procedencia,
 semántica de ceros en `zeros` y tratamiento de censura en `censoring`.
 Si el snapshot no identifica la unidad, `snapshot_unit_evidence` debe
