@@ -145,7 +145,7 @@ def historical_failure_audit(root):
             if identifier in historical:
                 attempts.append(dict(experiment_id=identifier, stage='documented_prior_failure', status='NOT_ESTIMABLE',
                                      reason=historical[identifier], failure_class='STATISTICAL_SUPPORT', n_attempted=None,
-                                     n_success=None, n_failed=None, source='docs/graph02_focal_fix_implementation.md'))
+                                     n_success=None, n_failed=None, source='docs/studies/graph/graph02_focal_fix_implementation.md'))
     return attempts
 
 

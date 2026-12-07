@@ -18,7 +18,6 @@ import json
 import logging
 import os
 from pathlib import Path
-import shutil
 import sys
 import subprocess
 import warnings
@@ -1741,10 +1740,10 @@ def plot_cross_domain_heatmap(data, directory):
 
 def output_directories(root):
     root = Path(root)
-    return {"tables": root/"outputs/tables/blockA"/STEM,
-            "figures": root/"outputs/figures/blockA"/STEM,
-            "qc": root/"outputs/qc/blockA"/STEM,
-            "logs": root/"outputs/logs"/STEM,
+    return {"tables": root/"outputs/tables/block_A"/STEM,
+            "figures": root/"outputs/figures/block_A"/STEM,
+            "qc": root/"outputs/qc/block_A"/STEM,
+            "logs": root/"outputs/logs/block_A"/STEM,
             "analytic": root/"data/analytic/blockA"/STEM}
 
 
@@ -1796,7 +1795,7 @@ def parse_args(argv=None):
         # defaults only apply to the inclusive mode; historical CLI behavior
         # and explicitly supplied locations are not modified.
         step13_v2_dir = ROOT / "data/analytic/blockA/13_disease_activity_progression"
-        step13_v2_qc = ROOT / "outputs/qc/blockA/13_disease_activity_progression"
+        step13_v2_qc = ROOT / "outputs/qc/block_A/13_disease_activity_progression"
         if args.context is None:
             args.context = common.step10_sidecar_base(args.integrated).with_name("10_integrated_longitudinal_context.parquet")
         if args.variable_registry is None:
@@ -2010,7 +2009,7 @@ def write_closure_summary(metadata, dirs, results=None, pending=None):
     (dirs["qc"]/"14_closure_summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def build_analysis_metadata(args, context_path, progression_consumed, dry_run, backup_path=None):
+def build_analysis_metadata(args, context_path, progression_consumed, dry_run):
     inputs = {name: getattr(args, name) for name in ("integrated", "baseline", "progression")}
     inputs["context"] = context_path
     inputs["variable_registry"] = getattr(args, "variable_registry", None) or Path(args.integrated).with_name("10_variable_registry.csv")
@@ -2024,7 +2023,7 @@ def build_analysis_metadata(args, context_path, progression_consumed, dry_run, b
         "input_sha256": hashes, **runtime_code_fingerprint(),
         "input_origin": getattr(args, "input_origin", "canonical"),
         "run_started_utc": datetime.now(timezone.utc).isoformat(), "dry_run": dry_run,
-        "output_backup_path": str(backup_path) if backup_path else None,
+        "output_backup_path": None,
         "progression_product_consumed": progression_consumed, "random_seed": RANDOM_SEED,
         "rule_versions": {"adjustment": ADJUSTMENT_RULE_VERSION, "composition": COMPOSITION_RULE_VERSION,
             "hypotheses": HYPOTHESIS_RULE_VERSION, "outcome_wide_fdr": FDR_RULE_VERSION,
@@ -2053,17 +2052,18 @@ def build_analysis_metadata(args, context_path, progression_consumed, dry_run, b
             ("pandas", "numpy", "scipy", "patsy", "statsmodels", "lifelines", "matplotlib", "pyarrow")}}}
 
 
-def load_run_reference(backup):
-    if backup is None:
+def load_run_reference(directories):
+    qc = directories["qc"]
+    metadata_path = qc / "14_analysis_metadata.json"
+    path = qc / "14_dry_run_feasibility.csv"
+    if "tables" in directories:
+        fitted = directories["tables"] / "14_model_interpretation_summary.csv"
+        if fitted.is_file():
+            path = fitted
+    if not metadata_path.is_file() and not path.is_file():
         return {"status": "reference_unavailable", "metadata": {}, "results": pd.DataFrame()}
-    qc = backup/"outputs/qc/blockA"/STEM
-    tables = backup/"outputs/tables/blockA"/STEM
-    metadata_path = qc/"14_analysis_metadata.json"
-    metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
-    path = tables/"14_model_interpretation_summary.csv"
-    if not path.exists():
-        path = qc/"14_dry_run_feasibility.csv"
-    return {"status": "backed_up_reference" if metadata else "reference_metadata_unavailable",
+    metadata = json.loads(metadata_path.read_text()) if metadata_path.is_file() else {}
+    return {"status": "previous_publication" if metadata else "reference_metadata_unavailable",
         "metadata": metadata, "results": pd.read_csv(path) if path.exists() else pd.DataFrame(),
         "results_sha256": sha256_file(path) if path.exists() else None}
 
@@ -2113,7 +2113,7 @@ def write_run_comparison(reference, metadata, results, qc_directory):
     _write_csv(comparison, qc_directory/"14_run_comparison_summary.csv")
     note = ("Reference outputs were not available; no productive scientific before/after inference is claimed."
         if reference["status"] == "reference_unavailable" else
-        "Reference outputs were preserved in the automatic backup; inspect all hypothesis-level changes in the CSV.")
+        "The previous publication was used for comparison. The CSV records hypothesis-level changes.")
     if reference["metadata"].get("git_worktree_dirty") and not reference["metadata"].get("git_diff_sha256"):
         note += " Reference code was dirty without a diff hash; its commit alone does not identify the generating code."
     (qc_directory/"14_run_comparison.md").write_text(
@@ -2127,9 +2127,10 @@ def write_run_comparison(reference, metadata, results, qc_directory):
         "Treatment adjustment is not implemented.\n", encoding="utf-8")
 
 
-def write_output_manifest(dirs, root):
-    records = [{"path": str(path.relative_to(root)), "sha256": sha256_file(path), "bytes": path.stat().st_size}
-        for directory in dirs.values() for path in sorted(directory.iterdir())
+def write_output_manifest(dirs, root, destinations=None):
+    destinations = destinations or dirs
+    records = [{"path": str((destinations[key] / path.name).relative_to(root)), "sha256": sha256_file(path), "bytes": path.stat().st_size}
+        for key, directory in dirs.items() for path in sorted(directory.iterdir())
         if path.is_file() and path.name != "14_output_manifest.csv"]
     _write_csv(pd.DataFrame(records), dirs["qc"]/"14_output_manifest.csv")
 
@@ -2148,21 +2149,39 @@ def main(args=None):
         return
     if args.minimum_events < MIN_EVENTS_COX:
         raise ValueError(f"minimum_events cannot be below {MIN_EVENTS_COX}")
-    dirs = output_directories(args.output_root)
-    # Protect ALL completed outputs before creating logs or writing any QC.
-    existing = [p for directory in dirs.values() if directory.exists() for p in directory.iterdir() if p.is_file()]
-    if existing and not args.overwrite:
-        raise FileExistsError("Step 14 outputs exist; use --overwrite to replace them")
-    backup = None
-    if existing:
-        backup = Path(args.output_root)/"outputs/backups"/STEM/datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        for source in existing:
-            destination = backup/source.relative_to(args.output_root)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
-    reference = load_run_reference(backup)
-    for directory in dirs.values():
-        directory.mkdir(parents=True, exist_ok=True)
+    from src.studies.graph._pipeline import stage_outputs
+
+    destinations = output_directories(args.output_root)
+    if args.dry_run:
+        destinations = {key: directory / "preflight" for key, directory in destinations.items()
+                        if key in ("qc", "logs")}
+
+    def owns_output(_, name):
+        return name.startswith("14_")
+
+    with stage_outputs(destinations, owns_output,
+                       failure=("qc", "14_publication_failure.json"),
+                       completion=destinations["qc"] / "14_output_manifest.csv") as dirs:
+        if not args.overwrite and any(
+                path.is_file() and owns_output(key, path.name)
+                and path.name != "14_publication_failure.json"
+                for key, directory in destinations.items() for path in directory.iterdir()):
+            raise FileExistsError("Step 14 outputs exist; use --overwrite to replace them")
+        reference = load_run_reference(destinations)
+        if reference["status"] == "reference_unavailable":
+            previous = output_directories(args.output_root)
+            if args.dry_run:
+                reference = load_run_reference(previous)
+            if reference["status"] == "reference_unavailable":
+                root = Path(args.output_root)
+                reference = load_run_reference({
+                    "qc": root / "outputs/qc/blockA" / STEM,
+                    "tables": root / "outputs/tables/blockA" / STEM,
+                })
+        _run_analysis(args, dirs, destinations, reference)
+
+
+def _run_analysis(args, dirs, destinations, reference):
     handler = logging.FileHandler(dirs["logs"]/"14_risk_factors_progression.log", mode="w", encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     LOG.setLevel(logging.INFO)
@@ -2175,18 +2194,18 @@ def main(args=None):
         metadata_args = argparse.Namespace(**vars(args))
         metadata_args.variable_registry = variable_registry_path
         metadata = build_analysis_metadata(metadata_args, context_path,
-            bool(args.progression and Path(args.progression).exists()), args.dry_run, backup)
+            bool(args.progression and Path(args.progression).exists()), args.dry_run)
         (dirs["qc"]/"14_analysis_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         LOG.info("Input paths integrated=%s baseline=%s progression=%s", args.integrated, args.baseline, args.progression)
         missing = [str(path) for path in (args.integrated, args.baseline) if not Path(path).is_file()]
         if missing:
-            metadata = build_analysis_metadata(metadata_args, context_path, False, args.dry_run, backup)
+            metadata = build_analysis_metadata(metadata_args, context_path, False, args.dry_run)
             metadata["missing_canonical_inputs"] = missing
             metadata["treatment_adjustment"] = {"status": "not_audited", "reason": "canonical inputs unavailable"}
             write_closure_summary(metadata, dirs, pending=["Required canonical inputs unavailable: " + "; ".join(missing)])
             (dirs["qc"]/"14_analysis_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
             _write_csv(pd.DataFrame([{"check": "canonical_inputs_available", "status": "fail", "detail": "; ".join(missing)}]), dirs["qc"]/"14_structural_qc.csv")
-            write_output_manifest(dirs, args.output_root)
+            write_output_manifest(dirs, args.output_root, destinations)
             raise FileNotFoundError("Required canonical inputs unavailable: " + "; ".join(missing))
         integrated, baseline = read_table(args.integrated), read_table(args.baseline)
         progression = read_table(args.progression) if args.progression and Path(args.progression).exists() else None
@@ -2260,7 +2279,7 @@ def main(args=None):
             for task, _, meta in prepared])
         support = build_cross_domain_support(tasks, len(base), args.minimum_events)
         _write_csv(build_adjustment_selection_qc(feasibility), dirs["qc"]/"14_adjustment_selection_qc.csv")
-        metadata = build_analysis_metadata(metadata_args, context_path, progression is not None, args.dry_run, backup)
+        metadata = build_analysis_metadata(metadata_args, context_path, progression is not None, args.dry_run)
         metadata["structural_qc_status"] = "pass"
         metadata["temporal_leakage_status"] = "0 violations"
         metadata["treatment_adjustment"] = treatment_metadata
@@ -2290,7 +2309,7 @@ def main(args=None):
             print(f"Dry run: {len(tasks)} planned associations; {int(feasibility.supported_for_model.sum())} supported. No models fitted.")
             LOG.info("Dry-run validated contracts and feasibility; no inferential outputs written")
             write_run_comparison(reference, metadata, feasibility, dirs["qc"])
-            write_output_manifest(dirs, args.output_root)
+            write_output_manifest(dirs, args.output_root, destinations)
             return
         attempts = []
         results = pd.DataFrame([fit_task(task, data, meta, attempts) for task, data, meta in prepared])
@@ -2360,9 +2379,9 @@ def main(args=None):
         write_closure_summary(metadata, dirs, comparison)
         (dirs["qc"]/"14_analysis_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         LOG.info("Completed: %s valid of %s associations, %s fallbacks", int(results.valid_for_inference.sum()), len(results), int(results.fallback_used.sum()))
-        LOG.info("Output paths: %s", {k: str(v) for k, v in dirs.items()})
+        LOG.info("Output paths: %s", {k: str(v) for k, v in destinations.items()})
         write_run_comparison(reference, metadata, results, dirs["qc"])
-        write_output_manifest(dirs, args.output_root)
+        write_output_manifest(dirs, args.output_root, destinations)
         print("ORDER TO REVIEW PRIMARY OBJECTIVE 3 OUTPUTS\n"
               "1. Structural / temporal leakage QC\n2. Predictor registry and availability\n"
               "3. Predictor feasibility\n4. Baseline ESSDAI trajectory associations\n"

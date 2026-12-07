@@ -75,7 +75,7 @@ def parse_args(argv=None):
 
 
 def directories(root, axis):
-    paths = {area: common.script_output_dir(root/"outputs"/area/"blockA", STEM) for area in ("figures", "tables", "qc")}
+    paths = {area: common.script_output_dir(root/"outputs"/area/"block_A", STEM) for area in ("figures", "tables", "qc")}
     return {area: p/"essdai_index" if axis == "essdai_index" else p/"clinical_baseline" for area, p in paths.items()}
 
 

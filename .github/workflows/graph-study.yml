@@ -1,10 +1,10 @@
 name: Graph study synthetic contracts
 on:
   pull_request:
-    paths: ['graph03_schema_inventory.py', 'src/studies/graph/**', 'src/studies/pharma/00_profile_labs.py', 'tests/test_graph*', 'tests/test_topological_phenotyping.py', '.github/workflows/graph-study.yml']
+    paths: ['src/studies/graph/**', 'src/studies/pharma/00_profile_labs.py', 'tests/test_graph*', 'common.py', 'tests/test_topological_phenotyping.py', '.github/workflows/graph-study.yml']
   push:
     branches: [main, 'feature/graph02-03-rearchitecture']
-    paths: ['graph03_schema_inventory.py', 'src/studies/graph/**', 'tests/test_graph*', '.github/workflows/graph-study.yml']
+    paths: ['src/studies/graph/**', 'tests/test_graph*', 'common.py', '.github/workflows/graph-study.yml']
 permissions:
   contents: read
 jobs:

@@ -34,7 +34,7 @@ ESSPRI_COMPONENTS = {
     "esspri_questionnaire__pain": "esspri_pain",
 }
 TABLE_DIR = common.BLOCKA_TABLES_DIR / "01_essdai_esspri"
-FIGURE_DIR = common.OUTPUTS_DIR / "figures" / "blockA" / "01_essdai_esspri"
+FIGURE_DIR = common.OUTPUTS_DIR / "figures" / "block_A" / "01_essdai_esspri"
 QC_DIR = common.BLOCKA_QC_DIR / "01_essdai_esspri"
 INTERMEDIATE_DIR = common.INTERMEDIATE_DATA_DIR / "01_essdai_esspri"
 

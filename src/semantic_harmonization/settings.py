@@ -86,7 +86,7 @@ def pipeline_config(root: Path = ROOT) -> dict:
     if not (obj1 / "src" / "block_A" / "10_build_integrated_longitudinal_dataset.py").is_file():
         raise ValueError(f"Configured obj1_sjd root lacks its Step 10 producer: {obj1}")
     paths["obj1_root"] = str(obj1)
-    for name in ("integrated", "context", "analytic", "output", "pharma_registry", "source_events", "share_spine",
+    for name in ("integrated", "context", "analytic", "output", "report", "historical_output", "pharma_registry", "source_events", "share_spine",
                  "gpt_oss", "embedding_model", "knowledge_dir", "audit", "gold", "codebook", "baseline"):
         if paths.get(name):
             paths[name] = os.path.abspath(obj1 / paths[name])

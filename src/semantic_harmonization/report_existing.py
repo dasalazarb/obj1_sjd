@@ -39,7 +39,7 @@ def previous_run(cfg, override=None, *, reference="previous_v2_run_id"):
         return None
     if not isinstance(previous_id, str) or not RUN_ID.fullmatch(previous_id):
         raise ValueError(f"{reference} must be a full run ID")
-    root = Path(cfg["paths"]["output"]) / previous_id
+    root = Path(cfg["paths"].get("historical_output", cfg["paths"]["output"])) / previous_id
     if not root.is_dir() and override is None:
         return None
     run = published(root, Path(cfg["paths"]["analytic"]), previous_id)

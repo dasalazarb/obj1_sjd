@@ -47,7 +47,7 @@ def _load_canonical():
 
 CANON = _load_canonical()
 LAB = CANON.LAB
-DEFAULT_LAB_GROUP_MAP = ROOT / "data" / "raw" / "graph_s4_lab_group_map.csv"
+DEFAULT_LAB_GROUP_MAP = Path(__file__).resolve().parents[1] / "configs" / "graph_s4_lab_group_map.csv"
 SCENARIOS = {
     "S0": {"coverage": False, "redundancy": False, "balance": False, "lab_group_balance": False},
     "S1": {"coverage": True, "redundancy": False, "balance": False, "lab_group_balance": False},

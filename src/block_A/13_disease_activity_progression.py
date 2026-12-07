@@ -1438,10 +1438,10 @@ def main(args=None):
     if getattr(args, "observed_patterns_v2", False):
         from src.block_A._internal._13_disease_activity_progression.observed_patterns_v2 import run_observed_patterns_v2
         return run_observed_patterns_v2(args, sys.modules[__name__])
-    tables = args.output_root/"outputs/tables/blockA"/STEM
-    figures = args.output_root/"outputs/figures/blockA"/STEM
-    qc = args.output_root/"outputs/qc/blockA"/STEM
-    logs = args.output_root/"outputs/logs"/STEM
+    tables = args.output_root/"outputs/tables/block_A"/STEM
+    figures = args.output_root/"outputs/figures/block_A"/STEM
+    qc = args.output_root/"outputs/qc/block_A"/STEM
+    logs = args.output_root/"outputs/logs/block_A"/STEM
     analytic = args.output_root/"data/analytic/blockA"/STEM
     if not args.dry_run and not args.overwrite:
         existing = [p for folder in (tables, figures, qc, analytic) if folder.exists()

@@ -233,6 +233,37 @@ def test_native_dependency_and_hierarchy_gate(monkeypatch,mixed,protocol):
         native_completion(mixed,'R2',*arguments)
 
 
+def test_operational_profiles_use_stable_separate_destinations(tmp_path, monkeypatch):
+    from argparse import Namespace
+    from src.studies.graph.stage02 import s02_pipeline, s02_reconstruction_cli
+
+    cfg = _pipeline.load_pipeline()
+    canonical = tmp_path / 'outputs' / 'tables' / 'studies' / 'graph' / '02_graph_representation_sensitivity'
+    cfg['paths']['output_02'] = str(canonical)
+    effective = tmp_path / 'effective.parquet'
+    pd.DataFrame({'fixture': [1]}).to_parquet(effective)
+    cfg['paths']['integrated'] = str(effective)
+
+    def publish_fixture(config, *, root, preflight_only):
+        root.mkdir(parents=True, exist_ok=True)
+        (root / s02_reconstruction_cli.RECONSTRUCTION_MANIFEST).write_text('{}')
+        return root
+
+    monkeypatch.setattr(s02_pipeline, 'run', publish_fixture)
+    args = Namespace(profile='screen', synthetic=False, input=None,
+                     config=None, seed=None, stage='release', dry_run=False,
+                     preflight_only=False, resume=False, output_dir=None, workers=1)
+    screen = s02_reconstruction_cli.run_profile(cfg, args)
+    assert screen == canonical / 'reconstruction' / 'clinical' / 'screen' / 'release'
+    assert s02_reconstruction_cli.run_profile(cfg, args) == screen
+    args.preflight_only = True
+    assert s02_reconstruction_cli.run_profile(cfg, args) == screen.with_name('preflight')
+    args.profile, args.preflight_only = 'full', False
+    assert s02_reconstruction_cli.run_profile(cfg, args) == screen.parents[1] / 'full' / 'release'
+    args.profile = 'smoke'
+    assert s02_reconstruction_cli.run_profile(cfg, args) == canonical / 'reconstruction' / 'synthetic' / 'smoke' / 'release'
+
+
 @pytest.fixture(scope='module')
 def smoke_release(tmp_path_factory):
     import runpy

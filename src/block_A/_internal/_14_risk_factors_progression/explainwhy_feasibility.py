@@ -203,7 +203,7 @@ def run_feasibility_audit(args, step14):
                   "sha256": step14.sha256_file(p) if p.is_file() else None} for name, p in paths.items()]
     # Snapshot hashes of existing products; no patient rows or clinical estimates.
     step13_dirs = [Path(args.output_root)/prefix/step14.step13.STEM for prefix in
-                   ("outputs/tables/blockA", "outputs/figures/blockA", "outputs/qc/blockA", "data/analytic/blockA")]
+                   ("outputs/tables/block_A", "outputs/figures/block_A", "outputs/qc/block_A", "data/analytic/blockA")]
     outputs = [{"path": str(p.relative_to(args.output_root)), "sha256": step14.sha256_file(p)}
                for d in [*dirs.values(), *step13_dirs] if d.exists() for p in sorted(d.iterdir()) if p.is_file()]
     code = step14.runtime_code_fingerprint()

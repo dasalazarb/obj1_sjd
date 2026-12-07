@@ -256,9 +256,9 @@ def test_pattern_output_manifest_privacy_and_failed_qc_guard(tmp_path, monkeypat
     df, endpoints, result = build([0, 4, 0])
     baseline = df.loc[df.is_clinical_baseline].copy()
     dirs = {name: tmp_path/path for name, path in {
-        "tables": "outputs/tables/blockA/13_disease_activity_progression",
-        "figures": "outputs/figures/blockA/13_disease_activity_progression",
-        "qc": "outputs/qc/blockA/13_disease_activity_progression",
+        "tables": "outputs/tables/block_A/13_disease_activity_progression",
+        "figures": "outputs/figures/block_A/13_disease_activity_progression",
+        "qc": "outputs/qc/block_A/13_disease_activity_progression",
         "analytic": "data/analytic/blockA/13_disease_activity_progression"}.items()}
     for d in dirs.values():
         d.mkdir(parents=True)

@@ -13,6 +13,7 @@ data/analytic/
 data/raw/
 outputs/
 /pharma_deck_outputs.zip
+/graphify-out/
 work/
 dist/
 build/

@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "src" / "00_input data.py"
+MODULE_PATH = Path(__file__).resolve().parents[1] / "src" / "00_input_data.py"
 SPEC = spec_from_file_location("input_data", MODULE_PATH)
 input_data = module_from_spec(SPEC)
 assert SPEC.loader is not None

@@ -32,6 +32,11 @@ def run(cfg, *, graph02_release=None, root=None, preflight_only=False):
     release = Path(graph02_release).resolve() if graph02_release else output_root(cfg, '02') / MANIFEST
     release_dir = release if release.is_dir() else release.parent
     root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '03')
+    if preflight_only:
+        for parent in root.parents:
+            if parent.name == 'tables' and parent.parent.name == 'outputs':
+                root = parent.with_name('qc') / root.relative_to(parent)
+                break
     destinations = stage_destinations(root, include_figures=not preflight_only)
     if any(path.is_relative_to(source) or source.is_relative_to(path)
            for path in destinations.values() for source in stage_destinations(release_dir).values()):

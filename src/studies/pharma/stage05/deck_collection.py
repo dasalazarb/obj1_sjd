@@ -19,7 +19,7 @@ STAGE05 = 'studies/pharma/05_pharma_deck_evidence'
 QC_MANIFEST = f'outputs/qc/{STAGE05}/05_pharma_output_manifest.json'
 SCHEMA = 'pharma_stage05_aggregate_v1'
 PRODUCER = 'src/studies/pharma/05_pharma_deck_evidence.py'
-ARCHIVE = 'pharma_deck_outputs.zip'
+ARCHIVE = 'outputs/reports/studies/pharma/collect_pharma_deck/pharma_deck_outputs.zip'
 BLOCKED_PARTS = {'blockb', 'block_b', 'raw', 'analytic', 'intermediate', 'logs', 'backup', 'backups'}
 SENSITIVE_HEADER = re.compile(
     r'(?:^|_)(?:patient|person|subject|participant|clinical_episode|episode|visit|specimen|aliquot)_'
@@ -44,21 +44,21 @@ def _group(kind, directory, slide, names, *, required=False):
 
 def allowlist():
     requests = []
-    requests += _group('tables', 'blockA/01_pop_distribution', '2', [
+    requests += _group('tables', 'block_A/01_pop_distribution', '2', [
         '01_pop_distribution_counts.csv', '01_pop_distribution_by_visit.csv', '01_table1_by_pop.csv',
         '01_pop_unclassifiable_baseline_reason_counts.csv'], required=True)
-    requests += _group('tables', 'blockA/10_pop_transitions', '3', [
+    requests += _group('tables', 'block_A/10_pop_transitions', '3', [
         '10_transition_matrix_consecutive_episodes.csv', '10_multistate_transition_rates.csv',
         '10_multistate_intensity_matrix.csv', '10_multistate_sojourn_times.csv',
         '10_multistate_transition_probabilities_1y.csv', '10_multistate_transition_probabilities_2y.csv',
         '10_multistate_transition_probabilities_5y.csv'])
-    requests += _group('figures', 'blockA/10_pop_transitions', '3', [
+    requests += _group('figures', 'block_A/10_pop_transitions', '3', [
         '10_transition_heatmap.pdf', '10_transition_sankey.pdf', '10_multistate_model_diagram.pdf',
         '10_multistate_probability_heatmap_1y.pdf', '10_multistate_probability_heatmap_2y.pdf'])
-    requests += _group('tables', 'blockA/09_pros_longitudinal', '5', [
+    requests += _group('tables', 'block_A/09_pros_longitudinal', '5', [
         '09_pros_by_baseline_pop.csv', '09_pros_longitudinal_change.csv',
         '09_pro_longitudinal_models_crude_adjusted.csv', '09_pro_adjusted_slopes_by_pop.csv'])
-    requests += _group('tables', 'blockA/14_risk_factors_progression', '5', [
+    requests += _group('tables', 'block_A/14_risk_factors_progression', '5', [
         '14_leave_source_domain_outcome_models.csv'])
     base = 'studies/pharma'
     upstream = {
@@ -265,15 +265,21 @@ def collect(root: Path) -> tuple[Path, dict]:
     root = root.resolve()
     outputs = root / 'outputs'
     if not outputs.exists() and not outputs.is_symlink():
-        outputs.mkdir()
+        outputs.mkdir(exist_ok=True)
     destination = root / ARCHIVE
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     lock = os.open(outputs, flags)
     try:
         fcntl.flock(lock, fcntl.LOCK_SH)
+        current = outputs
+        for part in destination.parent.relative_to(outputs).parts:
+            current /= part
+            current.mkdir(mode=0o700, exist_ok=True)
+            if current.is_symlink():
+                raise ValueError('deck_destination_must_not_be_symlinked')
         stage, error = _stage_manifest(root)
         rows = []
-        with NamedTemporaryFile(prefix='.pharma-deck-', suffix='.zip', dir=root, delete=False) as temp:
+        with NamedTemporaryFile(prefix='.pharma-deck-', suffix='.zip', dir=destination.parent, delete=False) as temp:
             candidate = Path(temp.name)
         try:
             with ZipFile(candidate, 'w', compression=ZIP_DEFLATED) as archive:

@@ -905,7 +905,7 @@ def _run(args: argparse.Namespace, dirs) -> None:
     from src.studies.graph.stage02.s02_feature_registry import clinical_registry, construct_weights
     from src.studies.graph.stage02.s02_reconstruction_data import typed_panel, complete_i0
 
-    prep = read_preparation(args.integrated, ROOT/'data/raw/graph_s4_lab_group_map.csv',
+    prep = read_preparation(args.integrated, ROOT/'src/studies/graph/configs/graph_s4_lab_group_map.csv',
                             config.get('feature_metadata'))
     master, baseline, manifest, numeric_values = prep.master, prep.baseline, prep.manifest, prep.values
     n_master, n_baseline = master.patient_id.nunique(), baseline.patient_id.nunique()

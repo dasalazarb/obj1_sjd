@@ -445,9 +445,9 @@ def sha256(path):
 
 def output_directories(root):
     root = Path(root)
-    return {"tables": root/"outputs/tables/blockA"/STEM,
-            "figures": root/"outputs/figures/blockA"/STEM,
-            "qc": root/"outputs/qc/blockA"/STEM,
+    return {"tables": root/"outputs/tables/block_A"/STEM,
+            "figures": root/"outputs/figures/block_A"/STEM,
+            "qc": root/"outputs/qc/block_A"/STEM,
             "analytic": root/"data/analytic/blockA"/STEM}
 
 

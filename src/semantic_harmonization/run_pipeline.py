@@ -55,7 +55,7 @@ def build_identity(cfg: dict, resources: dict, inputs: dict) -> dict:
     source = {p.relative_to(MODULE).as_posix(): file_hash(p) for p in sorted(MODULE.iterdir())
               if p.is_file() and p.suffix in {".py", ".lock", ".sbatch", ".sh"}}
     effective_config = {name: value for name, value in cfg.items()
-                        if name not in {"comparison", "report", "validation", "paths"}}
+                        if name not in {"comparison", "report", "validation", "paths", "active_cache_compatibility"}}
     effective_config["paths"] = {name: value for name, value in cfg["paths"].items()
                                  if name not in {"baseline", "audit", "gold"}}
     packages = {}
@@ -110,7 +110,7 @@ def run(cfg: dict, *, encoder=None, model_factory=LocalModel, resource_verify=No
     resources = verify(cfg, require_inference=False) if resource_verify is None else resource_verify(cfg)
     identity = build_identity(cfg, resources, hashes)
     run_id = digest(identity)
-    out_root, analytic_root = Path(paths["output"]), Path(paths["analytic"])
+    out_root, analytic_root = Path(paths.get("historical_output", paths["output"])), Path(paths["analytic"])
     out_final, analytic_final = out_root / run_id, analytic_root / run_id
     out_root.mkdir(parents=True, exist_ok=True)
     analytic_root.mkdir(parents=True, exist_ok=True)
@@ -567,6 +567,7 @@ def report_active(cfg: dict) -> Path:
     paths = cfg["paths"]
     target = Path(paths["analytic"]) / EFFECTIVE
     qc = Path(paths["output"])
+    report = Path(paths.get("report", qc))
     if not target.is_file() or target.is_symlink():
         raise FileNotFoundError("Canonical Effective is required; promote the explicit historical run first")
     qc.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -578,18 +579,23 @@ def report_active(cfg: dict) -> Path:
                 check_keys(wide.select(KEYS).to_pandas(), "Effective")):
             raise ValueError("Effective episode keys or order differ from Step 10")
         tables = _active_review(original, wide, cfg)
-        with tempfile.TemporaryDirectory(dir=qc, prefix=".report-") as temp:
+        report.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=qc, prefix=".report-") as temp, \
+             tempfile.TemporaryDirectory(dir=report, prefix=".html-") as report_tmp:
             stage = Path(temp)
             for name, table in tables.items():
                 pq.write_table(table, stage / f"{name}.parquet")
                 _write_active_csv(table, stage / f"{name}.csv")
-            _write_active_html(stage / "semantic_harmonization_final.html", original, wide, tables)
+            html = Path(report_tmp) / "semantic_harmonization_final.html"
+            _write_active_html(html, original, wide, tables)
             for artifact in sorted(stage.iterdir(), key=lambda p: (p.suffix == ".html", p.name)):
                 artifact.chmod(0o600)
                 artifact.replace(qc / artifact.name)
+            html.chmod(0o600)
+            html.replace(report / html.name)
     finally:
         os.close(directory)
-    return qc / "semantic_harmonization_final.html"
+    return report / "semantic_harmonization_final.html"
 
 
 def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=None):
@@ -598,14 +604,18 @@ def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=Non
 
     wide = lowercase_lab_results(wide)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    qc = Path(cfg["paths"]["output"])
+    paths = cfg["paths"]
+    qc = Path(paths["output"])
+    report = Path(paths.get("report", qc))
+    report.mkdir(mode=0o700, parents=True, exist_ok=True)
     qc.mkdir(mode=0o700, parents=True, exist_ok=True)
     tables = _active_review(original, wide, cfg)
     from .share_ids import build_semantic_share
 
     share, share_qc = build_semantic_share(wide.to_pandas(), cfg)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".effective-") as analytic_tmp, \
-         tempfile.TemporaryDirectory(dir=qc, prefix=".review-") as qc_tmp:
+         tempfile.TemporaryDirectory(dir=qc, prefix=".review-") as qc_tmp, \
+         tempfile.TemporaryDirectory(dir=report, prefix=".html-") as report_tmp:
         analytic = Path(analytic_tmp)
         review = Path(qc_tmp)
         pq.write_table(wide, analytic / target.name)
@@ -621,10 +631,11 @@ def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=Non
         for name, table in tables.items():
             pq.write_table(table, review / f"{name}.parquet")
             _write_active_csv(table, review / f"{name}.csv")
-        _write_active_html(review / "semantic_harmonization_final.html", original, wide, tables)
+        html = Path(report_tmp) / "semantic_harmonization_final.html"
+        _write_active_html(html, original, wide, tables)
 
         # All artifacts are prepared before the active parquet is replaced.
-        for folder, destination in ((analytic, target.parent), (review, qc)):
+        for folder, destination in ((analytic, target.parent), (review, qc), (Path(report_tmp), report)):
             for staged in sorted(folder.iterdir()):
                 if staged.name == target.name:
                     continue
@@ -636,7 +647,7 @@ def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=Non
     print(f"Effective CSV: {target.with_suffix('.csv')}", flush=True)
     print(f"Pseudonymized review-only CSV: {target.parent / 'to_share.csv'}", flush=True)
     print(f"Effective QC: {qc}", flush=True)
-    print(f"Effective HTML: {qc / 'semantic_harmonization_final.html'}", flush=True)
+    print(f"Effective HTML: {report / 'semantic_harmonization_final.html'}", flush=True)
 
 
 def share_active(cfg: dict) -> Path:
@@ -703,7 +714,22 @@ def promote_existing(cfg: dict, run_id: str) -> Path:
 
 def _active_cache_identity(cfg, resources):
     """Invalidate inference reuse when semantic code, rules or resources change."""
-    identity = build_identity(cfg, resources, {})
+    compatibility = cfg.get("active_cache_compatibility", {})
+    if compatibility and all(file_hash(MODULE / name) == hashes["current"]
+                             for name, hashes in compatibility.items()):
+        # This release changes publication paths and leaves inference intact.
+        # Recover the original identity only for the reviewed versions of the
+        # modified files. All other code, resource and dependency checks apply.
+        paths = dict(cfg["paths"])
+        paths["output"] = paths.pop("historical_output")
+        paths.pop("report", None)
+        identity = build_identity({**cfg, "paths": paths}, resources, {})
+        source = {p.relative_to(MODULE).as_posix(): file_hash(p) for p in sorted(MODULE.iterdir())
+                  if p.is_file() and p.suffix in {".py", ".lock", ".sbatch", ".sh"}}
+        source.update({name: hashes["previous"] for name, hashes in compatibility.items()})
+        identity["source"] = digest(source)
+    else:
+        identity = build_identity(cfg, resources, {})
     return digest(identity)
 
 
@@ -765,7 +791,7 @@ def refresh_active(cfg: dict) -> Path:
         # Cache identity is verified before accepting any previous inference.
         resources = verify(cfg, require_inference=False)
         identity = _active_cache_identity(cfg, resources)
-        cache_path = Path(paths["output"]) / "effective_inference_cache.private.json"
+        cache_path = Path(paths.get("historical_output", paths["output"])) / "effective_inference_cache.private.json"
         cache_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         cache = _read_active_cache(cache_path, identity)
         text = EffectiveText(cfg, extract, inference_cache=cache)

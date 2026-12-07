@@ -161,7 +161,8 @@ def synthetic(tmp_path, cfg):
     paths = cfg["paths"]
     names = {"integrated": "step10.parquet", "context": "context.parquet", "source_events": "events.parquet",
              "codebook": "codebook.xlsx", "knowledge_dir": "knowledge", "pharma_registry": "pharma.yaml",
-             "output": "report", "analytic": "analytic", "obj1_root": "obj1"}
+             "output": "report", "historical_output": "report", "report": "active-report",
+             "analytic": "analytic", "obj1_root": "obj1"}
     paths.update({name: str(tmp_path / file) for name, file in names.items()})
     cfg["validation"]["profile_pharma"] = False
     cfg["report"]["page_size"] = 1
@@ -1476,10 +1477,13 @@ def test_cli_updates_active_effective_and_keeps_selector(tmp_path, cfg, monkeypa
     root = tmp_path / "obj1"
     step10 = tmp_path / "step10.parquet"
     analytic = root / "data/analytic/semantic_harmonization"
-    qc = root / "outputs/tables/qc/semantic_harmonization"
+    qc = root / "outputs/qc/semantic_harmonization/run_pipeline"
+    report = root / "outputs/reports/semantic_harmonization/run_pipeline"
+    historical = root / "outputs/tables/qc/semantic_harmonization"
     share_spine = tmp_path / "share_spine.parquet"
     cfg["paths"].update(obj1_root=str(root), integrated=str(step10), context=None,
-                        analytic=str(analytic), output=str(qc), share_spine=str(share_spine))
+                        analytic=str(analytic), output=str(qc), report=str(report),
+                        historical_output=str(historical), share_spine=str(share_spine))
     effective = analytic / EFFECTIVE
     effective.parent.mkdir(parents=True)
     table = pa.table({
@@ -1520,9 +1524,9 @@ def test_cli_updates_active_effective_and_keeps_selector(tmp_path, cfg, monkeypa
         effective.with_suffix(".csv.schema.json").name, "to_share.csv",
     }
     assert verified == [False]
-    assert (qc / "effective_inference_cache.private.json").is_file()
+    assert (historical / "effective_inference_cache.private.json").is_file()
     assert (qc / "10_to_share_privacy_audit.json").is_file()
-    assert (qc / "semantic_harmonization_final.html").is_file()
+    assert (report / "semantic_harmonization_final.html").is_file()
     share = pd.read_csv(analytic / "to_share.csv")
     assert share["patient_id"].tolist() == ["TEST1", "TEST1"]
     assert share["lab__wbc__value"].tolist() == [3.1, 4.2]

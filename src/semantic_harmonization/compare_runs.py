@@ -23,7 +23,7 @@ def baseline_files(cfg: dict) -> dict[str, Path]:
     explicit = cfg["paths"].get("baseline")
     if not (named or explicit):
         return {}
-    directory = Path(explicit) if explicit else Path(cfg["paths"]["output"]) / named
+    directory = Path(explicit) if explicit else Path(cfg["paths"].get("historical_output", cfg["paths"]["output"])) / named
     if not directory.is_dir():
         return {}
     files = {name: directory / name for name in BASELINE_FILES}

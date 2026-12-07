@@ -13,7 +13,7 @@ lab_grouping:
   group_column: s4_group
   subgroup_column: s4_subgroup
   require_complete_mapping: true
-  map_file: data/raw/graph_s4_lab_group_map.csv
+  map_file: src/studies/graph/configs/graph_s4_lab_group_map.csv
 
 feature_selection:
   minimum_baseline_coverage: 0.70

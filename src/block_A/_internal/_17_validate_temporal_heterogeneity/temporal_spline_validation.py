@@ -71,7 +71,7 @@ def digest(value):
 
 def directories(root, basis, threshold):
     suffix = Path(VERSION)/VALIDATION_VERSION/basis/'clinical_baseline'/f'delta{threshold}'/'main'
-    return {area: Path(root)/'outputs'/area/'blockA'/STEM/suffix for area in ('tables', 'qc')}
+    return {area: Path(root)/'outputs'/area/'block_A'/STEM/suffix for area in ('tables', 'qc')}
 
 
 def audit_payload(value, patient_ids=()):

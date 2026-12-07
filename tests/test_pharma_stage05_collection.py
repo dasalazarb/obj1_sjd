@@ -37,13 +37,13 @@ def test_collector_paths_statuses_hashes_and_atomic_replacement(tmp_path, monkey
     put(tmp_path, multiple, data)
     put(tmp_path, 'outputs/tables/BLOCK_b/01_pop_distribution/01_pop_distribution_counts.csv', data)
     put(tmp_path, 'outputs/tables/BlockB/01_pop_distribution_counts.csv', data)
-    put(tmp_path, 'outputs/tables/blockA/backup/01_pop_distribution_counts.csv', data)
+    put(tmp_path, 'outputs/tables/block_A/backup/01_pop_distribution_counts.csv', data)
     put(tmp_path, 'outputs/tables/other/01_pop_distribution_counts.csv', data)
     outside = put(tmp_path, 'outside.csv', data)
-    symlink = tmp_path / 'outputs/tables/blockA/01_pop_distribution/01_pop_distribution_by_visit.csv'
+    symlink = tmp_path / 'outputs/tables/block_A/01_pop_distribution/01_pop_distribution_by_visit.csv'
     symlink.parent.mkdir(parents=True)
     symlink.symlink_to(outside)
-    identifiable = 'outputs/tables/blockA/01_pop_distribution/01_table1_by_pop.csv'
+    identifiable = 'outputs/tables/block_A/01_pop_distribution/01_table1_by_pop.csv'
     put(tmp_path, identifiable, b'patient_id,count\nsynthetic-100,50\n')
     old = put(tmp_path, deck.ARCHIVE, b'previous deck')
     archive, _ = deck.collect(tmp_path)
