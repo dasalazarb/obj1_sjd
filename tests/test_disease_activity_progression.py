@@ -299,9 +299,9 @@ def test_step13_generates_all_outputs_and_qc(tmp_path):
     baseline.to_parquet(basefile, index=False)
     mod.main(SimpleNamespace(integrated=source, baseline=basefile, output_root=tmp_path,
                              overwrite=False, dry_run=False))
-    tables = tmp_path/"outputs/tables/blockA"/mod.STEM
-    qc = tmp_path/"outputs/qc/blockA"/mod.STEM
-    figures = tmp_path/"outputs/figures/blockA"/mod.STEM
+    tables = tmp_path/"outputs/tables/block_A"/mod.STEM
+    qc = tmp_path/"outputs/qc/block_A"/mod.STEM
+    figures = tmp_path/"outputs/figures/block_A"/mod.STEM
     old_figures = {"13_essdai_trajectory.pdf", "13_essdai_state_transition_heatmap.pdf",
         "13_km_low_to_ge5.pdf", "13_km_moderate_to_high.pdf", "13_essdai_domain_activity_heatmap.pdf",
         "13_essdai_domain_effects_forest.pdf", "13_esspri_trajectory_total.pdf", "13_esspri_trajectory_components.pdf"}
@@ -376,7 +376,7 @@ def test_missing_domain_hard_fails_with_actionable_qc(tmp_path):
     with pytest.raises(ValueError, match="11/12.*glandular"):
         mod.main(SimpleNamespace(integrated=source, baseline=basefile, output_root=tmp_path,
                                  overwrite=False, dry_run=False))
-    qc = pd.read_csv(tmp_path/"outputs/qc/blockA"/mod.STEM/"13_progression_domain_contract_qc.csv")
+    qc = pd.read_csv(tmp_path/"outputs/qc/block_A"/mod.STEM/"13_progression_domain_contract_qc.csv")
     assert qc.set_index("domain").loc["glandular", "status"] == "missing"
 
 
@@ -536,7 +536,7 @@ def test_dry_run_preserves_new_outputs(tmp_path):
     source, base = tmp_path/"source.parquet", tmp_path/"baseline.parquet"
     data.to_parquet(source, index=False)
     data.loc[data.is_clinical_baseline].to_parquet(base, index=False)
-    figures = tmp_path/"outputs/figures/blockA"/mod.STEM
+    figures = tmp_path/"outputs/figures/block_A"/mod.STEM
     figures.mkdir(parents=True)
     sentinel = figures/"13_essdai_individual_trajectories_ever_worsening_delta3.pdf"
     sentinel.write_bytes(b"existing output")
@@ -736,7 +736,7 @@ def test_ever_last_axis_dynamic_bounded_and_shared(n_events, tmp_path, monkeypat
 
 
 def test_no_overwrite_protects_refinement_outputs(tmp_path):
-    tables = tmp_path/"outputs/tables/blockA"/mod.STEM
+    tables = tmp_path/"outputs/tables/block_A"/mod.STEM
     tables.mkdir(parents=True)
     sentinel = tables/"13_essdai_observation_opportunity_sensitivity.csv"
     sentinel.write_text("protected aggregate output")

@@ -125,7 +125,7 @@ def test_unmapped_ingredient_and_free_text_sanitization():
 def test_archived_orchestrator_is_disabled(tmp_path):
     import subprocess,sys
     from medications_synthetic import ROOT
-    script=ROOT/'src/block_A/audit/08_medications/legacy/08_rebuild_full_source_pipeline.py'
+    script=ROOT/'old/block_A/08_medications/legacy/08_rebuild_full_source_pipeline.py'
     result=subprocess.run([sys.executable,str(script),'--audit-root',str(tmp_path)],text=True,capture_output=True)
     assert result.returncode!=0 and 'Archived orchestrator' in result.stderr
     assert not list(tmp_path.iterdir())

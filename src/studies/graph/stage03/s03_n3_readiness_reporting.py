@@ -63,7 +63,7 @@ EXPLANATIONS = {
     'MODEL_DIAGNOSTIC_FAILURE': 'Graph03e informó un problema en los diagnósticos del ajuste previo.',
     'PUBLISHED_SELECTION_OR_COVERAGE_DRIFT': 'La selección o cobertura recalculada difiere de un agregado verificable.',
 }
-COMMAND = 'python src/studies/graph/03g_graph_n3_model_readiness_audit.py'
+COMMAND = 'python old/graph03_n3/entrypoints/03g_graph_n3_model_readiness_audit.py'
 
 REVIEW_COLUMNS = [
     'priority', 'representation_id', 'outcome', 'clinical_question', 'structural_class',

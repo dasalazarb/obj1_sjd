@@ -24,7 +24,7 @@ def directories(root, axis, threshold, scenario, analysis='all', basis_specifica
     suffix = Path(VERSION)/basis_specification/axis/f'delta{threshold}'/scenario
     if analysis != 'all':
         suffix /= analysis
-    return {area: Path(root)/'outputs'/area/'blockA'/STEM/suffix for area in ('tables', 'figures', 'qc')}
+    return {area: Path(root)/'outputs'/area/'block_A'/STEM/suffix for area in ('tables', 'figures', 'qc')}
 
 
 def annotate(frame, meta):

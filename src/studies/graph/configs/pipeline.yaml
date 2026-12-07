@@ -22,7 +22,7 @@ analysis:
   reference_scenario: S3
 paths:
   integrated: ../../../../data/analytic/semantic_harmonization/10_integrated_longitudinal_clinical_episode_effective.parquet
-  lab_group_map: ../../../../data/raw/graph_s4_lab_group_map.csv
+  lab_group_map: graph_s4_lab_group_map.csv
   output_02: ../../../../outputs/tables/studies/graph/02_graph_representation_sensitivity
   output_03: ../../../../outputs/tables/studies/graph/03_graph_community_characterization
   output_study: ../../../../outputs/tables/studies/graph/run_graph_study

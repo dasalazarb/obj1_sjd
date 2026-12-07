@@ -229,7 +229,7 @@ def test_named_policy_cannot_be_silently_retuned(kwargs):
 def test_version_namespace_and_backup_guard(tmp_path):
     dest = directories(tmp_path, 'clinical_baseline', 3, 'main')
     assert VERSION in dest['tables'].parts
-    old = tmp_path/'outputs/tables/blockA/17_nonlinear_temporal_heterogeneity/clinical_baseline/delta3/main'
+    old = tmp_path/'outputs/tables/block_A/17_nonlinear_temporal_heterogeneity/clinical_baseline/delta3/main'
     old.mkdir(parents=True)
     preflight(tmp_path, dest, {})
     dest['tables'].mkdir(parents=True)

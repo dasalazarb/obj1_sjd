@@ -289,6 +289,9 @@ def write_outputs(
     metrics: dict[str, object],
 ) -> None:
     """Write both spines and the migration-specific QC artifacts."""
+    for output in (common.SOURCE_EPISODE_SPINE, common.EPISODE_SPINE_PARQUET,
+                   common.CLINICAL_VISIT_SPINE_PARQUET, QC_CSV, QC_JSON):
+        output.parent.mkdir(parents=True, exist_ok=True)
     # Publish the filtered source under stable raw-data names. Scripts that use
     # SOURCE_EPISODE_SPINE therefore consume the selected cohort unchanged.
     episode_spine.to_parquet(common.SOURCE_EPISODE_SPINE, index=False)
@@ -327,7 +330,6 @@ def main() -> None:
     parser.add_argument("--overwrite", dest="overwrite", action="store_true", default=True)
     parser.add_argument("--no-overwrite", dest="overwrite", action="store_false")
     args = parser.parse_args()
-    common.ensure_output_dirs()
     if args.input is None:
         sync_metrics = sync_upstream_episode_spine(
             source=common.EDA_SJD_CLINICAL_EPISODE_SPINE,

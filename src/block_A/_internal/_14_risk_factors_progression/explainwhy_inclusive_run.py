@@ -25,7 +25,7 @@ PREFIX = core.PREFIX
 def directories(root):
     stem = "14_risk_factors_progression"
     return {"analytic": Path(root)/"data/analytic/blockA"/stem,
-        **{area: Path(root)/"outputs"/area/"blockA"/stem for area in ("tables", "qc", "figures")}}
+        **{area: Path(root)/"outputs"/area/"block_A"/stem for area in ("tables", "qc", "figures")}}
 
 
 def snapshot(root, paths, step14, compare_prior=True):

@@ -67,7 +67,7 @@ def pipeline(tmp_path, monkeypatch):
                         '10_integrated_longitudinal_clinical_episode.parquet')
     monkeypatch.setattr(common, 'INTEGRATED_BASELINE_PARQUET', analytic / 'unavailable.parquet')
     monkeypatch.setattr(common, 'OUTPUTS_DIR', out)
-    monkeypatch.setattr(common, 'BLOCKA_TABLES_DIR', out / 'tables' / 'blockA')
+    monkeypatch.setattr(common, 'BLOCKA_TABLES_DIR', out / 'tables' / 'block_A')
     monkeypatch.setattr(common, 'STUDIES_ANALYTIC_DIR', analytic / 'studies')
     for key in ('tables', 'figures', 'qc', 'logs'):
         monkeypatch.setattr(common, f'STUDIES_{key.upper()}_DIR', out / key / 'studies')

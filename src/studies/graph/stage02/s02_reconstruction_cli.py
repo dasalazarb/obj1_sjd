@@ -11,7 +11,7 @@ import pandas as pd
 from threadpoolctl import threadpool_limits
 
 import common
-from .._pipeline import config_path, digest, git_commit, output_lock
+from .._pipeline import output_root, config_path, digest, git_commit, output_lock
 from .s02_contracts import MANIFEST, resolve_sources, validate_release
 from .s02_reconstruction_data import fingerprint
 from .s02_reconstruction_run import (
@@ -115,7 +115,8 @@ def run_profile(cfg, args):
     stage = 'preflight' if args.preflight_only or args.dry_run else args.stage
     protocol = load_protocol(args.config or DEFAULT_CONFIG,profile=profile,seed=args.seed,stage=stage,
                              synthetic=args.synthetic,resume=args.resume)
-    root = (args.output_dir or (common.PROJECT_ROOT/'outputs'/'graph02_reconstruction')).resolve()
+    canonical = output_root(cfg, '02') / 'reconstruction'
+    root = (args.output_dir or canonical).resolve()
     working = TemporaryDirectory(prefix='graph02-synthetic-') if protocol.synthetic else nullcontext()
     with working as scratch:
         if protocol.synthetic:
@@ -164,21 +165,28 @@ def run_profile(cfg, args):
                              protocol.seed,git_commit(),code,dependency_versions())[:24]
         if protocol.resume:
             protocol.cache = root/folder/'.cache'/run_id
-        destination = root/folder/profile/run_id/stage
+        # An explicit output root retains the versioned replay interface.
+        destination = (root/folder/profile/run_id/stage if args.output_dir
+                       else root/folder/profile/stage)
         existing = destination/MANIFEST
         destination.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         with output_lock(destination.parent), threadpool_limits(limits=args.workers):
             descriptor = destination/RECONSTRUCTION_MANIFEST
-            if descriptor.exists():
+            if descriptor.exists() and (args.resume or args.output_dir):
                 if not args.resume:
                     raise FileExistsError('Versioned Graph02 release already exists; use --resume or another output root')
+                import json
+                contents = json.loads(descriptor.read_text())
+                code_sha = fingerprint(list(code.items()))
+                identity = fingerprint(protocol.source_hashes, cfg['_config_sha256'], protocol.sha256,
+                                       profile, protocol.seed, code_sha, git_commit(), dependency_versions())
+                if contents.get('run_id') != identity:
+                    raise ValueError('GRAPH02_RECONSTRUCTION_RESUME_IDENTITY_MISMATCH')
                 if existing.is_file():
                     validate_release(existing)
                     manifest = existing
                 else:
-                    import json
                     from .s02_contracts import safe_artifact
-                    contents = json.loads(descriptor.read_text())
                     if contents.get('schema_version')!='graph02.reconstruction.v2' or not contents.get('sha256_by_artifact'):
                         raise ValueError('INVALID_GRAPH02_RECONSTRUCTION_DESCRIPTOR')
                     for artifact,expected in contents['sha256_by_artifact'].items():

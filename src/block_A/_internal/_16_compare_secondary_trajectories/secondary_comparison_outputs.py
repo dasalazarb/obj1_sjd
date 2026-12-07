@@ -18,7 +18,7 @@ FORBIDDEN = {'patient_id', 'clinical_episode_id', 'clinical_baseline_episode_id'
 def directories(root, axis, threshold, analysis):
     # A feasibility-only run cannot masquerade as a complete inferential bundle.
     suffix = Path(axis)/f'delta{threshold}'/('feasibility' if analysis == 'feasibility' else analysis)
-    return {area: Path(root)/'outputs'/area/'blockA'/STEM/suffix for area in ('tables', 'figures', 'qc')}
+    return {area: Path(root)/'outputs'/area/'block_A'/STEM/suffix for area in ('tables', 'figures', 'qc')}
 
 
 def preflight(root, destinations, inputs, overwrite=False, backup_root=None):

@@ -22,10 +22,16 @@ baseline, Table 1, availability, and baseline QC; Step 12 independently
 describes longitudinal follow-up from the same Step 10 product. Downstream
 analyses must consume the Step 11 baseline rather than reconstructing one.
 
-The [interactive baseline and follow-up explorer](src/reports/baseline/README.md)
+Component guides cover the [Block A study map](docs/block_A/story_map.md),
+[Pharma deck](docs/studies/pharma/README_stage05.md), and
+[Longitudinal Graph](docs/studies/longitudinal_graph/IMPLEMENTATION_NOTES.md).
+The [structural cleanup notes](docs/limpieza_estructural.md) record output
+paths, archived tests, and the contracts for frozen evidence.
+
+The [interactive baseline and follow-up explorer](docs/reports/baseline/README.md)
 uses the published Step 11, Step 12 and Step 01 descriptive artifacts.
 
-[Semantic harmonization](src/semantic_harmonization/README.md) runs after Step 10
+[Semantic harmonization](docs/semantic_harmonization/README.md) runs after Step 10
 and publishes the canonical Effective episode parquet directly in
 `data/analytic/semantic_harmonization/`, together with its CSV and a
 pseudonymized review-only `to_share.csv`. All operational studies use the same
@@ -68,7 +74,7 @@ Step 13 also reports observed patient-level absolute ESSDAI changes using both
 and baseline-to-last endpoints, baseline Low/Moderate/High strata, patient
 reconciliation/crosstabs, eligibility/integrity QC and four complementary PDF
 figures preserve the existing category-transition analyses and Step 14 legacy
-+5 sensitivity. See [absolute ESSDAI change definitions and outputs](docs/13_essdai_absolute_change.md)
++5 sensitivity. See [absolute ESSDAI change definitions and outputs](docs/block_A/13_essdai_absolute_change.md)
 for denominators, same-date selection and observation limitations.
 
 Additional Step 13 products include trajectories colored by never / ever-not-last /
@@ -86,7 +92,7 @@ the official Step 11 baseline, adjacent Step 10 clinical intervals and Step 13
 progression definitions. Baseline Cox/trajectory, lagged Gaussian GEE, incident
 domain risk sets and support-gated secondary cross-domain models have separate
 outputs, temporal QC and FDR families. See
-[Step 14 implementation and review guide](docs/14_risk_factors_progression.md).
+[Step 14 implementation and review guide](docs/block_A/14_risk_factors_progression.md).
 Run `python src/block_A/14_risk_factors_progression.py --dry-run` to validate
 contracts and inspect feasibility before fitting the associations.
 
@@ -95,8 +101,8 @@ The explain-why extension adds versioned Step 13 observed-pattern descriptions
 original endpoints. Run Step 14 with `--explainwhy-audit-only` for a separate
 availability/feasibility bundle without fitting models. Missing canonical inputs
 are reported explicitly; new delta3 association models remain gated. See the
-[protocol and reproduction guide](docs/13_14_explain_why_extension.md) and
-[implementation/validation log](docs/13_14_explain_why_implementation_log.md).
+[protocol and reproduction guide](docs/block_A/13_14_explain_why_extension.md) and
+[implementation/validation log](docs/block_A/13_14_explain_why_implementation_log.md).
 
 Step 13 has an isolated opt-in observed-patterns v2 mode. It preserves the
 official clinical baseline and all historical products, permits a later ESSDAI
@@ -110,7 +116,7 @@ python src/block_A/13_disease_activity_progression.py --observed-patterns-v2 --n
 ```
 
 This mode writes only versioned v2 products; deliberate `--overwrite` reruns
-back up prior v2 files. See the [v2 definitions, dictionary, QC and validation](docs/13_essdai_observed_patterns_v2.md).
+back up prior v2 files. See the [v2 definitions, dictionary, QC and validation](docs/block_A/13_essdai_observed_patterns_v2.md).
 Canonical inputs were unavailable during implementation: real-cohort validation
 and clinical/disclosure review remain pending.
 
@@ -127,7 +133,7 @@ v2 is the **primary presentation** for the four observed pattern labels and
 expanded ESSDAI-index cohort. Older official-baseline results remain separately
 named and retain their historical denominators; they are not renamed or
 silently relabeled as extended-cohort estimates. The new v2 figures appear in
-`outputs/figures/blockA/13_disease_activity_progression/`:
+`outputs/figures/block_A/13_disease_activity_progression/`:
 
 - `13_essdai_observed_pattern_aggregate_v2.pdf`
 - `13_essdai_index_support_v2.pdf`
@@ -154,7 +160,7 @@ endpoint definitions; its cohort must not be silently extended.
 Step 14 now also offers an explicitly isolated inclusive ESSDAI-index analysis
 with `--explainwhy-inclusive-main`. Both eligible Step 13 v2 index routes are
 primary in this new family; historical Step 14 remains unchanged by default.
-See [the input contracts, invocation, sensitivities and validation status](docs/14_explainwhy_inclusive_v2.md).
+See [the input contracts, invocation, sensitivities and validation status](docs/block_A/14_explainwhy_inclusive_v2.md).
 Canonical clinical inputs were unavailable during implementation; software
 validation does not establish real-cohort or institutional closure.
 
@@ -178,7 +184,7 @@ Run `python src/studies/graph/run_graph_study.py` from the repository root to
 execute the full configured exploratory baseline study without required flags.
 Graph02 freezes topology with artifact hashes; Graph03 consumes that exact release
 for descriptive N1/N2 characterization, Pop context, quality checks, and gated
-post-index analyses. The [Graph guide](src/studies/graph/README.md) covers the
+post-index analyses. The [Graph guide](docs/studies/graph/README.md) covers the
 active workflow. The [N3 archive](old/graph03_n3/README.md) records phases 03c–03g.
 
 Graph02 incluye seis sensibilidades transversales de missingness R0/R2 (`-I`, `-D`, `-M`),
@@ -278,8 +284,8 @@ exact reviewed run manifest, scenario readiness and approval record before it
 writes an isolated temporal run. An explicit `--allow-blocked-preview` writes a
 separate bundle marked `EXPLORATORY_NOT_FOR_INFERENCE` and retains the official gate.
 
-[Current contract and commands](docs/02_current_pipeline_contract.md) and
-[validation evidence](docs/02_validation_test_report.md) document full/supported
+[Current contract and commands](docs/studies/graph/02_current_pipeline_contract.md) and
+[validation evidence](docs/studies/graph/02_validation_test_report.md) document full/supported
 graph exports, coverage, patient refits, administrative availability, circularity
 and open scientific decisions. Clinical data and the historical archive were
 unavailable in this workspace; published experiment aggregates are synthetic only.
@@ -292,19 +298,19 @@ Section 5 now treats the project Codebook as the source of truth for variable se
 
 `past_medical_history__` fields and `sjogren's_syndrome_history__` fields are summarized separately as documented historical information. They are not used as baseline rheumatological prevalence inputs, longitudinal comorbidity events, risk-set definitions, event dates, cumulative histories, or progression-model exposures.
 
-The required Section 5 outputs are grouped by producing script under `outputs/tables/blockA/<script>`, `outputs/figures/blockA/<script>`, `outputs/qc/blockA/<script>`, and `outputs/logs/<script>`. Generated intermediate and analytic data follow the same `<script>` subdirectory convention under `data/`. Scripts whose names begin with `00_` retain their shared bootstrap paths. The legacy comorbidity event-rate outputs are intentionally not produced.
+The required Section 5 outputs are grouped by producing script under `outputs/tables/block_A/<script>`, `outputs/figures/block_A/<script>`, `outputs/qc/block_A/<script>`, and `outputs/logs/block_A/<script>`. Generated intermediate and analytic data follow the same `<script>` subdirectory convention under `data/`. Scripts whose names begin with `00_` retain their shared bootstrap paths. The legacy comorbidity event-rate outputs are intentionally not produced.
 
 
 ### Step 16: comparative secondary trajectories
 
-[Step 16 methodology and CLI](docs/16_compare_secondary_trajectories.md) describe
+[Step 16 methodology and CLI](docs/block_A/16_compare_secondary_trajectories.md) describe
 read-only comparisons within fixed ESSDAI v2 groups, feasibility gates,
 patient-clustered models, sensitivity/FDR, and transactional aggregate exports.
 Start with `python src/block_A/16_compare_secondary_trajectories.py --analysis feasibility --dry-run`.
 
 ### Step 17: nonlinear temporal heterogeneity
 
-[Step 17 methodology, CLI and validation limits](docs/17_nonlinear_temporal_heterogeneity.md)
+[Step 17 methodology, CLI and validation limits](docs/block_A/17_nonlinear_temporal_heterogeneity.md)
 describe a single command for nested linear/common-curvature/group-curvature
 models, supported means, changes, velocities and six-pair simultaneous bands.
 The ±3/±5 analyses and sensitivities remain separate and upstream products are

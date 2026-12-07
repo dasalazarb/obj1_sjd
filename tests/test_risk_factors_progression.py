@@ -418,7 +418,7 @@ def test_main_outputs_empty_inference_dry_run_and_overwrite(tmp_path):
     dirs = mod.output_directories(tmp_path/"dry")
     assert not list(dirs["tables"].glob("*.csv"))
     assert not list(dirs["analytic"].glob("*.parquet"))
-    assert (dirs["qc"]/"14_dry_run_feasibility.csv").exists()
+    assert (dirs["qc"]/"preflight/14_dry_run_feasibility.csv").exists()
     args.output_root, args.dry_run = tmp_path/"full", False
     mod.main(args)
     dirs = mod.output_directories(args.output_root)
@@ -437,6 +437,45 @@ def test_main_outputs_empty_inference_dry_run_and_overwrite(tmp_path):
         mod.main(args)
     assert (dirs["tables"]/"14_predictor_registry.csv").read_bytes() == previous
 
+
+def test_step14_repeated_publication_and_rollback(tmp_path, monkeypatch):
+    args = mod.parse_args(["--output-root", str(tmp_path)])
+    dirs = mod.output_directories(tmp_path)
+    publications = iter(("first", "second", "preflight", "failed"))
+
+    def stage_fixture(args, staging, destinations, reference):
+        content = next(publications)
+        if not args.dry_run:
+            (staging["tables"] / "14_test_fixture.csv").write_text(content)
+        (staging["qc"] / "14_test_fixture.json").write_text(json.dumps(content))
+        mod.write_output_manifest(staging, args.output_root, destinations)
+
+    monkeypatch.setattr(mod, "_run_analysis", stage_fixture)
+    mod.main(args)
+    mod.main(args)
+    assert (dirs["tables"] / "14_test_fixture.csv").read_text() == "second"
+    assert not (args.output_root / "outputs/backups").exists()
+    full = {path: path.read_bytes() for directory in dirs.values() for path in directory.iterdir()
+            if path.is_file()}
+    args.dry_run = True
+    mod.main(args)
+    assert all(path.read_bytes() == content for path, content in full.items())
+    args.dry_run = False
+
+    from src.studies.graph import _pipeline
+    replace = _pipeline.os.replace
+    output = dirs["qc"] / "14_output_manifest.csv"
+
+    def fail_completion(source, target):
+        if target == output and source.parent.name == "files":
+            raise OSError("simulated failure publishing the completion manifest")
+        return replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_pipeline.os, "replace", fail_completion)
+        with pytest.raises(OSError, match="simulated failure"):
+            mod.main(args)
+    assert all(path.read_bytes() == content for path, content in full.items())
 
 def test_cli_event_safeguard_cannot_be_lowered():
     assert mod.parse_args([]).overwrite
@@ -641,7 +680,7 @@ def test_redundancy_small_pairs_are_not_evidence_and_glandular_policy_is_explici
     assert alt.analysis_role == "alternate_representation"
 
 
-def test_existing_outputs_are_backed_up_and_metadata_records_rules(tmp_path):
+def test_dry_run_preserves_existing_outputs_and_metadata_records_rules(tmp_path):
     df = episodes(n=2)
     source, baseline = tmp_path/"integrated.parquet", tmp_path/"baseline.parquet"
     df.to_parquet(source, index=False)
@@ -653,9 +692,9 @@ def test_existing_outputs_are_backed_up_and_metadata_records_rules(tmp_path):
     previous = dirs["qc"]/"14_structural_qc.csv"
     previous.write_text("previous run\n")
     mod.main(args)
-    metadata = json.loads((dirs["qc"]/"14_analysis_metadata.json").read_text())
-    backups = list(Path(metadata["output_backup_path"]).rglob("14_structural_qc.csv"))
-    assert len(backups) == 1 and backups[0].read_text() == "previous run\n"
+    metadata = json.loads((dirs["qc"]/"preflight/14_analysis_metadata.json").read_text())
+    assert previous.read_text() == "previous run\n"
+    assert metadata["output_backup_path"] is None
     assert metadata["dry_run"] and metadata["git_commit"]
     assert metadata["rule_versions"]["composition"] == mod.COMPOSITION_RULE_VERSION
     assert len(metadata["input_sha256"]["integrated"]) == 64
@@ -803,20 +842,18 @@ def test_code_fingerprint_excludes_environments_preserves_scientific_source_and_
     assert "config.py" in mod.runtime_code_fingerprint(tmp_path)["changed_scientific_code"]
 
 
-def test_missing_canonical_inputs_write_conditional_closure_and_fail(tmp_path):
+def test_missing_canonical_inputs_preserve_publication(tmp_path):
     args = mod.parse_args(["--integrated", str(tmp_path/"missing-integrated.parquet"),
         "--baseline", str(tmp_path/"missing-baseline.parquet"), "--output-root", str(tmp_path/"run")])
+    qc = mod.output_directories(args.output_root)["qc"]
+    qc.mkdir(parents=True)
+    complete = qc / "14_output_manifest.csv"
+    complete.write_text("previous completion manifest")
     with pytest.raises(FileNotFoundError, match="Required canonical inputs"):
         mod.main(args)
-    qc = mod.output_directories(args.output_root)["qc"]
-    metadata = json.loads((qc/"14_analysis_metadata.json").read_text())
-    assert metadata["closure_status"]["final_decision"] == "CONDITIONAL"
-    assert metadata["input_sha256"]["integrated"] is None
-    assert metadata["treatment_adjustment"]["status"] == "not_audited"
-    closure = (qc/"14_closure_summary.md").read_text()
-    assert closure.endswith("STEP 14 CLOSURE STATUS: CONDITIONAL\n")
-    assert "Structural QC: not_run" in closure and "0 violations" not in closure
-    assert (qc/"14_output_manifest.csv").exists()
+    assert complete.read_text() == "previous completion manifest"
+    failure = json.loads((qc / "14_publication_failure.json").read_text())
+    assert failure["exception_type"] == "FileNotFoundError"
 
 
 def test_synthetic_run_cannot_close_real_cohort_even_with_clean_code(tmp_path):
@@ -857,7 +894,7 @@ def test_companion_provenance_is_preserved_without_inventing_domain_version():
 
 
 @pytest.mark.parametrize("reference_kind", ["fitted", "dry_run"])
-def test_load_run_reference_hashes_existing_backup_results(tmp_path, reference_kind):
+def test_load_run_reference_hashes_existing_results(tmp_path, reference_kind):
     dirs = mod.output_directories(tmp_path)
     dirs["qc"].mkdir(parents=True)
     (dirs["qc"]/"14_analysis_metadata.json").write_text(json.dumps({"git_commit": "previous-run"}))
@@ -867,8 +904,8 @@ def test_load_run_reference_hashes_existing_backup_results(tmp_path, reference_k
     else:
         path = dirs["qc"]/"14_dry_run_feasibility.csv"
     path.write_bytes(b"predictor,n_patients\ndomain_biological,25\n")
-    reference = mod.load_run_reference(tmp_path)
-    assert reference["status"] == "backed_up_reference"
+    reference = mod.load_run_reference(dirs)
+    assert reference["status"] == "previous_publication"
     assert reference["metadata"]["git_commit"] == "previous-run"
     assert reference["results"].n_patients.iloc[0] == 25
     assert reference["results_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()

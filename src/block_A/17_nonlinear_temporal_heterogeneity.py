@@ -365,7 +365,7 @@ def run(args):
     report.update(analysis_seconds=time.monotonic()-start, published_bundles=len(tables_by_key), qc_status='PASS',
                   c_support_policy=cfg.c_support_policy, analysis_role=ANALYSIS_ROLE,
                   data_cutoff=args.data_cutoff,
-                  output_directories={area: str(root/'outputs'/area/'blockA'/STEM/VERSION)
+                  output_directories={area: str(root/'outputs'/area/'block_A'/STEM/VERSION)
                                       for area in ('tables', 'figures', 'qc')})
     return report
 

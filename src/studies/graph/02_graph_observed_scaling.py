@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.studies.graph._pipeline import digest, git_commit, stage_outputs, write_json
+from src.studies.graph._pipeline import digest, git_commit, load_pipeline, output_root, stage_outputs, write_json
 from src.studies.graph.stage02.s02_demography_ablation import exclude_demography
 from src.studies.graph.stage02.s02_observed_scaling import APPROVED_POLICY as POLICY, ObservedR0, representation_qc, variance_by_feature, QC_DOMAIN_ALIASES
 from src.studies.graph.stage02.s02_reconstruction_data import NotEstimable, child_seed, fingerprint
@@ -142,7 +142,8 @@ def run(release_path, original_dir, review_path, output, *, phase_d=False):
     release_path, original_dir, review_path, output = (
         path.resolve() for path in (release_path, original_dir, review_path, output))
     for path in (release_path, original_dir, diagnosis.OUTPUT, diagnosis.OUTPUT.with_name('phase_a'),
-                 ROOT / 'outputs' / 'graph02_demography_ablation', ROOT / 'outputs' / 'graph02_reconstruction'):
+                 ROOT / 'outputs' / 'graph02_demography_ablation', ROOT / 'outputs' / 'graph02_reconstruction',
+                 output_root(load_pipeline(), '02') / 'reconstruction'):
         support.require(not output.is_relative_to(path) and not path.is_relative_to(output),
                         'OBSERVED_SCALING_OUTPUT_OVERLAPS_PROTECTED_INPUTS')
     review = load_review(review_path)

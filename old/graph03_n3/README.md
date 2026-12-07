@@ -34,12 +34,12 @@ ubicaciones institucionales bajo las reglas de acceso y retención vigentes.
 Este archivo contiene código y documentación.
 
 Guías históricas por fase.
-[03c](../../docs/graph03_phasec_endpoint_review_protocol.md) ·
-[03d](../../docs/graph03_phase_d_resolution.md) ·
-[03e](../../docs/graph03_controlled_inference.md) ·
-[03f](../../docs/graph03_n3_measurement_provenance.md) ·
-[03g](../../docs/graph03g_model_readiness_audit.md) ·
-[día calendario](../../docs/graph03_n3_calendar_day.md).
+[03c](../../docs/studies/graph/graph03_phasec_endpoint_review_protocol.md) ·
+[03d](../../docs/studies/graph/graph03_phase_d_resolution.md) ·
+[03e](../../docs/studies/graph/graph03_controlled_inference.md) ·
+[03f](../../docs/studies/graph/graph03_n3_measurement_provenance.md) ·
+[03g](../../docs/studies/graph/graph03g_model_readiness_audit.md) ·
+[día calendario](../../docs/studies/graph/graph03_n3_calendar_day.md).
 
 ## Bibliotecas en `stage03/`
 

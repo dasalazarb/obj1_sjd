@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from graph03_schema_inventory import schema_inventory
+from src.studies.graph.graph03_schema_inventory import schema_inventory
 from src.studies.graph._pipeline import digest
 from src.studies.graph.stage03 import s03_n3_controlled as E
 from src.studies.graph.stage03.s03_n3_approved_view import protocol_view, measurement_values

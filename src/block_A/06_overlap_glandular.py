@@ -1227,7 +1227,7 @@ def main() -> None:
     )
     parser.add_argument("--table-dir", type=Path, default=common.BLOCKA_TABLES_DIR / "06_overlap_glandular")
     parser.add_argument(
-        "--figure-dir", type=Path, default=common.OUTPUTS_DIR / "figures" / "blockA" / "06_overlap_glandular"
+        "--figure-dir", type=Path, default=common.OUTPUTS_DIR / "figures" / "block_A" / "06_overlap_glandular"
     )
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args()

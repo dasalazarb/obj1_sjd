@@ -1103,7 +1103,6 @@ def main() -> None:
     medications.add_argument("--no-medications", action="store_true",
                              help="Explicit clinical-only build, recorded in QC")
     args = parser.parse_args()
-    common.ensure_output_dirs()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     qc_dir = args.qc_dir if args.qc_dir is not None else (common.BLOCKA_QC_DIR / "10_build_integrated_longitudinal_dataset")
     qc_dir.mkdir(parents=True, exist_ok=True)

@@ -315,7 +315,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--plot-figures-dir", type=Path,
-        default=common.OUTPUTS_DIR / "figures" / "blockA" / "01_serological_profile",
+        default=common.OUTPUTS_DIR / "figures" / "block_A" / "01_serological_profile",
     )
     parser.add_argument("--plot-seed", type=int, default=42)
     return parser.parse_args(argv)
@@ -1197,7 +1197,6 @@ def write_table1(baseline: pd.DataFrame) -> None:
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
     args = parse_args(argv)
-    common.ensure_output_dirs()
     for directory in (
         common.BLOCKA_TABLES_DIR / "01_serological_profile",
         common.BLOCKA_QC_DIR / "01_serological_profile",

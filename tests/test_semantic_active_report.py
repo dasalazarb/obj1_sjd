@@ -17,7 +17,8 @@ def test_ordered_report_only(tmp_path):
     analytic, qc = tmp_path / "analytic", tmp_path / "qc"
     analytic.mkdir()
     original_path = tmp_path / "step10.parquet"
-    cfg["paths"].update(analytic=str(analytic), output=str(qc), integrated=str(original_path))
+    cfg["paths"].update(analytic=str(analytic), output=str(qc), report=str(tmp_path / "reports"),
+                        integrated=str(original_path))
     original = pa.table({
         "patient_id": ["synthetic", "synthetic"],
         "clinical_episode_id": ["a", "b"],
@@ -39,6 +40,7 @@ def test_ordered_report_only(tmp_path):
     before = {path: file_hash(path) for path in (target, original_path, share)}
     html = pipeline.report_active(cfg)
     assert before == {path: file_hash(path) for path in before}
+    assert html.parent == tmp_path / "reports"
     text = html.read_text()
     ids = ("redundant", "literal", "nonresult", "hla", "narrative", "concise", "history", "baseline", "control")
     positions = [text.index("id='"+key+"'") for key in ids]

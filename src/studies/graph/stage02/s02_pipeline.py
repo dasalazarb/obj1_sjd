@@ -46,9 +46,12 @@ def run(cfg, *, root=None, preflight_only=False):
     from .s02_reconstruction_run import OWNED, load_protocol
 
     cfg = dict(cfg)
-    if '_reconstruction' not in cfg:
+    profiled = '_reconstruction' in cfg
+    if not profiled:
         cfg['_reconstruction'] = load_protocol(profile='full', stage='preflight' if preflight_only else 'release')
     root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '02')
+    if preflight_only and not profiled:
+        root /= 'preflight'
     destinations = stage_destinations(root, include_figures=not preflight_only)
     figure_prefix = Path(relpath(destinations.get('figures', root), root))
 

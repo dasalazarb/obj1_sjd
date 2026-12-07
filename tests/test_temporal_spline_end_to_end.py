@@ -160,7 +160,7 @@ def test_A_only_degenerate_basis_end_to_end_reproducibility_and_V2_preservation(
     manifests = []
     snapshots = []
     for root in roots:
-        v2 = root/'synthetic_validation/outputs/qc/blockA/17_nonlinear_temporal_heterogeneity/temporal-spline-v2/clinical_baseline/delta3/main/run_manifest.json'
+        v2 = root/'synthetic_validation/outputs/qc/block_A/17_nonlinear_temporal_heterogeneity/temporal-spline-v2/clinical_baseline/delta3/main/run_manifest.json'
         v2.parent.mkdir(parents=True)
         v2.write_text('{"version":"temporal-spline-v2","sentinel":"historical bundle"}\n')
         before = sha256(v2)

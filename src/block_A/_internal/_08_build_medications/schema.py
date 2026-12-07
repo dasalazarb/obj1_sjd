@@ -19,7 +19,7 @@ import common  # noqa: E402
 import config  # noqa: E402
 
 RULES_VERSION = "08-treatment-audit-1.0.0"
-DEFAULT_OUTPUT = common.OUTPUTS_DIR / "qc" / "blockA" / "08_treatment_audit"
+DEFAULT_OUTPUT = common.OUTPUTS_DIR / "qc" / "block_A" / "08_treatment_audit"
 PROTOCOLS = ("11-D-0172", "15-D-0051")
 
 MEDICATION_NAME_COLUMNS = [

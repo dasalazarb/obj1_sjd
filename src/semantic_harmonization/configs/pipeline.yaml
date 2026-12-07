@@ -11,7 +11,9 @@ paths:
   source_events: null
   pharma_registry: src/studies/pharma/expected_lab_concepts.yaml
   analytic: data/analytic/semantic_harmonization
-  output: outputs/tables/qc/semantic_harmonization
+  output: outputs/qc/semantic_harmonization/run_pipeline
+  report: outputs/reports/semantic_harmonization/run_pipeline
+  historical_output: outputs/tables/qc/semantic_harmonization
   audit: null
   gold: null
   baseline: null
@@ -43,3 +45,18 @@ validation:
   test_fraction: 0.20
 report:
   page_size: 50
+
+# Compatibility pins for the publication-only path migration.
+active_cache_compatibility:
+  compare_runs.py:
+    previous: "c11662f0ced2d8b5e12eee15eece600498aadefae8d750aab63111f844dbde25"
+    current: "681fde827da9af5d270421a78da17be196391fa435b5fb6aa027a6e5bdb3e379"
+  report_existing.py:
+    previous: "558d8e4bc6a109d4520748fb61c2747a416c1a427bd7b1015a07f655a2e9cea1"
+    current: "b01cd37c63013751f87f2b5d91978fa43059ea4c541e9d328c07c8685d2443bc"
+  run_pipeline.py:
+    previous: "7c2e2bae853d896a8bbdaa9d2246cf0cff5c804359dc0620bb2288c486ea8c49"
+    current: "652153f30f4e03479d58ebb9cec64f04bfc610930e8d10364d63822b6aa275a5"
+  settings.py:
+    previous: "65a32c93cf48019884af549cb3735010721eca66b5456a430a71b7edb6d59c55"
+    current: "414ce6f01f82548234aaba1fa835284fb921fd244d09c07e22ef32c00d746f21"

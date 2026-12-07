@@ -371,7 +371,7 @@ def test_cli_modes_and_support_guards():
     assert default.patterns_v2 == step14.ROOT / "data/analytic/blockA/13_disease_activity_progression/13_essdai_patient_observed_patterns_v2.parquet"
     assert default.selected_dates_v2 == step14.ROOT / "data/analytic/blockA/13_disease_activity_progression/13_essdai_pattern_selected_dates_v2.parquet"
     assert default.eligibility_v2 == step14.ROOT / "data/analytic/blockA/13_disease_activity_progression/13_essdai_pattern_patient_eligibility_v2.parquet"
-    assert default.pattern_manifest_v2 == step14.ROOT / "outputs/qc/blockA/13_disease_activity_progression/13_essdai_observed_pattern_manifest_v2.json"
+    assert default.pattern_manifest_v2 == step14.ROOT / "outputs/qc/block_A/13_disease_activity_progression/13_essdai_observed_pattern_manifest_v2.json"
     assert default.legacy_endpoints == step14.ROOT / "data/analytic/blockA/13_disease_activity_progression/13_essdai_patient_delta_endpoints.parquet"
     assert default.context == default.integrated.with_name("10_integrated_longitudinal_context.parquet")
     assert default.variable_registry == default.integrated.with_name("10_variable_registry.csv")

@@ -1,11 +1,14 @@
 """Prespecified Graph03 analysis of the frozen clinical Screen reference."""
+from os.path import relpath
 from pathlib import Path
 
 import matplotlib
 import numpy as np
 import pandas as pd
 
-from .._pipeline import digest, output_lock, save_table, stage_outputs, write_json
+import common
+
+from .._pipeline import digest, output_lock, save_table, stage_destinations, stage_outputs, staged_artifact_paths, write_json
 from ..stage02.s02_contracts import MANIFEST as COMPANION
 from ..stage02.s02_reconstruction_run import MANIFEST
 from ..stage02.s02_reporting import save_figure
@@ -15,7 +18,7 @@ from .s03_screen_release import ENDPOINTS, EXPERIMENT_ID, RELEASE, RELEASE_ID, r
 
 PREFIX = '03_graph_screen_'
 SUMMARY = PREFIX + 'results.json'
-DEFAULT_OUTPUT = RELEASE.parents[4] / 'graph03_screen_clinical'
+DEFAULT_OUTPUT = common.STUDIES_TABLES_DIR / 'graph' / '03_graph_community_characterization' / 'screen'
 
 
 def plot_directions(rows, folder, minimum):
@@ -64,11 +67,16 @@ def run(validation, *, graph02_release=None, effective_input=None, root=None, pr
     if release.name in (MANIFEST, COMPANION):
         release = release.parent
     output = Path(root or DEFAULT_OUTPUT).resolve()
-    if output.is_relative_to(release) or release.is_relative_to(output):
+    if root is None and preflight_only:
+        output = common.STUDIES_QC_DIR / DEFAULT_OUTPUT.relative_to(common.STUDIES_TABLES_DIR)
+    destinations = stage_destinations(output, include_figures=not preflight_only)
+    figure_prefix = Path(relpath(destinations.get('figures', output), output))
+    if any(path.is_relative_to(release) or release.is_relative_to(path)
+           for path in destinations.values()):
         raise ValueError('GRAPH03_SCREEN_OUTPUT_OVERLAPS_GRAPH02')
     if not release.is_dir():
         raise FileNotFoundError(f'Frozen Graph02 Screen release is unavailable: {release}')
-    with output_lock(release, shared=True), stage_outputs({'stage': output}, lambda _, name: name.startswith(PREFIX),
+    with output_lock(release, shared=True), stage_outputs(destinations, lambda _, name: name.startswith(PREFIX),
                                    failure=('stage', PREFIX + 'failure.json'), completion=output / SUMMARY,
                                    diagnostic=preflight_only) as staging:
         folder = staging['stage']
@@ -99,7 +107,8 @@ def run(validation, *, graph02_release=None, effective_input=None, root=None, pr
             for name, table in tables.items():
                 save_table(folder / (PREFIX + name + '.csv'), table)
             matplotlib.use('Agg')
-            plot_directions(directions, folder, validation['minimum_group_patients'])
+            figure_dir = staging.get('figures', folder)
+            plot_directions(directions, figure_dir, validation['minimum_group_patients'])
             status = 'COMPLETE' if models.status.eq('EXPLORATORY').all() else 'COMPLETE_WITH_LIMITATIONS'
             write_json(folder / SUMMARY, dict(execution_status=status, **qc, effective_status=source_status,
                 n_frozen_constructs=len(inputs.features), n_r0_input_constructs=int(inputs.features.in_r0_input_panel.sum()),
@@ -112,7 +121,7 @@ def run(validation, *, graph02_release=None, effective_input=None, root=None, pr
                     'Baseline ESSDAI/ESSPRI share clinical content with discovery constructs.',
                     'Observed future changes were outside discovery and remain subject to clinical overlap and follow-up selection.',
                     'Intervals condition on frozen membership and are pointwise and exploratory.',
-                ], artifacts=sorted(path.name for path in folder.iterdir() if path.is_file())))
+                ], artifacts=staged_artifact_paths(folder, figure_dir, figure_prefix)))
         if digest(release / MANIFEST) != manifest_sha or digest(release / COMPANION) != companion_sha:
             raise ValueError('FROZEN_SCREEN_MANIFEST_CHANGED_DURING_GRAPH03')
     print(f'Graph03 Screen {status}; results: {output}')
