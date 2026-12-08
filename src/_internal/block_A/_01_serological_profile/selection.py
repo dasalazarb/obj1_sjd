@@ -59,8 +59,8 @@ def _deduplicate(group: pd.DataFrame) -> pd.DataFrame:
     status = _column(work, "result_status", "").astype("string").str.lower()
     work["_status_rank"] = np.select(
         [
-            status.str.contains("final|verified", na=False),
-            status.str.contains("prelim", na=False),
+            status.str.contains("final|verified", na=False).to_numpy(dtype=bool, na_value=False),
+            status.str.contains("prelim", na=False).to_numpy(dtype=bool, na_value=False),
         ],
         [0, 2],
         default=1,

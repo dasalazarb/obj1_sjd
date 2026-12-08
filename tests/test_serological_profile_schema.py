@@ -313,3 +313,27 @@ def test_invalid_token_qc_preserves_source_record_counts():
             "n_episodes": 2,
         }
     ]
+
+def test_deduplicate_accepts_nullable_status_and_preserves_priority(monkeypatch):
+    import numpy as np
+    from src._internal.block_A._01_serological_profile import selection
+
+    original_select = np.select
+
+    def strict_select(conditions, choices, default=0):
+        # Older NumPy requires native boolean arrays, not pandas BooleanArray.
+        assert all(isinstance(condition, np.ndarray) and condition.dtype == np.dtype(bool)
+                   for condition in conditions)
+        return original_select(conditions, choices, default=default)
+
+    monkeypatch.setattr(selection.np, "select", strict_select)
+    frame = pd.DataFrame({
+        "order_identifier": ["a", "a", "a", "b", "b", "c", "c", "d", "d"],
+        "result_status": pd.Series(
+            ["preliminary", pd.NA, "FINAL", "prelim", pd.NA, "verified",
+             "final", "prelim final", "verified"], dtype="string"),
+    })
+    result = selection._deduplicate(frame)
+    assert result.index.tolist() == [2, 4, 5, 7]
+    assert result["_status_rank"].tolist() == [0, 1, 0, 0]
+    assert selection._deduplicate(frame.drop(columns="result_status")).index.tolist() == [0, 3, 5, 7]
