@@ -12,6 +12,9 @@ import argparse
 import json
 import logging
 import sys
+from time import perf_counter
+import resource
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +37,7 @@ from src._internal.block_A._01_serological_profile.figures import (
 from src._internal.block_A._01_serological_profile.harmonization import (
     ABNORMAL,
     CANONICAL_UNIT_MAP,
+    classify_result_rows,
     _comparable_unit,
     harmonize_selected_units,
     HIGH,
@@ -156,6 +160,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
     args = parse_args(argv)
+    started = perf_counter()
+    LOG.info("01_serological_profile | started=%s | mode=%s",
+             datetime.now().astimezone().isoformat(),
+             "full" if args.make_longitudinal_plots else "skip-longitudinal-plots")
     for directory in (
         common.BLOCKA_TABLES_DIR / "01_serological_profile",
         common.BLOCKA_QC_DIR / "01_serological_profile",
@@ -340,9 +348,13 @@ def main(argv: list[str] | None = None) -> None:
     # A missing canonical mapping is valid: only records lacking both canonical
     # and complete BTRIS provenance lack a safe identity for analytical grouping.
     identifiable_usable = usable_all.loc[usable_all["lab_id"].notna()].copy()
+    stage = perf_counter()
+    LOG.info("Selecting analytes | records=%d | patients=%d", len(identifiable_usable),
+             all_spine.patient_id.nunique())
     selected_all, conflict_record_ids = select_episode_analytes(
         identifiable_usable, all_spine
     )
+    LOG.info("Analyte selection | seconds=%.2f | groups=%d", perf_counter()-stage, len(selected_all))
     selected_all = harmonize_selected_units(selected_all)
     if (
         "clinical_visit_number" in selected_all
@@ -364,9 +376,11 @@ def main(argv: list[str] | None = None) -> None:
         selected_clinical = selected_all.loc[
             selected_all_index.isin(clinical_keys)
         ].copy()
+    stage = perf_counter()
     wide, future_violations = build_wide(
         clinical_spine, selected_clinical, identifiable_usable
     )
+    LOG.info("Wide and serology history | seconds=%.2f", perf_counter()-stage)
     unexpected_spine_columns = set(clinical_spine.columns) - set(WIDE_SPINE_COLUMNS)
     leaked_columns = [c for c in wide.columns if c in unexpected_spine_columns]
     if leaked_columns:
@@ -405,6 +419,7 @@ def main(argv: list[str] | None = None) -> None:
     write_episode_artifacts(args, selected_all, wide, clinical_spine)
 
     if args.make_longitudinal_plots:
+        stage = perf_counter()
         # Re-select from the schema-coerced artifact so the new reproducibility
         # layer has the same deterministic dtypes as the published long table.
         if selected_all.empty:
@@ -473,6 +488,10 @@ def main(argv: list[str] | None = None) -> None:
                 ", ".join(sorted(missing_slide_ids)),
             )
 
+        LOG.info("Longitudinal analysis and figures | seconds=%.2f", perf_counter()-stage)
+    else:
+        LOG.info("Longitudinal analysis and figures skipped; existing figure products not refreshed")
+    stage = perf_counter()
     unmatched_df, ambiguous_df = labs[~matched], labs[ambiguous]
     conflict_df = usable_all.loc[
         usable_all["_lab_record_id"].isin(conflict_record_ids)
@@ -628,7 +647,7 @@ def main(argv: list[str] | None = None) -> None:
             {key[0] for key in UNIT_CONVERSIONS}
         ),
         "n_invalid_nonresult_records": int(
-            labs.loc[mapped].apply(_is_invalid_nonresult, axis=1).sum()
+            classify_result_rows(labs.loc[mapped])[0].sum()
         ),
         "n_episode_conflicts_resolved_by_invalid_token_filter": int(
             selected_all.conflict_resolved_by_invalid_token_filter.sum()
@@ -668,7 +687,12 @@ def main(argv: list[str] | None = None) -> None:
             baseline["_patient_id_match"].isin(clinical_spine["_patient_id_match"])
         ]
     )
+    LOG.info("QC and baseline table | seconds=%.2f", perf_counter()-stage)
     LOG.info("Wrote %s analyte-episode and %s wide rows", len(selected_all), len(wide))
+    LOG.info("Outputs: %s | %s | %s", args.analyte_output, args.wide_output, args.serology_output)
+    LOG.info("Finished=%s | elapsed_seconds=%.2f | parent_peak_RAM_MiB=%.2f | GPU=N/A",
+             datetime.now().astimezone().isoformat(), perf_counter()-started,
+             resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024**2 if sys.platform == "darwin" else 1024))
 
 
 if __name__ == "__main__":

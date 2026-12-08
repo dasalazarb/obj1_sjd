@@ -187,3 +187,14 @@ def test_categorical_renderer_exports_all_observed_categories(tmp_path: Path):
     plt.close(fig)
     assert pdf.exists()
     assert png.exists()
+
+def test_ordered_lab_map_preserves_order_and_respects_cpu_allocation(monkeypatch):
+    from src._internal.block_A._01_serological_profile._serology_longitudinal_plots import (
+        _allocated_workers, _ordered_lab_map,
+    )
+    monkeypatch.delenv("SLURM_CPUS_PER_TASK", raising=False)
+    assert _allocated_workers() == 1
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "100")
+    assert 1 <= _allocated_workers() <= 4
+    assert _ordered_lab_map(abs, [-3, -1, -2], 1) == [3, 1, 2]
+    assert _ordered_lab_map(abs, [-3, -1, -2], 2) == [3, 1, 2]

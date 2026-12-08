@@ -10,6 +10,10 @@ value.
 from __future__ import annotations
 
 import hashlib
+import logging
+import multiprocessing as mp
+from concurrent.futures import ProcessPoolExecutor
+from time import perf_counter
 import json
 import math
 import os
@@ -221,14 +225,19 @@ def build_lab_episode_plot_frame(
     if raw_records is not None and not raw_records.empty and "lab_id" in raw_records:
         lab_ids.update(raw_records.lab_id.dropna())
     clinical_key_set = set(map(tuple, clinical_spine[["patient_id", "clinical_episode_id"]].to_numpy()))
+    selected_groups = dict(tuple(selected_clinical.groupby("lab_id", sort=False)))
+    raw_groups = {}
+    if raw_records is not None and not raw_records.empty:
+        episode_col = "matched_clinical_episode_id" if "matched_clinical_episode_id" in raw_records else "clinical_episode_id"
+        raw = raw_records
+        if "episode_match_ambiguous" in raw:
+            raw = raw.loc[~_truthy(raw.episode_match_ambiguous)]
+        raw_groups = dict(tuple(raw.groupby("lab_id", sort=False)))
     for lab_id in sorted(lab_ids, key=str):
-        selected_lab = selected_clinical.loc[selected_clinical.lab_id.eq(lab_id)].copy()
+        selected_lab = selected_groups.get(lab_id, selected_clinical.iloc[0:0]).copy()
         patients = set(selected_lab.patient_id.dropna().unique())
         if raw_records is not None and not raw_records.empty:
-            episode_col = "matched_clinical_episode_id" if "matched_clinical_episode_id" in raw_records else "clinical_episode_id"
-            raw_lab = raw_records.loc[raw_records.lab_id.eq(lab_id)]
-            if "episode_match_ambiguous" in raw_lab:
-                raw_lab = raw_lab.loc[~_truthy(raw_lab.episode_match_ambiguous)]
+            raw_lab = raw_groups.get(lab_id, raw_records.iloc[0:0])
             patients.update(p for p, e in raw_lab[["patient_id", episode_col]].dropna().to_numpy() if (p, e) in clinical_key_set)
         if not patients:
             continue
@@ -253,12 +262,8 @@ def build_lab_episode_plot_frame(
         # A rejected source record may explain an otherwise empty visit.  It is
         # used only when its governed episode ID is explicit and unambiguous.
         if raw_records is not None and not raw_records.empty:
-            raw = raw_records.copy()
-            episode_col = "matched_clinical_episode_id" if "matched_clinical_episode_id" in raw else "clinical_episode_id"
+            raw = raw_lab
             raw = raw.rename(columns={episode_col: "clinical_episode_id"}) if episode_col != "clinical_episode_id" else raw
-            raw = raw.loc[raw.lab_id.eq(lab_id)]
-            if "episode_match_ambiguous" in raw:
-                raw = raw.loc[~_truthy(raw.episode_match_ambiguous)]
             rejected = raw.loc[~_truthy(_column(raw, "result_valid_for_analysis", False))]
             rejected_keys = set(map(tuple, rejected[["patient_id", "clinical_episode_id"]].dropna().to_numpy()))
             has_selected = merged.value_status.ne("not_measured")
@@ -285,11 +290,12 @@ def build_lab_episode_plot_frame(
     # Only internal holes get the pale missing marker; endpoint absences remain
     # not_measured in data/QC but are not drawn.
     out["draw_missing_marker"] = False
-    for (_, patient), idx in out.groupby(["lab_id", "patient_id"]).groups.items():
-        group = out.loc[idx]
-        observed = group.loc[group.value_status.ne("not_measured"), "clinical_visit_number"]
-        if len(observed):
-            out.loc[idx, "draw_missing_marker"] = group.clinical_visit_number.between(observed.min(), observed.max()) & group.value_status.eq("not_measured")
+    observed = out.clinical_visit_number.where(out.value_status.ne("not_measured"))
+    bounds = observed.groupby([out.lab_id, out.patient_id])
+    out["draw_missing_marker"] = (
+        out.clinical_visit_number.between(bounds.transform("min"), bounds.transform("max"))
+        & out.value_status.eq("not_measured")
+    ).fillna(False)
     return out
 
 
@@ -813,6 +819,131 @@ def export_figure_pair(fig, pdf_path: Path, png_path: Path, dpi: int = 400) -> N
             path.unlink(missing_ok=True)
 
 
+def _allocated_workers() -> int:
+    """Use allocated Slurm CPUs, at most four processes; login runs stay serial."""
+    try:
+        allocated = int(os.environ.get("SLURM_CPUS_PER_TASK", "1"))
+    except ValueError:
+        allocated = 1
+    affinity = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    return max(1, min(allocated, affinity, 4))
+
+
+def _ordered_lab_map(function, jobs, workers):
+    """Spawn isolated workers; cap BLAS threads and preserve input order."""
+    if workers <= 1 or len(jobs) <= 1:
+        return [function(job) for job in jobs]
+    variables = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+                 "NUMEXPR_NUM_THREADS", "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+    original = {key: os.environ.get(key) for key in variables}
+    try:
+        os.environ.update({key: "1" for key in variables})
+        with ProcessPoolExecutor(max_workers=min(workers, len(jobs)),
+                                 mp_context=mp.get_context("spawn")) as pool:
+            return list(pool.map(function, jobs, chunksize=1))
+    finally:
+        for key, value in original.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def _fit_lab_job(job):
+    lab_id, data, min_repeats = job
+    model, pairs = fit_lab_time_group_mixed_model(data, min_repeats)
+    model["lab_id"] = lab_id
+    if len(pairs):
+        pairs.insert(0, "lab_id", lab_id)
+    return model, pairs
+
+
+def _render_lab_job(job):
+    import matplotlib.pyplot as plt
+    (lab_id, slug, data, model, numeric_summary, lab_categorical_summary,
+     figures_dir, dpi, include_time_facets, git_commit) = job
+    row = {"lab_id": lab_id, "display_label": data.display_label.dropna().iloc[0] if len(data) and data.display_label.notna().any() else lab_id,
+           "unit": "|".join(sorted(data.plot_unit.dropna().astype(str).unique())) if len(data) else "",
+           "group_sizes": json.dumps({g: int(data.loc[data.class_group.eq(g), 'patient_id'].nunique()) for g in GROUPS}),
+           "n_numeric_total": int(data.value_status.eq("valid_numeric").sum()) if len(data) else 0,
+           "n_invalid_total": int((~data.value_status.isin(["valid_numeric","not_measured"])).sum()) if len(data) else 0,
+           "model_status": model["statistical_status"], "p_raw": model.get("p_raw"), "q_BH": model.get("q_BH"),
+           "pdf_path": "", "png_path": "",
+           "categorical_pdf_path": "", "categorical_png_path": "",
+           "temporal_pdf_path": "", "temporal_png_path": "",
+           "plot_types": "",
+           "render_status": "skipped", "skip_reason": "nonclinical_only_or_no_classified_patient" if not len(data) else "",
+           "git_commit": git_commit, "created_utc": datetime.now(timezone.utc).isoformat()}
+    if len(data):
+        rendered_types = []
+        errors = []
+
+        numeric_data = data.loc[data.value_status.eq("valid_numeric")]
+        if len(numeric_data):
+            pdf = figures_dir / f"01_lab_trajectory__{slug}.pdf"
+            png = figures_dir / f"01_lab_trajectory__{slug}.png"
+            fig = None
+            try:
+                fig = render_lab_trajectory_panels(data, numeric_summary)
+                export_figure_pair(fig, pdf, png, dpi)
+                row.update(pdf_path=str(pdf), png_path=str(png))
+                rendered_types.append("numeric")
+            except Exception:
+                errors.append(traceback.format_exc())
+            finally:
+                if fig is not None:
+                    plt.close(fig)
+
+        if len(lab_categorical_summary):
+            cpdf = figures_dir / f"01_lab_categorical__{slug}.pdf"
+            cpng = figures_dir / f"01_lab_categorical__{slug}.png"
+            fig = None
+            try:
+                fig = render_lab_categorical_panels(
+                    data, lab_categorical_summary
+                )
+                export_figure_pair(fig, cpdf, cpng, dpi)
+                row.update(
+                    categorical_pdf_path=str(cpdf),
+                    categorical_png_path=str(cpng),
+                )
+                rendered_types.append("categorical")
+            except Exception:
+                errors.append(traceback.format_exc())
+            finally:
+                if fig is not None:
+                    plt.close(fig)
+
+        if include_time_facets and data.included_in_model.any():
+            tpdf = figures_dir / f"01_lab_trajectory_time__{slug}.pdf"
+            tpng = figures_dir / f"01_lab_trajectory_time__{slug}.png"
+            fig = None
+            try:
+                fig = render_lab_elapsed_time_panels(data)
+                export_figure_pair(fig, tpdf, tpng, dpi)
+                row.update(
+                    temporal_pdf_path=str(tpdf),
+                    temporal_png_path=str(tpng),
+                )
+            except Exception:
+                errors.append(traceback.format_exc())
+            finally:
+                if fig is not None:
+                    plt.close(fig)
+
+        row["plot_types"] = "|".join(rendered_types)
+        if rendered_types:
+            row["render_status"] = "ok" if not errors else "partial_error"
+            row["skip_reason"] = "\n".join(errors)
+        elif errors:
+            row["render_status"] = "error"
+            row["skip_reason"] = "\n".join(errors)
+        elif len(data):
+            row["skip_reason"] = "no numeric or textual categorical values"
+    return row
+
+
+
 def run_longitudinal_pipeline(*, all_spine: pd.DataFrame, clinical_spine: pd.DataFrame,
                               selected_all: pd.DataFrame, selected_clinical: pd.DataFrame,
                               raw_records: pd.DataFrame | None, intermediate_path: Path,
@@ -847,11 +978,17 @@ def run_longitudinal_pipeline(*, all_spine: pd.DataFrame, clinical_spine: pd.Dat
     categorical_summary.to_csv(
         tables_dir / "01_labs_categorical_summary_by_visit.csv", index=False
     )
+    workers = _allocated_workers()
     model_rows, pair_rows = [], []
-    for lab_id, data in plot_data.groupby("lab_id", sort=True):
-        model, pairs = fit_lab_time_group_mixed_model(data, min_repeats_per_group)
-        model["lab_id"] = lab_id; model_rows.append(model)
-        if len(pairs): pairs.insert(0, "lab_id", lab_id); pair_rows.append(pairs)
+    stage = perf_counter()
+    jobs = [(lab_id, data, min_repeats_per_group)
+            for lab_id, data in plot_data.groupby("lab_id", sort=True)]
+    for model, pairs in _ordered_lab_map(_fit_lab_job, jobs, workers):
+        model_rows.append(model)
+        if len(pairs):
+            pair_rows.append(pairs)
+    logging.getLogger(__name__).info("Mixed models | seconds=%.2f | workers=%d",
+                                     perf_counter()-stage, min(workers, len(jobs)))
     models = adjust_global_lab_pvalues_bh(pd.DataFrame(model_rows)) if model_rows else pd.DataFrame(columns=["lab_id","statistical_status","p_raw","q_BH"])
     models.to_csv(tables_dir / "01_labs_longitudinal_models.csv", index=False)
     pd.concat(pair_rows, ignore_index=True).to_csv(tables_dir / "01_labs_longitudinal_pairwise_contrasts.csv", index=False) if pair_rows else pd.DataFrame(columns=["lab_id","contrast","effect_per_year","p_raw","p_holm"]).to_csv(tables_dir / "01_labs_longitudinal_pairwise_contrasts.csv", index=False)
@@ -874,95 +1011,21 @@ def run_longitudinal_pipeline(*, all_spine: pd.DataFrame, clinical_spine: pd.Dat
     clinical_ids = set(plot_data.lab_id.unique()) if len(plot_data) else set()
     git_commit = _git_commit()
     model_lookup = models.set_index("lab_id").to_dict("index") if len(models) else {}
-    for lab_id in sorted(slugs, key=str):
-        slug = slugs[lab_id]; data = plot_data.loc[plot_data.lab_id.eq(lab_id)]
-        model = model_lookup.get(
-            lab_id,
-            {"statistical_status": "descriptive_only", "p_raw": np.nan, "q_BH": np.nan},
-        )
-        row = {"lab_id": lab_id, "display_label": data.display_label.dropna().iloc[0] if len(data) and data.display_label.notna().any() else lab_id,
-               "unit": "|".join(sorted(data.plot_unit.dropna().astype(str).unique())) if len(data) else "",
-               "group_sizes": json.dumps({g: int(data.loc[data.class_group.eq(g), 'patient_id'].nunique()) for g in GROUPS}),
-               "n_numeric_total": int(data.value_status.eq("valid_numeric").sum()) if len(data) else 0,
-               "n_invalid_total": int((~data.value_status.isin(["valid_numeric","not_measured"])).sum()) if len(data) else 0,
-               "model_status": model["statistical_status"], "p_raw": model.get("p_raw"), "q_BH": model.get("q_BH"),
-               "pdf_path": "", "png_path": "",
-               "categorical_pdf_path": "", "categorical_png_path": "",
-               "temporal_pdf_path": "", "temporal_png_path": "",
-               "plot_types": "",
-               "render_status": "skipped", "skip_reason": "nonclinical_only_or_no_classified_patient" if lab_id not in clinical_ids else "",
-               "git_commit": git_commit, "created_utc": datetime.now(timezone.utc).isoformat()}
-        if len(data):
-            rendered_types = []
-            errors = []
-
-            numeric_data = data.loc[data.value_status.eq("valid_numeric")]
-            numeric_summary = summary.loc[summary.lab_id.eq(lab_id)]
-            if len(numeric_data):
-                pdf = figures_dir / f"01_lab_trajectory__{slug}.pdf"
-                png = figures_dir / f"01_lab_trajectory__{slug}.png"
-                fig = None
-                try:
-                    fig = render_lab_trajectory_panels(data, numeric_summary)
-                    export_figure_pair(fig, pdf, png, dpi)
-                    row.update(pdf_path=str(pdf), png_path=str(png))
-                    rendered_types.append("numeric")
-                except Exception:
-                    errors.append(traceback.format_exc())
-                finally:
-                    if fig is not None:
-                        plt.close(fig)
-
-            lab_categorical_summary = categorical_summary.loc[
-                categorical_summary.lab_id.eq(lab_id)
-            ]
-            if len(lab_categorical_summary):
-                cpdf = figures_dir / f"01_lab_categorical__{slug}.pdf"
-                cpng = figures_dir / f"01_lab_categorical__{slug}.png"
-                fig = None
-                try:
-                    fig = render_lab_categorical_panels(
-                        data, lab_categorical_summary
-                    )
-                    export_figure_pair(fig, cpdf, cpng, dpi)
-                    row.update(
-                        categorical_pdf_path=str(cpdf),
-                        categorical_png_path=str(cpng),
-                    )
-                    rendered_types.append("categorical")
-                except Exception:
-                    errors.append(traceback.format_exc())
-                finally:
-                    if fig is not None:
-                        plt.close(fig)
-
-            if include_time_facets and data.included_in_model.any():
-                tpdf = figures_dir / f"01_lab_trajectory_time__{slug}.pdf"
-                tpng = figures_dir / f"01_lab_trajectory_time__{slug}.png"
-                fig = None
-                try:
-                    fig = render_lab_elapsed_time_panels(data)
-                    export_figure_pair(fig, tpdf, tpng, dpi)
-                    row.update(
-                        temporal_pdf_path=str(tpdf),
-                        temporal_png_path=str(tpng),
-                    )
-                except Exception:
-                    errors.append(traceback.format_exc())
-                finally:
-                    if fig is not None:
-                        plt.close(fig)
-
-            row["plot_types"] = "|".join(rendered_types)
-            if rendered_types:
-                row["render_status"] = "ok" if not errors else "partial_error"
-                row["skip_reason"] = "\n".join(errors)
-            elif errors:
-                row["render_status"] = "error"
-                row["skip_reason"] = "\n".join(errors)
-            elif lab_id in clinical_ids:
-                row["skip_reason"] = "no numeric or textual categorical values"
-        manifest.append(row)
+    data_groups = dict(tuple(plot_data.groupby("lab_id", sort=False))) if len(plot_data) else {}
+    summary_groups = dict(tuple(summary.groupby("lab_id", sort=False))) if len(summary) else {}
+    categorical_groups = dict(tuple(categorical_summary.groupby("lab_id", sort=False))) if len(categorical_summary) else {}
+    jobs = [
+        (lab_id, slugs[lab_id], data_groups.get(lab_id, plot_data.iloc[0:0]),
+         model_lookup.get(lab_id, {"statistical_status": "descriptive_only", "p_raw": np.nan, "q_BH": np.nan}),
+         summary_groups.get(lab_id, summary.iloc[0:0]),
+         categorical_groups.get(lab_id, categorical_summary.iloc[0:0]),
+         figures_dir, dpi, include_time_facets, git_commit)
+        for lab_id in sorted(slugs, key=str)
+    ]
+    stage = perf_counter()
+    manifest = _ordered_lab_map(_render_lab_job, jobs, workers)
+    logging.getLogger(__name__).info("Figure rendering | seconds=%.2f | workers=%d",
+                                     perf_counter()-stage, min(workers, len(jobs)))
     manifest_df = pd.DataFrame(manifest); manifest_df.to_csv(tables_dir / "01_labs_longitudinal_figure_manifest.csv", index=False)
     qc = {"n_lab_ids": len(manifest_df), "n_clinical_lab_ids": len(clinical_ids), "n_numeric_lab_ids": int(sum(plot_data.groupby('lab_id').value_status.apply(lambda x: x.eq('valid_numeric').any()))) if len(plot_data) else 0,
           "n_categorical_lab_ids": int(categorical_summary.lab_id.nunique()) if len(categorical_summary) else 0,

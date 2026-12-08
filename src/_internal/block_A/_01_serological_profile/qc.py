@@ -7,7 +7,7 @@ import pandas as pd
 
 import common
 from .harmonization import (
-    _is_invalid_nonresult, _normal_unit, _normalize_result_token, _value_type,
+    classify_result_rows, _normal_unit, _normalize_result_token,
 )
 from .schema import _column, KEY, LEGACY_QC_DETAIL
 
@@ -24,7 +24,8 @@ def build_invalid_result_tokens_qc(labs: pd.DataFrame) -> pd.DataFrame:
     ]
     if labs.empty:
         return pd.DataFrame(columns=columns)
-    invalid = labs.loc[labs.apply(_is_invalid_nonresult, axis=1)].copy()
+    invalid_mask, _ = classify_result_rows(labs)
+    invalid = labs.loc[invalid_mask].copy()
     if invalid.empty:
         return pd.DataFrame(columns=columns)
 
@@ -172,7 +173,8 @@ def write_lab_coverage(labs, mapped, eligible, selected_clinical, clinical_spine
             else selected_clinical
         )
         valid_raw = raw[eligible.reindex(raw.index, fill_value=False)]
-        types = valid_raw.apply(_value_type, axis=1).value_counts()
+        _, value_types = classify_result_rows(valid_raw)
+        types = value_types.value_counts()
         coverage_rows.append(
             {
                 "canonical_analyte": analyte,

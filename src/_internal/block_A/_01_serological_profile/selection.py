@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from .harmonization import (
     _comparable_unit,
+    classify_result_rows,
     INVALID_MAPPING,
     _is_invalid_nonresult,
     _normal_unit,
@@ -53,7 +54,7 @@ def _logical_id(row: pd.Series) -> str:
     return f"row:{row.name}"
 
 
-def _deduplicate(group: pd.DataFrame) -> pd.DataFrame:
+def _prepare_selection(group: pd.DataFrame) -> pd.DataFrame:
     work = group.copy()
     work["_logical_id"] = work.apply(_logical_id, axis=1)
     status = _column(work, "result_status", "").astype("string").str.lower()
@@ -65,8 +66,14 @@ def _deduplicate(group: pd.DataFrame) -> pd.DataFrame:
         [0, 2],
         default=1,
     )
-    # Stable sorting selects final/verified, while drop_duplicates collapses exact
-    # repeated exports sharing strong observation identity.
+    return work
+
+
+def _deduplicate(group: pd.DataFrame, *, prepared: bool = False) -> pd.DataFrame:
+    work = group if prepared else _prepare_selection(group)
+    # Sorting remains local to each episode/analyte; ties preserve source order.
+    if len(work) <= 1:
+        return work
     work = work.sort_values(["_logical_id", "_status_rank"], kind="stable")
     return work.drop_duplicates("_logical_id", keep="first")
 
@@ -106,9 +113,13 @@ def select_episode_analytes(
     anchor = spine.set_index(KEY)
     rows: list[dict[str, Any]] = []
     conflict_record_ids: set[int] = set()
-    for key, original in usable.groupby(ANALYTE_KEY, sort=False, dropna=False):
-        group = _deduplicate(original)
-        invalid_mask = group.apply(_is_invalid_nonresult, axis=1)
+    if usable.empty:
+        return _coerce_analyte_output_schema(pd.DataFrame(rows)), conflict_record_ids
+    prepared = _prepare_selection(usable)
+    prepared["_selection_invalid"], prepared["_selection_type"] = classify_result_rows(prepared)
+    for key, original in prepared.groupby(ANALYTE_KEY, sort=False, dropna=False):
+        group = _deduplicate(original, prepared=True)
+        invalid_mask = group["_selection_invalid"]
         interpretable = group.loc[~invalid_mask].copy()
         candidates = interpretable if not interpretable.empty else group
         distances = pd.to_numeric(group["days_from_clinical_anchor"], errors="coerce")
@@ -128,8 +139,8 @@ def select_episode_analytes(
         if pre.any():
             nearest = nearest[pre].copy()
 
-        value_types = candidates.apply(_value_type, axis=1)
-        nearest_types = nearest.apply(_value_type, axis=1)
+        value_types = candidates["_selection_type"]
+        nearest_types = nearest["_selection_type"]
         exact = pd.to_numeric(
             _column(candidates, "result_numeric_exact"), errors="coerce"
         )
@@ -163,7 +174,7 @@ def select_episode_analytes(
             )
 
         chosen = nearest.sort_values(["lab_date"], kind="stable").iloc[0]
-        value_type = _value_type(chosen)
+        value_type = chosen["_selection_type"]
         nearest_exact = pd.to_numeric(
             _column(nearest[nearest_types.eq("exact_numeric")], "result_numeric_exact"),
             errors="coerce",

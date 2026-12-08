@@ -208,6 +208,31 @@ def _value_type(row: pd.Series) -> str:
     return "uninterpretable"
 
 
+def classify_result_rows(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """Vectorized equivalent of the scalar nonresult and value-type rules."""
+    exact = pd.to_numeric(_column(frame, "result_numeric_exact"), errors="coerce")
+    bound = pd.to_numeric(_column(frame, "result_numeric_bound"), errors="coerce")
+    tokens = [_column(frame, name).map(_normalize_result_token)
+              for name in ("result_raw", "result_text", "reported_interpretation")]
+    invalid = exact.isna() & bound.isna()
+    has_text = pd.Series(False, index=frame.index, dtype=bool)
+    for token in tokens:
+        invalid &= token.isin(INVALID_RESULT_TOKENS)
+        has_text |= token.ne("")
+    operator = _column(frame, "result_operator").map(_normalize_result_token)
+    censored = operator.isin({"<", "<=", ">", ">="}) & bound.notna()
+    kinds = pd.Series(
+        np.select([exact.notna().to_numpy(dtype=bool, na_value=False),
+                   censored.to_numpy(dtype=bool, na_value=False),
+                   invalid.to_numpy(dtype=bool, na_value=False),
+                   has_text.to_numpy(dtype=bool, na_value=False)],
+                  ["exact_numeric", "censored_numeric", "invalid_nonresult", "qualitative"],
+                  default="uninterpretable"),
+        index=frame.index, dtype="object",
+    )
+    return invalid.astype(bool), kinds
+
+
 def _reference_status(row: pd.Series) -> Any:
     """Interpret only explicit evidence or the row's contemporaneous range."""
     for candidate in (

@@ -337,3 +337,41 @@ def test_deduplicate_accepts_nullable_status_and_preserves_priority(monkeypatch)
     assert result.index.tolist() == [2, 4, 5, 7]
     assert result["_status_rank"].tolist() == [0, 1, 0, 0]
     assert selection._deduplicate(frame.drop(columns="result_status")).index.tolist() == [0, 3, 5, 7]
+
+def test_vectorized_result_classification_matches_scalar_rules():
+    from src._internal.block_A._01_serological_profile.harmonization import (
+        classify_result_rows, _value_type, _is_invalid_nonresult,
+    )
+    frame = pd.DataFrame({
+        "result_numeric_exact": [1, None, None, "bad", None, None, None, None],
+        "result_numeric_bound": [None, 2, 3, None, None, None, None, None],
+        "result_operator": [None, "<=", "", "", "", "", "", ""],
+        "result_raw": ["not tested", "pending", "", "pending", " positive ", None, "see note", "negative"],
+        "reported_interpretation": [None, None, None, None, None, None, "positive", None],
+    })
+    for candidate in (frame, frame.astype("string"), frame.iloc[0:0]):
+        invalid, kinds = classify_result_rows(candidate)
+        if len(candidate):
+            assert invalid.tolist() == candidate.apply(_is_invalid_nonresult, axis=1).tolist()
+            assert kinds.tolist() == candidate.apply(_value_type, axis=1).tolist()
+        else:
+            assert invalid.empty and kinds.empty
+
+
+def test_stable_history_respects_missing_and_same_day_evidence():
+    from src._internal.block_A._01_serological_profile.serology_history import derive_serology_history
+    spine = pd.DataFrame({
+        "patient_id": ["a"] * 5 + ["b"],
+        "clinical_episode_id": ["v1", "v2", "v3", "v4", "v5", "v1"],
+        "clinical_anchor_date": pd.to_datetime(["2020-01-01", "2021-01-01", "2022-01-01",
+                                                "2023-01-01", None, "2024-01-01"]),
+    }).set_index(["patient_id", "clinical_episode_id"])
+    evidence = pd.DataFrame({
+        "patient_id": ["a", "a", "a", "b"],
+        "lab_id": ["ana"] * 4, "lab_family": ["stable_autoimmune"] * 4,
+        "lab_date": pd.to_datetime(["2022-01-01", "2021-01-01", "2023-01-01", None]),
+        "result_raw": ["positive", "negative", "negative", "positive"],
+    })
+    out = derive_serology_history(spine, pd.DataFrame(), evidence)
+    assert out["ana__ever_positive_through_episode"].tolist() == [
+        pd.NA, False, True, True, pd.NA, pd.NA]

@@ -48,12 +48,10 @@ def derive_serology_history(
     anchors = pd.to_datetime(spine["clinical_anchor_date"], errors="coerce")
     lab_dates = pd.to_datetime(usable["lab_date"], errors="coerce")
     derived_columns: dict[str, pd.Series] = {}
+    selected_groups = dict(tuple(selected.groupby("lab_id", sort=False))) if not selected.empty else {}
+    evidence_groups = dict(tuple(usable.groupby("lab_id", sort=False))) if not usable.empty else {}
     for analyte, family in families.items():
-        part = (
-            selected[selected.lab_id.eq(analyte)]
-            if not selected.empty
-            else selected
-        )
+        part = selected_groups.get(analyte, selected.iloc[0:0])
         if part.empty:
             status_series = pd.Series(pd.NA, index=wide_index, dtype="string")
         else:
@@ -63,31 +61,32 @@ def derive_serology_history(
                 .astype("string")
             )
         derived_columns[f"{analyte}__episode_status"] = status_series
-        evidence = usable[usable.lab_id.eq(analyte)].copy()
+        if pd.isna(family) or family not in {"stable_autoimmune", "fixed_genetic"}:
+            continue
+        evidence = evidence_groups[analyte].copy()
         evidence["_date"] = lab_dates.reindex(evidence.index)
-        evidence["_status"] = evidence.apply(
-            lambda r: pd.NA if harmonized and r.get("_effective_result_removed", False)
-            else _status_is_positive(_reference_status(r)), axis=1
-        )
-        if (
-            pd.notna(family)
-            and family == "stable_autoimmune"
-            and evidence["_status"].notna().any()
-        ):
-            values = []
-            for (pid, _), date in zip(wide_index, anchors):
-                prior = evidence[
-                    evidence.patient_id.eq(pid)
-                    & evidence._date.notna()
-                    & evidence._date.le(date)
-                ]["_status"].dropna()
-                values.append(pd.NA if prior.empty else bool(prior.astype(bool).any()))
-            derived_columns[f"{analyte}__ever_positive_through_episode"] = pd.Series(
-                pd.array(values, dtype="boolean"), index=wide_index
+        if family == "stable_autoimmune":
+            evidence["_status"] = evidence.apply(
+                lambda r: pd.NA if harmonized and r.get("_effective_result_removed", False)
+                else _status_is_positive(_reference_status(r)), axis=1
             )
+            if evidence["_status"].notna().any():
+                dated = evidence.loc[evidence["_status"].notna() & evidence["_date"].notna()]
+                first_known = dated.groupby("patient_id")["_date"].min()
+                first_positive = dated.loc[dated["_status"].eq(True)].groupby("patient_id")["_date"].min()
+                values = []
+                for (pid, _), date in zip(wide_index, anchors):
+                    known = first_known.get(pid, pd.NaT)
+                    positive = first_positive.get(pid, pd.NaT)
+                    values.append(pd.NA if pd.isna(date) or pd.isna(known) or known > date
+                                  else bool(pd.notna(positive) and positive <= date))
+                derived_columns[f"{analyte}__ever_positive_through_episode"] = pd.Series(
+                    pd.array(values, dtype="boolean"), index=wide_index
+                )
         if pd.notna(family) and family == "fixed_genetic":
             consensus, consensus_conflict = {}, {}
-            for pid, patient in evidence.groupby("patient_id"):
+            by_patient = dict(tuple(evidence.groupby("patient_id")))
+            for pid, patient in by_patient.items():
                 consensus[pid], consensus_conflict[pid] = _hla_consensus(patient, harmonized)
             derived_columns[f"{analyte}__patient_consensus_value"] = pd.Series(
                 [consensus.get(pid, pd.NA) for pid, _ in wide_index],
@@ -101,29 +100,18 @@ def derive_serology_history(
                 ),
                 index=wide_index,
             )
-            known = []
+            # Preserve input order within each patient (including equal dates),
+            # but avoid scanning other patients and recomputing the prior subset.
+            known, asof_values = [], []
+            empty = evidence.iloc[0:0]
             for (pid, _), date in zip(wide_index, anchors):
-                prior = evidence[
-                    evidence.patient_id.eq(pid)
-                    & evidence._date.notna()
-                    & evidence._date.le(date)
-                ]
+                patient = by_patient.get(pid, empty)
+                prior = patient.loc[patient._date.notna() & patient._date.le(date)]
                 known.append(bool(len(prior)))
+                asof_values.append(_hla_consensus(prior, harmonized)[0])
             derived_columns[f"{analyte}__known_through_episode"] = pd.Series(
                 pd.array(known, dtype="boolean"), index=wide_index
             )
-            # Unlike the retrospective patient consensus, this value is built
-            # independently at every anchor. Undated and future observations
-            # cannot enter it; a future conflict therefore cannot rewrite the
-            # past. Same-day episodes intentionally share the same date cutoff.
-            asof_values = []
-            for (pid, _), date in zip(wide_index, anchors):
-                prior = evidence[
-                    evidence.patient_id.eq(pid)
-                    & evidence._date.notna()
-                    & evidence._date.le(date)
-                ]
-                asof_values.append(_hla_consensus(prior, harmonized)[0])
             derived_columns[f"{analyte}__asof_value"] = pd.Series(
                 asof_values, index=wide_index, dtype="string"
             )
