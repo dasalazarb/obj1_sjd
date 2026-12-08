@@ -5,10 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 from src.studies.graph._pipeline import load_pipeline
-from src.studies.graph.stage02.s02_imputation import (MixedIterativeImputer,LowRankImputer,fit_transform,reconstruction_validation)
-from src.studies.graph.stage02.s02_missingness_registry import build_panel,NotEstimable
-from src.studies.graph.stage02.s02_pairwise_distance import observed_distance,require_complete,PairwiseEvidence
-from src.studies.graph.stage02.s02_sparse_observed_graph import build_sparse_graph,graph_resampling
+from src._internal.studies.graph.stage02.s02_imputation import (MixedIterativeImputer,LowRankImputer,fit_transform,reconstruction_validation)
+from src._internal.studies.graph.stage02.s02_missingness_registry import build_panel,NotEstimable
+from src._internal.studies.graph.stage02.s02_pairwise_distance import observed_distance,require_complete,PairwiseEvidence
+from src._internal.studies.graph.stage02.s02_sparse_observed_graph import build_sparse_graph,graph_resampling
 
 
 @pytest.fixture
@@ -146,7 +146,7 @@ def test_graph_connectivity_gate_is_explicit_and_not_adaptively_relaxed():
 
 
 def test_graph_resampling_recalculates_from_original_values_and_records_mask_hash(mixed,monkeypatch):
-    import src.studies.graph.stage02.s02_sparse_observed_graph as module
+    import src._internal.studies.graph.stage02.s02_sparse_observed_graph as module
     raw,registry,_=mixed; baseline=pd.DataFrame(index=raw.index)
     distance_policy=load_pipeline()['missingness_methods']['observed_pairwise_distance']; policy=graph_policy()
     evidence=observed_distance(raw,registry,'R0',distance_policy,baseline)

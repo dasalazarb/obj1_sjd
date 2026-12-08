@@ -12,13 +12,13 @@ import yaml
 
 from src.studies.graph.graph03_schema_inventory import schema_inventory
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03 import s03_n3_controlled as E
-from src.studies.graph.stage03.s03_n3_approved_view import protocol_view, measurement_values
-from src.studies.graph.stage03.s03_n3_decisions import (
+from src._internal.studies.graph.stage03 import s03_n3_controlled as E
+from src._internal.studies.graph.stage03.s03_n3_approved_view import protocol_view, measurement_values
+from src._internal.studies.graph.stage03.s03_n3_decisions import (
     VERSION, APPROVED, SECTIONS, verify_decisions, decision_templates, plan_sha256,
 )
 from tests.test_graph03_n3_candidate_audit import synthetic_n3, audit
-from src.studies.graph.stage03.s03_baseline_window import VERSION as WINDOW_VERSION, policy as baseline_policy
+from src._internal.studies.graph.stage03.s03_baseline_window import VERSION as WINDOW_VERSION, policy as baseline_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = 'ext__biopsy_focus_score'

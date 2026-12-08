@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 
 from src.studies.graph._pipeline import digest, load_pipeline, write_json
-from src.studies.graph.stage03 import s03_screen as screen
-from src.studies.graph.stage03.s03_screen_release import EXPERIMENT_ID, _frozen
+from src._internal.studies.graph.stage03 import s03_screen as screen
+from src._internal.studies.graph.stage03.s03_screen_release import EXPERIMENT_ID, _frozen
 
 
 @pytest.fixture

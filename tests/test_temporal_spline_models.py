@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from temporal_spline_fixtures import evaluated
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models import fit_family
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models import fit_family
 
 
 @pytest.mark.parametrize('shape', ['linear', 'common', 'different', 'crossing', 'early_late'])
@@ -27,7 +27,7 @@ def test_prespecified_synthetic_model_shapes(shape):
 
 
 def test_entire_family_gee_fallback_and_no_likelihood_criteria(monkeypatch):
-    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as m
+    import src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models as m
     ev, spec, cfg = evaluated()
     original = m.mixed_fit
     def fail_C(y, x, ids):
@@ -43,7 +43,7 @@ def test_entire_family_gee_fallback_and_no_likelihood_criteria(monkeypatch):
 
 
 def test_failed_A_never_jumps_to_C(monkeypatch):
-    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as m
+    import src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models as m
     ev, spec, cfg = evaluated()
     def fail(*args, **kwargs):
         raise ValueError('synthetic failure')
@@ -55,7 +55,7 @@ def test_failed_A_never_jumps_to_C(monkeypatch):
 
 
 def test_binary_gee_uses_probabilities_and_probability_velocity():
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import function_and_gradient
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import function_and_gradient
     from scipy.special import expit
     ev, spec, cfg = evaluated('linear', n=40, binary=True)
     fits, attempts, tests = fit_family(ev, spec, cfg)

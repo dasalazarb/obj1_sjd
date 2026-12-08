@@ -21,7 +21,7 @@ def main(argv=None):
         # Readers and numerical libraries can include paths or input values in warnings.
         with warnings.catch_warnings():
             warnings.simplefilter('ignore')
-            from src.studies.graph.stage03.s03_n3_model_readiness_audit import run_audit
+            from src._internal.studies.graph.stage03.s03_n3_model_readiness_audit import run_audit
 
             result = run_audit(ROOT)
     except Exception:

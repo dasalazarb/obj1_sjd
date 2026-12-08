@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.studies.graph.stage03.s03_run_resolution import (
+from src._internal.studies.graph.stage03.s03_run_resolution import (
     graph_paths, resolve_historical_graph03_dependencies,
 )
 from src.studies.graph._pipeline import config_path
@@ -81,7 +81,7 @@ def _source_readiness(output_dir, context, measurements):
     candidate_artifact = ''
     if Path(context).is_file() and not Path(measurements).is_file():
         try:
-            from src.studies.graph.stage03.s03_n3_source_adapter import build_candidate
+            from src._internal.studies.graph.stage03.s03_n3_source_adapter import build_candidate
             candidate_path = output_dir / 'unapproved_lab_measurement_candidates.parquet'
             candidate = build_candidate(ROOT, Path(context), candidate_path)
             candidate_status = candidate['status']
@@ -166,17 +166,17 @@ def _fill_automatic_inputs(args, parser):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
-        from src.studies.graph.stage03.s03_n3_exploratory import run_exploratory_auto
+        from src._internal.studies.graph.stage03.s03_n3_exploratory import run_exploratory_auto
         result = run_exploratory_auto(ROOT)
         print(json.dumps(result, sort_keys=True))
         if result['status'] == 'EXPLORATORY_RUN_FAILED':
             raise SystemExit(1)
         return result
 
-    from src.studies.graph.stage03.s03_n3_controlled import input_pins, run_controlled
-    from src.studies.graph.stage03.s03_n3_decisions import decision_templates
-    from src.studies.graph.stage03.s03_n3_phasec_adjudication import CANDIDATES
-    from src.studies.graph.stage03.s03_n3_resolution import _check_overlap
+    from src._internal.studies.graph.stage03.s03_n3_controlled import input_pins, run_controlled
+    from src._internal.studies.graph.stage03.s03_n3_decisions import decision_templates
+    from src._internal.studies.graph.stage03.s03_n3_phasec_adjudication import CANDIDATES
+    from src._internal.studies.graph.stage03.s03_n3_resolution import _check_overlap
 
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['graph03-run', 'graph02-release', 'context', 'measurements', 'plan', 'output-dir']:
@@ -232,7 +232,7 @@ def main(argv=None):
                 execute=args.execute, measurement_trust_key=args.measurement_trust_key)
     except (ValueError, OSError, KeyError, TypeError, RuntimeError, yaml.YAMLError) as exc:
         # Clinical paths, free values and exception messages stay off console.
-        from src.studies.graph.stage03.s03_baseline_window import MISMATCH
+        from src._internal.studies.graph.stage03.s03_baseline_window import MISMATCH
         reason = MISMATCH if str(exc) == MISMATCH else 'INVALID_INPUT_INTEGRITY_OR_REVIEW_CONTRACT'
         parser.exit(1, f'[Graph03] Controlled N3 stopped. {reason}.\n')
     print(json.dumps(result, sort_keys=True))

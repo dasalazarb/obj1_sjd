@@ -24,7 +24,7 @@ import pandas as pd
 from statsmodels.tools.sm_exceptions import PerfectSeparationWarning
 
 import common
-from src.studies.pharma._semantic_input import follow_up, study_name, publish_provenance
+from src._internal.studies.pharma._semantic_input import follow_up, study_name, publish_provenance
 from src.studies._shared import create_study_dirs, load_parquet
 
 MAIN_TABLES = common.STUDIES_TABLES_DIR / "pharma" / "01_run_pharma_main"

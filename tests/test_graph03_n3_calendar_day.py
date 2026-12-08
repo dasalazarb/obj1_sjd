@@ -11,10 +11,10 @@ import pytest
 import yaml
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03 import s03_n3_calendar_day as cal
-from src.studies.graph.stage03 import s03_n3_controlled as E
-from src.studies.graph.stage03.s03_n3_approved_view import measurement_values, measurement_values_calendar_day
-from src.studies.graph.stage03.s03_n3_measurement_review import CALENDAR_AFFIRMATIONS
+from src._internal.studies.graph.stage03 import s03_n3_calendar_day as cal
+from src._internal.studies.graph.stage03 import s03_n3_controlled as E
+from src._internal.studies.graph.stage03.s03_n3_approved_view import measurement_values, measurement_values_calendar_day
+from src._internal.studies.graph.stage03.s03_n3_measurement_review import CALENDAR_AFFIRMATIONS
 from tests.test_graph03_n3_controlled import attestations
 from tests.test_graph03_n3_measurement_source import (
     INFERENCE, ROOT, RF, RF_TEXT, cli, manifest, originals, paths_before, review_rule, run, signed_review,

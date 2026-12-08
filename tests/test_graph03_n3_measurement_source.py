@@ -9,9 +9,9 @@ import pytest
 import yaml
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03 import s03_n3_measurement_source as F
-from src.studies.graph.stage03.s03_n3_approved_view import measurement_values
-from src.studies.graph.stage03.s03_n3_measurement_review import AFFIRMATIONS, REVIEW_VERSION
+from src._internal.studies.graph.stage03 import s03_n3_measurement_source as F
+from src._internal.studies.graph.stage03.s03_n3_approved_view import measurement_values
+from src._internal.studies.graph.stage03.s03_n3_measurement_review import AFFIRMATIONS, REVIEW_VERSION
 from tests.test_graph03_n3_controlled import release_fixture, fixture, reviews
 
 ROOT = Path(__file__).resolve().parents[1]

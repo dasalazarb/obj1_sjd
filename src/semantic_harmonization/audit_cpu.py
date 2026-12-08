@@ -5,13 +5,13 @@ from tempfile import mkdtemp
 
 import pandas as pd
 
-from .compare_runs import review
-from .inference import force_offline, routing
-from .inventory import inventory
-from .resources import verify, vocabularies
+from src._internal.semantic_harmonization.compare_runs import review
+from src._internal.semantic_harmonization.inference import force_offline, routing
+from src._internal.semantic_harmonization.inventory import inventory
+from src._internal.semantic_harmonization.resources import verify, vocabularies
 from .run_pipeline import build_identity, inputs_for
-from .semantic_facts import parse_mapping, verify_contract
-from .settings import digest, load_config, write_json
+from src._internal.semantic_harmonization.semantic_facts import parse_mapping, verify_contract
+from src._internal.semantic_harmonization.settings import digest, load_config, write_json
 
 
 def main() -> None:

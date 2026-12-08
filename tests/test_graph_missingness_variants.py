@@ -6,14 +6,14 @@ import numpy as np
 import pandas as pd
 import pytest
 from src.studies.graph._pipeline import load_pipeline, digest
-from src.studies.graph.stage02.s02_missingness_registry import build_panel, panel_metadata, NotEstimable
-from src.studies.graph.stage02.s02_imputation import fit_transform, LowRankImputer
-from src.studies.graph.stage02.s02_pairwise_distance import observed_distance, require_complete
-from src.studies.graph.stage02.s02_missingness_variants import build_variant, mask_distance
-from src.studies.graph.stage02.s02_missingness_study import geometry_comparison, cache_signature, run_missingness_study
-from src.studies.graph.stage02.s02_representations import build_space
-from src.studies.graph.stage02.s02_mapper_engine import analyze
-from src.studies.graph.stage02.s02_resampling import resample
+from src._internal.studies.graph.stage02.s02_missingness_registry import build_panel, panel_metadata, NotEstimable
+from src._internal.studies.graph.stage02.s02_imputation import fit_transform, LowRankImputer
+from src._internal.studies.graph.stage02.s02_pairwise_distance import observed_distance, require_complete
+from src._internal.studies.graph.stage02.s02_missingness_variants import build_variant, mask_distance
+from src._internal.studies.graph.stage02.s02_missingness_study import geometry_comparison, cache_signature, run_missingness_study
+from src._internal.studies.graph.stage02.s02_representations import build_space
+from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
+from src._internal.studies.graph.stage02.s02_resampling import resample
 
 
 @pytest.fixture
@@ -261,8 +261,8 @@ def test_resampling_passes_original_missingness_to_each_refit(synthetic):
 
 @pytest.mark.parametrize('exception,status',[(NotEstimable('SYNTHETIC_SUPPORT_LIMIT'),'NOT_ESTIMABLE'),(ValueError('SYNTHETIC_ESTIMATOR_FAILURE'),'FAILED')])
 def test_secondary_method_failure_is_limited_and_statuses_are_distinct(synthetic,tmp_path,monkeypatch,exception,status):
-    from src.studies.graph.stage02 import s02_missingness_study as study
-    from src.studies.graph.stage02 import s02_reporting as reporting
+    from src._internal.studies.graph.stage02 import s02_missingness_study as study
+    from src._internal.studies.graph.stage02 import s02_reporting as reporting
     raw,meta,baseline,config,policy,families=synthetic
     cfg=load_pipeline(); cfg['missingness_methods']=policy; cfg['execution']['resume']=False
     policy['resampling'].update(main_subsampling_replicates_per_variant=1,iterative_bootstrap_replicates=1,parameter_sensitivity_subsampling_replicates=1)

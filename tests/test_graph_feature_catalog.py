@@ -145,7 +145,7 @@ def bundle(tmp_path):
 
 def test_effective_preflight_shares_panel_and_baseline_without_pharma(tmp_path, monkeypatch):
     from src.studies.graph import _pipeline
-    from src.studies.graph.stage02.s02_pipeline import run
+    from src._internal.studies.graph.stage02.s02_pipeline import run
 
     source = tmp_path/'effective.parquet'
     frame().to_parquet(source,index=False)

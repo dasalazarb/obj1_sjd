@@ -9,19 +9,19 @@ import pandas as pd
 import pytest
 import yaml
 from src.studies.graph import _pipeline as pipe
-from src.studies.graph.stage02 import s02_legacy as legacy
-from src.studies.graph.stage02.s02_contracts import resolve_sources,validate_release,MANIFEST,CURRENT_SCHEMA
-from src.studies.graph.stage02.s02_pipeline import run as run02
-from src.studies.graph.stage02.s02_feature_registry import clinical_registry,eligible_domain_map
-from src.studies.graph.stage02.s02_representations import gower_distance,hierarchical_mfa,famd_matrix
-from src.studies.graph.stage02.s02_resampling import match_sets,draw_indices,collapse_bootstrap,resample
-from src.studies.graph.stage02.s02_representations import Space
-from src.studies.graph.stage02.s02_perturbations import permute_observed
-from src.studies.graph.stage02.s02_decision_rules import release_decision
-from src.studies.graph.stage03.s03_construct_validation import feature_roles,assert_independent
-from src.studies.graph.stage03.s03_release_reader import read_release
-from src.studies.graph.stage03.s03_longitudinal import post_index_data
-from src.studies.graph.stage03.s03_pipeline import run as run03
+from src._internal.studies.graph.stage02 import s02_legacy as legacy
+from src._internal.studies.graph.stage02.s02_contracts import resolve_sources,validate_release,MANIFEST,CURRENT_SCHEMA
+from src._internal.studies.graph.stage02.s02_pipeline import run as run02
+from src._internal.studies.graph.stage02.s02_feature_registry import clinical_registry,eligible_domain_map
+from src._internal.studies.graph.stage02.s02_representations import gower_distance,hierarchical_mfa,famd_matrix
+from src._internal.studies.graph.stage02.s02_resampling import match_sets,draw_indices,collapse_bootstrap,resample
+from src._internal.studies.graph.stage02.s02_representations import Space
+from src._internal.studies.graph.stage02.s02_perturbations import permute_observed
+from src._internal.studies.graph.stage02.s02_decision_rules import release_decision
+from src._internal.studies.graph.stage03.s03_construct_validation import feature_roles,assert_independent
+from src._internal.studies.graph.stage03.s03_release_reader import read_release
+from src._internal.studies.graph.stage03.s03_longitudinal import post_index_data
+from src._internal.studies.graph.stage03.s03_pipeline import run as run03
 from src.studies.graph.run_graph_study import run as run_study
 
 GRAPH=Path(__file__).parents[1]/'src/studies/graph'
@@ -30,7 +30,7 @@ GRAPH=Path(__file__).parents[1]/'src/studies/graph'
 @pytest.fixture
 def configuration(tmp_path, monkeypatch):
     """Invented Effective rows and lightweight frozen-release integration tests."""
-    from src.studies.graph.stage02 import s02_reconstruction_run
+    from src._internal.studies.graph.stage02 import s02_reconstruction_run
 
     def release_inventory(study, directory, historical, *args):
         # The reconstruction fixture tests exercise the full experiment matrix.
@@ -104,7 +104,7 @@ def test_default_full_protocol_and_no_required_flags():
 
 
 def test_graph02_default_uses_canonical_effective_and_reconstruction(configuration,monkeypatch):
-    from src.studies.graph.stage02 import s02_reconstruction_run
+    from src._internal.studies.graph.stage02 import s02_reconstruction_run
     import common
 
     cfg = configuration
@@ -130,7 +130,7 @@ def test_graph02_default_uses_canonical_effective_and_reconstruction(configurati
 
 
 def test_zero_argument_full_study_and_standalone_entries(configuration,monkeypatch,tmp_path):
-    from src.studies.graph.stage03 import s03_n3_exploratory, s03_n3_validation
+    from src._internal.studies.graph.stage03 import s03_n3_exploratory, s03_n3_validation
 
     def unexpected_inference(*args, **kwargs):
         pytest.fail('Active Graph workflow must not start N3 inference')
@@ -263,8 +263,8 @@ def test_zero_argument_full_study_and_standalone_entries(configuration,monkeypat
     ('PREFLIGHT_ONLY', None, 'PREFLIGHT_ONLY'),
 ])
 def test_study_stage_status_and_preflight(tmp_path, monkeypatch, status02, status03, expected):
-    from src.studies.graph.stage02 import s02_pipeline
-    from src.studies.graph.stage03 import s03_pipeline
+    from src._internal.studies.graph.stage02 import s02_pipeline
+    from src._internal.studies.graph.stage03 import s03_pipeline
 
     cfg = pipe.load_pipeline()
     cfg['paths'].update({f'output_{stage}': str(tmp_path / stage) for stage in ('02', '03', 'study')})
@@ -469,9 +469,9 @@ def clinical_frames(n=90):
 
 
 def test_estimable_anchors_incremental_and_discovery_sensitivity():
-    from src.studies.graph.stage03.s03_profiles import profile_tables
-    from src.studies.graph.stage03.s03_incremental_value import incremental_models
-    from src.studies.graph.stage03.s03_uncertainty import discovery_sensitivity
+    from src._internal.studies.graph.stage03.s03_profiles import profile_tables
+    from src._internal.studies.graph.stage03.s03_incremental_value import incremental_models
+    from src._internal.studies.graph.stage03.s03_uncertainty import discovery_sensitivity
     baseline,membership,manifest,config,roles=clinical_frames()
     tables=profile_tables(baseline,membership,roles,manifest,config,331)
     anchors=tables['anchors']; assert set(anchors.status)=={'COMPLETE'}
@@ -487,7 +487,7 @@ def test_estimable_anchors_incremental_and_discovery_sensitivity():
 
 
 def test_estimable_real_time_mixed_model():
-    from src.studies.graph.stage03.s03_longitudinal import longitudinal
+    from src._internal.studies.graph.stage03.s03_longitudinal import longitudinal
     baseline,membership,manifest,config,roles=clinical_frames(); config['longitudinal_endpoints']=['essdai__total']
     rng=np.random.default_rng(822); rows=[]; intercept=rng.normal(size=len(baseline))
     for i,p in enumerate(baseline.patient_id):
@@ -503,7 +503,7 @@ def test_estimable_real_time_mixed_model():
 
 
 def test_empty_mapper_is_a_negative_scientific_result(configuration,monkeypatch):
-    from src.studies.graph.stage02 import s02_pipeline
+    from src._internal.studies.graph.stage02 import s02_pipeline
     original=s02_pipeline.analyze
     def empty(space,config,**kwargs):
         mapped=original(space,config,**kwargs)
@@ -522,7 +522,7 @@ def test_empty_mapper_is_a_negative_scientific_result(configuration,monkeypatch)
 
 
 def test_artifact_paths_and_missing_current_release(tmp_path):
-    from src.studies.graph.stage02.s02_contracts import safe_artifact
+    from src._internal.studies.graph.stage02.s02_contracts import safe_artifact
     pipe.write_json(tmp_path / 'latest_completed_02.json', {'schema_version': 'unsupported'})
     with pytest.raises(FileNotFoundError, match=MANIFEST):
         validate_release(tmp_path / MANIFEST)
@@ -539,7 +539,7 @@ def test_fixed_contract_error_is_not_resampling_instability():
 
 
 def test_exact_measurement_dates_reject_future_baseline_results():
-    from src.studies.graph.stage02.s02_feature_registry import verify_observed_baseline_dates
+    from src._internal.studies.graph.stage02.s02_feature_registry import verify_observed_baseline_dates
     baseline=pd.DataFrame({'clinical_anchor_date':['2020-01-01'],'lab__albumin__value':[4.],
                            'lab__albumin__measurement_date':['2020-01-02']})
     manifest=pd.DataFrame({'source_column':['lab__albumin__value'],'included':[True]})

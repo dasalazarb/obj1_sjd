@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 
 from src.studies.graph._baseline_preparation import _flag
 from src.studies.graph._pipeline import digest, stage_outputs, write_json
-from src.studies.graph.stage02.s02_reconstruction_data import encode_completed, fingerprint
+from src._internal.studies.graph.stage02.s02_reconstruction_data import encode_completed, fingerprint
 
 frozen_support = import_module('src.studies.graph.02_graph_information_support')
 

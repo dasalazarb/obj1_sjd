@@ -7,12 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 from src.studies.graph import _pipeline as pipe
-from src.studies.graph.stage03.s03_release_reader import read_sensitivity_artifacts
-from src.studies.graph.stage03.s03_construct_validation import feature_roles,anchor_lineage_audit
-from src.studies.graph.stage03.s03_profiles import profile_tables,clinical_domains,numeric
-from src.studies.graph.stage03.s03_method_context import method_context,missingness_interpretation,representation_evidence
-from src.studies.graph.stage03.s03_longitudinal import longitudinal
-from src.studies.graph.stage03.s03_reporting import figures
+from src._internal.studies.graph.stage03.s03_release_reader import read_sensitivity_artifacts
+from src._internal.studies.graph.stage03.s03_construct_validation import feature_roles,anchor_lineage_audit
+from src._internal.studies.graph.stage03.s03_profiles import profile_tables,clinical_domains,numeric
+from src._internal.studies.graph.stage03.s03_method_context import method_context,missingness_interpretation,representation_evidence
+from src._internal.studies.graph.stage03.s03_longitudinal import longitudinal
+from src._internal.studies.graph.stage03.s03_reporting import figures
 from tests.test_graph_pipeline import configuration,clinical_frames
 
 
@@ -167,7 +167,7 @@ def test_postbaseline_counts_two_visits_and_unavailable_endpoints():
 
 
 def test_missing_covariates_do_not_silently_reduce_adjustments():
-    from src.studies.graph.stage03.s03_incremental_value import incremental_models
+    from src._internal.studies.graph.stage03.s03_incremental_value import incremental_models
     baseline,membership,manifest,cfg,roles=clinical_frames()
     cfg['confounders']=['missing_adjustment']
     result=incremental_models(baseline,membership,roles,manifest,cfg)
@@ -193,10 +193,10 @@ def test_every_endpoint_gets_a_source_backed_figure_and_small_cells_are_suppress
 
 
 def test_pipeline_current_release_and_optional_context_compatibility(configuration,tmp_path,monkeypatch):
-    from src.studies.graph.stage02.s02_pipeline import run as run02
-    from src.studies.graph.stage03.s03_pipeline import run as run03
-    from src.studies.graph.stage03.s03_release_reader import read_release
-    from src.studies.graph.stage02 import s02_mapper_engine
+    from src._internal.studies.graph.stage02.s02_pipeline import run as run02
+    from src._internal.studies.graph.stage03.s03_pipeline import run as run03
+    from src._internal.studies.graph.stage03.s03_release_reader import read_release
+    from src._internal.studies.graph.stage02 import s02_mapper_engine
     cfg=configuration
     for key in ['run_mapper_grid','run_domain_and_family_ablations','run_negative_controls',
                 'run_structural_comparators','run_lens_distance_sensitivity','run_observation_diagnostics']:
@@ -235,7 +235,7 @@ def test_pipeline_current_release_and_optional_context_compatibility(configurati
     tier_qc=json.loads((output/'03_graph_characterization_qc.json').read_text())
     assert tier_qc['status']=='PASS' and tier_qc['graph02_unchanged']
     for row in tier_qc['denominators']:
-        from src.studies.graph.stage03.s03_release_reader import hard_members
+        from src._internal.studies.graph.stage03.s03_release_reader import hard_members
         assert row['n_hard_supported']==len(hard_members(frames['membership'],row['representation_id']))
     for name in ['role_inventory','tier_counts','clinical_matrix','independence_audit','evidence_summary']:
         table=pd.read_csv(output/f'03_graph_characterization_{name}.csv')
@@ -288,7 +288,7 @@ def test_pipeline_current_release_and_optional_context_compatibility(configurati
 
 
 def test_common_longitudinal_comparison_uses_intersection_only():
-    from src.studies.graph.stage03.s03_longitudinal import comparable_longitudinal_summary
+    from src._internal.studies.graph.stage03.s03_longitudinal import comparable_longitudinal_summary
     baseline,membership,manifest,cfg,roles=clinical_frames()
     r2=membership.copy().assign(representation_id='R2')
     r2.loc[:19,'mapper_covered']=False

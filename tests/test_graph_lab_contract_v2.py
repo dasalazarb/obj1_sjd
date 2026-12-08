@@ -11,7 +11,7 @@ from graph_contract_fixtures import candidate, empty_candidates, write_bundle
 from src.studies.graph import _lab_contract as LAB
 
 ROOT = Path(__file__).parents[1]
-from src.studies.graph.stage02 import s02_legacy as G2
+from src._internal.studies.graph.stage02 import s02_legacy as G2
 G1 = G2.CANON
 
 

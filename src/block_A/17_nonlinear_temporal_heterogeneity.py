@@ -21,20 +21,20 @@ import pandas as pd
 import scipy
 import statsmodels
 import common
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, fixed_groups
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import VERSION, STEM, ANALYSIS_ROLE, load_config
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import (
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, fixed_groups
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_config import VERSION, STEM, ANALYSIS_ROLE, load_config
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import (
     code_paths, fingerprints, git_identity, load_inputs, measurements, metadata, sample_fingerprint, verify_unchanged,
 )
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models import fit_family
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import characterize
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import scenarios, consistency, bootstrap_patients
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import (
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models import fit_family
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import characterize
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import scenarios, consistency, bootstrap_patients
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import (
     TABLES, annotate, artifact_manifest, directories, install_bundle, preflight, write_manifest, write_table,
 )
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_results import TEST_MODELS, classify, qc_summary, validate_bundle
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_results import TEST_MODELS, classify, qc_summary, validate_bundle
 
 MAPPING = dict(curves='03_group_curves', changes='03_within_group_change', derivatives='04_temporal_derivatives',
     pairs='04_pairwise_temporal_differences', bands='04_simultaneous_bands', intervals='05_separation_intervals',
@@ -140,8 +140,8 @@ def analyze(evaluation, spec, cfg, meta, do_models, do_temporal):
                 SE=float(np.sqrt(fit.covariance[j, j])), model_family=fit.family,
                 effect_scale='log_odds_basis' if spec.type == 'binary' else spec.unit+'_basis', status='ESTIMATED')])
     if 'A' in fits:
-        from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS, design_row
-        from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import effect
+        from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS, design_row
+        from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import effect
         for a, b in combinations(PATTERNS, 2):
             vector = (design_row(b, 1)-design_row(b, 0))-(design_row(a, 1)-design_row(a, 0))
             add('01_linear_pairwise_slopes', [dict(contrast=b+' - '+a, model='A', status='ESTIMATED',
@@ -182,7 +182,7 @@ def analyze(evaluation, spec, cfg, meta, do_models, do_temporal):
 
 def reconcile_step16(evaluation, fits, spec, cfg, axis):
     """Explicitly refit the Step 16 FUNCTION on the Step 17 sample, not prior products."""
-    from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_models import longitudinal, design
+    from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_models import longitudinal, design
     if not evaluation['gate']['eligible_A']:
         return pd.DataFrame([dict(status='NOT_COMPARABLE', reason='A is not eligible on shared rows')])
     gate = dict(evaluation['gate'], status='ELIGIBLE', reason='')
@@ -328,7 +328,7 @@ def run(args):
                 write_table(disclosure_table(table), paths['tables']/(name+'.csv'), patterns.patient_id)
             rendered = []
             if args.figures != 'none':
-                from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_figures import render
+                from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_figures import render
                 rendered = render({name: disclosure_table(table) for name, table in tables.items()},
                     paths['figures'], cfg, args.figures, args.dpi, args.input_origin)
             write_manifest(paths['qc']/'run_manifest.json', dict(

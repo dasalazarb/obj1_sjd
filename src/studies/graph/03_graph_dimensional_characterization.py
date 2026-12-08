@@ -12,9 +12,9 @@ if str(ROOT) not in sys.path:
 
 from threadpoolctl import threadpool_limits
 
-from src.studies.graph.stage03.dimensional.d03_missingness import reason
-from src.studies.graph.stage03.dimensional.d03_pipeline import CONFIG, OUTPUT, STAGES, run
-from src.studies.graph.stage03.dimensional.d03_reference import DEFAULTS
+from src._internal.studies.graph.stage03.dimensional.d03_missingness import reason
+from src._internal.studies.graph.stage03.dimensional.d03_pipeline import CONFIG, OUTPUT, STAGES, run
+from src._internal.studies.graph.stage03.dimensional.d03_reference import DEFAULTS
 
 
 def parse_args(argv=None):

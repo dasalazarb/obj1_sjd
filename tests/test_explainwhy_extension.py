@@ -2,6 +2,7 @@
 import ast
 import hashlib
 import importlib.util
+import inspect
 import json
 from pathlib import Path
 import subprocess
@@ -11,8 +12,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.block_A._internal._13_disease_activity_progression import observed_patterns as patterns
-from src.block_A._internal._14_risk_factors_progression import explainwhy_feasibility as audit
+from src._internal.block_A._13_disease_activity_progression import observed_patterns as patterns
+from src._internal.block_A._14_risk_factors_progression import explainwhy_feasibility as audit
 
 ROOT = Path(__file__).parents[1]
 SPEC = importlib.util.spec_from_file_location("explainwhy_step14", ROOT/"src/block_A/14_risk_factors_progression.py")
@@ -304,8 +305,10 @@ def test_primary_functions_preserved_against_audited_main():
         original = subprocess.check_output(["git", "show", base+":"+relative], cwd=ROOT, text=True)
         def functions(source):
             return {node.name: ast.dump(node) for node in ast.parse(source).body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
-        before, after = functions(original), functions((ROOT/relative).read_text())
-        assert {k: v for k, v in before.items() if k not in {"parse_args", "main"}} == {k: after[k] for k in before if k not in {"parse_args", "main"}}
+        entrypoint = step13 if filename.startswith("13_") else step14
+        expected = {key: value for key, value in functions(original).items() if key not in {"parse_args", "main"}}
+        actual = {key: functions(inspect.getsource(getattr(entrypoint, key)))[key] for key in expected}
+        assert expected == actual
 
 
 def test_audit_cli_missing_inputs_exit_and_primary_outputs_untouched(tmp_path):

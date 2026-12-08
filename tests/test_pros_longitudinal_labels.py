@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src._internal.block_A._09_pros_longitudinal import models, summaries
+
 
 MODULE_PATH = Path(__file__).parents[1] / "src" / "block_A" / "09_pros_longitudinal.py"
 SPEC = importlib.util.spec_from_file_location("pros_longitudinal", MODULE_PATH)
@@ -22,9 +24,9 @@ def test_longitudinal_descriptives_are_labelled_as_available_measurements(monkey
             "esspri_total": [2.0, 5.0, 4.0, 3.0],
         }
     )
-    monkeypatch.setattr(pros, "measures", lambda: [("ESSPRI", "esspri_total")])
+    monkeypatch.setattr(models, "measures", lambda: [("ESSPRI", "esspri_total")])
     monkeypatch.setattr(
-        pros,
+        models,
         "fit_model",
         lambda *_: {
             "model_used": "LME",
@@ -58,7 +60,7 @@ def test_visit_number_output_is_explicitly_descriptive(monkeypatch):
     frame = pd.DataFrame(
         {"patient_id": [1], "clinical_visit_number": [7], "esspri_total": [2.0]}
     )
-    monkeypatch.setattr(pros, "measures", lambda: [("ESSPRI", "esspri_total")])
+    monkeypatch.setattr(summaries, "measures", lambda: [("ESSPRI", "esspri_total")])
 
     result = pros.by_visit_table(frame)
 

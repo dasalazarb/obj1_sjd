@@ -14,10 +14,10 @@ import pandas as pd
 import plotly
 
 import common
-from . import artifacts, summaries
-from .filters import BadQuery, Selection, check
+from src._internal.reports.baseline import artifacts, summaries
+from src._internal.reports.baseline.filters import BadQuery, Selection, check
 
-LOCAL = Path(__file__).parent
+LOCAL = common.PROJECT_ROOT / "src" / "_internal" / "reports" / "baseline"
 STATIC = {
     "/": (LOCAL / "index.html", "text/html; charset=utf-8"),
     "/static/report.css": (LOCAL / "static/report.css", "text/css; charset=utf-8"),

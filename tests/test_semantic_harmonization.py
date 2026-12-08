@@ -14,13 +14,13 @@ import pyarrow.parquet as pq
 import pytest
 from openpyxl import Workbook
 
-from src.semantic_harmonization.effective_values import EFFECTIVE
-from src.semantic_harmonization.inference import LocalModel, profile, supports, validate_extraction
-from src.semantic_harmonization.inventory import CONTEXT_FIELDS, route
-from src.semantic_harmonization.parsers import new_finding, parse
-from src.semantic_harmonization.rag import CODEBOOK_FIELDS
+from src._internal.semantic_harmonization.effective_values import EFFECTIVE
+from src._internal.semantic_harmonization.inference import LocalModel, profile, supports, validate_extraction
+from src._internal.semantic_harmonization.inventory import CONTEXT_FIELDS, route
+from src._internal.semantic_harmonization.parsers import new_finding, parse
+from src._internal.semantic_harmonization.rag import CODEBOOK_FIELDS
 from src.semantic_harmonization.run_pipeline import run
-from src.semantic_harmonization.settings import MODULE, ROOT, digest, file_hash, pipeline_config, read_yaml, serialize
+from src._internal.semantic_harmonization.settings import MODULE, ROOT, digest, file_hash, pipeline_config, read_yaml, serialize
 from src.semantic_harmonization.study_input import SOURCE_MANIFEST, verify_source
 
 VOCAB = {"ucum": {"%", "mg", "dL"}, "ipd": {"g_group": {"DRB1*04:01:01G"}}, "rxnorm": {}}
@@ -301,7 +301,7 @@ def test_effective_source_can_be_profiled_separately(tmp_path, cfg, monkeypatch)
 
     from src.studies import economic
     from src.studies.graph._lab_contract import load_current_profile
-    from src.semantic_harmonization.report_sources import file_manifest
+    from src._internal.semantic_harmonization.report_sources import file_manifest
 
     _, resources = synthetic(tmp_path, cfg)
     cfg["validation"]["profile_pharma"] = True
@@ -364,7 +364,7 @@ def test_episode_only_candidate_does_not_require_upstream(tmp_path, cfg):
 
 def test_pharma_followups_require_the_same_run(tmp_path, cfg, monkeypatch):
     from argparse import Namespace
-    from src.studies.pharma import _semantic_input as pharma
+    from src._internal.studies.pharma import _semantic_input as pharma
 
     _, resources = synthetic(tmp_path, cfg)
     analytic, report = run(cfg, encoder=Encoder(), model_factory=Model, resource_verify=lambda cfg: resources)
@@ -454,8 +454,8 @@ def test_launchers_resolve_repo_from_foreign_and_slurm_working_directories(tmp_p
     ("urine_pregnancy_test", "Negative", "qualitative", "negative"),
 ])
 def test_v2_exact_profiles_resolve_without_model(cfg, concept, raw, family, expected):
-    from src.semantic_harmonization.inference import routing
-    from src.semantic_harmonization.semantic_facts import parse_mapping, verify_contract
+    from src._internal.semantic_harmonization.inference import routing
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping, verify_contract
 
     variable = f"lab__{concept}__text"
     assert route(variable, cfg) == (concept, family)
@@ -478,7 +478,7 @@ def v2_row(cfg, key, raw, **context):
 
 
 def test_v2_segments_isolate_reference_history_and_transport(cfg):
-    from src.semantic_harmonization.semantic_facts import parse_mapping, verify_contract
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping, verify_contract
 
     row = v2_row(cfg, "anti_ccp", "  12 mg/dL | Reference range: Negative <5; Positive >=5 ",
                  observation_comment="Method: synthetic control review", reference_status="Positive")
@@ -502,7 +502,7 @@ def test_v2_segments_isolate_reference_history_and_transport(cfg):
     ("urinalysis_includes_microscopic__digital_user_review_urine", "Done", None),
 ])
 def test_v2_process_markers_emit_metadata_only(cfg, key, raw, expected):
-    from src.semantic_harmonization.semantic_facts import parse_mapping
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping
 
     semantic, _, facts = parse_mapping(v2_row(cfg, key, raw), cfg, VOCAB)
     assert semantic.result_availability == expected
@@ -511,7 +511,7 @@ def test_v2_process_markers_emit_metadata_only(cfg, key, raw, expected):
 
 
 def test_v2_urine_ana_spike_and_morphology(cfg):
-    from src.semantic_harmonization.semantic_facts import parse_mapping
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping
 
     floor = parsed(cfg, "lab__ana_status__text", "Negative (<1:40)")
     assert (floor.titer_denominator, floor.titer_comparator, floor.qualitative_result) == (40, "LT", "negative")
@@ -535,7 +535,7 @@ def test_v2_urine_ana_spike_and_morphology(cfg):
 
 
 def test_v2_narrative_hla_and_conflicting_scalars(cfg):
-    from src.semantic_harmonization.semantic_facts import parse_mapping
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping
 
     immuno = parsed(cfg, "lab__immunofixation_serum_interpretation__text",
                     "SEE BELOW | Trace IgA (lambda) band detected; Previously identified as IgM kappa")
@@ -555,9 +555,9 @@ def test_v2_narrative_hla_and_conflicting_scalars(cfg):
 
 
 def test_v2_model_requires_verbatim_profile_spans_and_licensed_roles(cfg):
-    from src.semantic_harmonization.inference import apply_extraction, validate_profile
-    from src.semantic_harmonization.schemas import Extraction, Semantic
-    from src.semantic_harmonization.segmentation import segment
+    from src._internal.semantic_harmonization.inference import apply_extraction, validate_profile
+    from src._internal.semantic_harmonization.schemas import Extraction, Semantic
+    from src._internal.semantic_harmonization.segmentation import segment
 
     row = v2_row(cfg, "immunofixation_serum_interpretation", "Reference range: No anomalous immunoglobulins")
     finding = new_finding("anomalous_immunoglobulins", "No anomalous immunoglobulins", assertion="absent")
@@ -583,6 +583,7 @@ def test_v2_model_requires_verbatim_profile_spans_and_licensed_roles(cfg):
 
 
 def test_effective_publication_resumes_revalidated_checkpoints(tmp_path, monkeypatch, cfg):
+    from src._internal.semantic_harmonization import historical_run
     from src.semantic_harmonization import run_pipeline as pipeline
 
     _, manifest = synthetic(tmp_path, cfg)
@@ -593,13 +594,13 @@ def test_effective_publication_resumes_revalidated_checkpoints(tmp_path, monkeyp
         raise RuntimeError("synthetic stop before publication")
 
     with monkeypatch.context() as patch:
-        patch.setattr(pipeline, "build_effective", stop)
+        patch.setattr(historical_run, "build_effective", stop)
         with pytest.raises(RuntimeError, match="synthetic stop"):
             pipeline.run(cfg, **options)
     assert not list(Path(cfg["paths"]["analytic"]).iterdir())
     assert not list(Path(cfg["paths"]["output"]).glob("*/run_manifest.json"))
     with monkeypatch.context() as patch:
-        patch.setattr(pipeline, "parse_mapping", stop)
+        patch.setattr(historical_run, "parse_mapping", stop)
         analytic, qc = pipeline.run(cfg, **options)
     assert Model.calls == 1
     summary = json.loads((qc / "validation_summary.json").read_text())
@@ -615,7 +616,7 @@ def test_effective_publication_resumes_revalidated_checkpoints(tmp_path, monkeyp
     assert len(future) == 1 and future[0]["fact_ids"] and future[0]["as_of_fact_ids"] == []
 
 def test_v2_measurement_counts_are_nullable_and_integral():
-    from src.semantic_harmonization.inventory import measurement_count
+    from src._internal.semantic_harmonization.inventory import measurement_count
 
     assert measurement_count(float("nan")) is None
     assert measurement_count(3.0) == 3
@@ -624,10 +625,10 @@ def test_v2_measurement_counts_are_nullable_and_integral():
 
 
 def test_report_reconciles_final_evidence_and_does_not_repeat_a_citation(cfg):
-    from src.semantic_harmonization.parsers import narrative
-    from src.semantic_harmonization.report_progress import coverage, work_for
-    from src.semantic_harmonization.segmentation import segment
-    from src.semantic_harmonization.semantic_facts import make_fact
+    from src._internal.semantic_harmonization.parsers import narrative
+    from src._internal.semantic_harmonization.report_progress import coverage, work_for
+    from src._internal.semantic_harmonization.segmentation import segment
+    from src._internal.semantic_harmonization.semantic_facts import make_fact
 
     row = dict(mapping_id="mapping", variable="lab__immunofixation__text", family="immunofixation",
                concept="immunofixation", context_json="{}", raw_type="string",
@@ -657,8 +658,8 @@ def test_report_reconciles_final_evidence_and_does_not_repeat_a_citation(cfg):
 
 def test_historical_report_keeps_publications_and_disables_incompatible_deltas(tmp_path, cfg):
     from src.semantic_harmonization.report_existing import generate
-    from src.semantic_harmonization.report_sources import file_manifest
-    from src.semantic_harmonization.settings import digest, write_json
+    from src._internal.semantic_harmonization.report_sources import file_manifest
+    from src._internal.semantic_harmonization.settings import digest, write_json
 
     _, resources = synthetic(tmp_path, cfg)
     options = dict(encoder=Encoder(), model_factory=Model, resource_verify=lambda _: resources)
@@ -711,9 +712,9 @@ def test_historical_report_keeps_publications_and_disables_incompatible_deltas(t
 
 
 def test_closure_recovers_prefixed_clauses_with_literal_evidence(cfg):
-    from src.semantic_harmonization.closure_audit import comment_rows
-    from src.semantic_harmonization.semantic_facts import parse_mapping, verify_contract
-    from src.semantic_harmonization.inference import routing
+    from src._internal.semantic_harmonization.closure_audit import comment_rows
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping, verify_contract
+    from src._internal.semantic_harmonization.inference import routing
 
     row = v2_row(cfg, "ana_hep2_status",
                  "sEe\u00a0BeLoW: | <1:80 (Negative); Method: Synthetic HEp-2")
@@ -767,8 +768,8 @@ def test_closure_recovers_prefixed_clauses_with_literal_evidence(cfg):
 
 
 def test_closure_morphology_hla_and_mixed_immunofixation(cfg):
-    from src.semantic_harmonization.semantic_facts import parse_mapping
-    from src.semantic_harmonization.report_progress import required_components
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping
+    from src._internal.semantic_harmonization.report_progress import required_components
 
     for name, raw, bounds, grade in (
         ("anisocytosis", "6-14% (Mild)", ("6", "14"), "mild"),
@@ -799,7 +800,7 @@ def test_closure_morphology_hla_and_mixed_immunofixation(cfg):
 
 def test_closure_csv_roundtrip_with_shared_empty_cells(tmp_path):
     import csv
-    from src.semantic_harmonization.table_exports import CSV_ENCODING, export_csv, unescape
+    from src._internal.semantic_harmonization.table_exports import CSV_ENCODING, export_csv, unescape
 
     table = pa.table(dict(raw=["", None, "=formula", "'literal", r"\N"],
                           flag=[False, True, None, None, False],
@@ -824,7 +825,7 @@ def test_closure_csv_roundtrip_with_shared_empty_cells(tmp_path):
 
 def test_closure_compares_explicit_previous_v2_and_frozen_work(tmp_path, cfg):
     from src.semantic_harmonization.report_existing import generate
-    from src.semantic_harmonization.report_sources import file_manifest
+    from src._internal.semantic_harmonization.report_sources import file_manifest
 
     _, resources = synthetic(tmp_path, cfg)
     options = dict(encoder=Encoder(), model_factory=Model, resource_verify=lambda _: resources)
@@ -858,7 +859,7 @@ def test_closure_compares_explicit_previous_v2_and_frozen_work(tmp_path, cfg):
     ("observed", pa.dictionary(pa.int32(), pa.string())),
 ])
 def test_effective_arrow_scalar_codec(value, dtype):
-    from src.semantic_harmonization.effective_values import decode_value, encode_value
+    from src._internal.semantic_harmonization.effective_values import decode_value, encode_value
 
     raw = pa.scalar(value, type=dtype)
     encoded = encode_value(raw, dtype)
@@ -890,8 +891,8 @@ def test_effective_arrow_scalar_codec(value, dtype):
      "SEE BELOW | Negative at 24 hours. Reviewed again at 7 days.", "original_fallback"),
 ])
 def test_effective_decision_keeps_every_unrendered_component(cfg, concept, value, after, origin):
-    from src.semantic_harmonization.effective_values import choose_effective
-    from src.semantic_harmonization.semantic_facts import parse_mapping
+    from src._internal.semantic_harmonization.effective_values import choose_effective
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping
 
     row = v2_row(cfg, concept, value)
     parsed, parts, facts = parse_mapping(row, cfg, VOCAB)
@@ -905,7 +906,7 @@ def test_effective_decision_keeps_every_unrendered_component(cfg, concept, value
 
 
 def test_effective_wide_and_long_are_verified_together_without_inference(tmp_path, cfg):
-    from src.semantic_harmonization.effective_values import EFFECTIVE
+    from src._internal.semantic_harmonization.effective_values import EFFECTIVE
     from src.semantic_harmonization.study_input import verify_source
 
     _, resources = synthetic(tmp_path, cfg)
@@ -954,7 +955,7 @@ def test_effective_wide_and_long_are_verified_together_without_inference(tmp_pat
 
 
 def test_hla_resolution_verifies_without_extending_the_reported_allele(cfg):
-    from src.semantic_harmonization.semantic_facts import parse_mapping
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping
 
     vocab = VOCAB | {"ipd": {"allele": {"DPB1*04:01:01", "DPB1*04:01:02", "DPB1*04:10"},
                              "g_group": {"DPB1*04:01:01G"}, "p_group": {"DPB1*04:01P"}}}
@@ -978,10 +979,10 @@ def test_hla_resolution_verifies_without_extending_the_reported_allele(cfg):
                                                   ("EQ", "g/dL", "unexplained_removal"),
                                                   ("LT", "mg/dL", "unexplained_removal")])
 def test_regression_checks_semantics_and_evidence_for_m_spike(cfg, operator, unit, status):
-    from src.semantic_harmonization.closure_audit import regression_rows
-    from src.semantic_harmonization.report_progress import canonical_storage
-    from src.semantic_harmonization.schemas import NumericResult
-    from src.semantic_harmonization.semantic_facts import make_fact, parse_mapping
+    from src._internal.semantic_harmonization.closure_audit import regression_rows
+    from src._internal.semantic_harmonization.report_progress import canonical_storage
+    from src._internal.semantic_harmonization.schemas import NumericResult
+    from src._internal.semantic_harmonization.semantic_facts import make_fact, parse_mapping
 
     row = v2_row(cfg, "m_spike", "<0.2 g/dL")
     _, parts, current = parse_mapping(row, cfg, VOCAB)
@@ -996,9 +997,9 @@ def test_regression_checks_semantics_and_evidence_for_m_spike(cfg, operator, uni
 
 
 def test_historical_value_uses_a_revalidated_fact_and_refuses_conflict(cfg):
-    from src.semantic_harmonization.effective_values import choose_effective
-    from src.semantic_harmonization.schemas import QualitativeResult
-    from src.semantic_harmonization.semantic_facts import make_fact, parse_mapping
+    from src._internal.semantic_harmonization.effective_values import choose_effective
+    from src._internal.semantic_harmonization.schemas import QualitativeResult
+    from src._internal.semantic_harmonization.semantic_facts import make_fact, parse_mapping
 
     row = v2_row(cfg, "anti_sm", "NEG")
     parsed, parts, facts = parse_mapping(row, cfg, VOCAB)
@@ -1016,7 +1017,7 @@ def test_historical_value_uses_a_revalidated_fact_and_refuses_conflict(cfg):
 
 
 def test_selector_requires_comparable_history_and_complete_effective_assets():
-    from src.semantic_harmonization.report_progress import selector_blockers
+    from src._internal.semantic_harmonization.report_progress import selector_blockers
 
     valid = dict(regression_counts={}, assessment={"V1": "paired", "Previous V2": "paired", "Recent V2": "paired"},
                  frozen_work={"units": 10}, effective_values={"integrity_failures": 0})
@@ -1051,9 +1052,9 @@ def test_effective_identity_and_reuse_ignore_historical_configuration(tmp_path, 
     ('{"findings":[]}', "validated"), (TimeoutError(), "timeout"),
 ])
 def test_model_failures_leave_literal_effective_value(cfg, answer, status):
-    from src.semantic_harmonization.effective_values import choose_effective
-    from src.semantic_harmonization.inference import extract_batch
-    from src.semantic_harmonization.semantic_facts import parse_mapping
+    from src._internal.semantic_harmonization.effective_values import choose_effective
+    from src._internal.semantic_harmonization.inference import extract_batch
+    from src._internal.semantic_harmonization.semantic_facts import parse_mapping
 
     class Residual:
         def messages(self, *_):
@@ -1088,7 +1089,7 @@ class SmokeModel(LocalModel):
         return row, retrieved, retry
 
     def chat(self, messages, active="finding"):
-        from src.semantic_harmonization.inference import InferenceUnavailable
+        from src._internal.semantic_harmonization.inference import InferenceUnavailable
 
         self.submitted.append(active)
         if self.fatal_on_batch:
@@ -1096,11 +1097,11 @@ class SmokeModel(LocalModel):
         return super().chat(messages, active)
 
     def chat_completions(self, messages, active):
-        from src.semantic_harmonization.inference import (
+        from src._internal.semantic_harmonization.inference import (
             Completion, EvidenceError, PROFILES, eligible_segments, literal_profile_value, validate_profile,
         )
-        from src.semantic_harmonization.parsers import narrative, parse_segment
-        from src.semantic_harmonization.semantic_facts import part_facts
+        from src._internal.semantic_harmonization.parsers import narrative, parse_segment
+        from src._internal.semantic_harmonization.semantic_facts import part_facts
 
         completions = []
         for row, retrieved, retry in messages:
@@ -1145,7 +1146,7 @@ class SmokeModel(LocalModel):
 
 
 def empty_smoke(field, values, retry):
-    from src.semantic_harmonization.inference import Completion
+    from src._internal.semantic_harmonization.inference import Completion
 
     return Completion("", "stop", False)
 
@@ -1168,7 +1169,7 @@ def test_all_smoke_cases_pass_with_literal_hla_and_abstention(cfg):
     ("inference_runtime_error", "positive", 2), ("empty_response", "positive", 1),
 ])
 def test_smoke_attempt_categories_and_bounded_retry(cfg, failure, case, attempts):
-    from src.semantic_harmonization.inference import Completion
+    from src._internal.semantic_harmonization.inference import Completion
 
     def fault(field, values, retry):
         if failure == "inference_runtime_error":
@@ -1280,7 +1281,7 @@ def test_profile_gating_seals_lossless_candidate_and_audit(tmp_path, cfg, failed
 
 @pytest.mark.parametrize("where", ["initialization", "smoke", "extraction"])
 def test_fatal_optional_inference_leaves_effective_and_is_never_reused(tmp_path, cfg, where):
-    from src.semantic_harmonization.inference import InferenceUnavailable
+    from src._internal.semantic_harmonization.inference import InferenceUnavailable
 
     resources = with_profile_residuals(tmp_path, cfg)
 
@@ -1297,7 +1298,7 @@ def test_fatal_optional_inference_leaves_effective_and_is_never_reused(tmp_path,
 
 
 def test_fixture_or_unclassified_runtime_error_aborts_publication(tmp_path, cfg, monkeypatch, capsys):
-    from src.semantic_harmonization import inference
+    from src._internal.semantic_harmonization import inference
 
     resources = with_profile_residuals(tmp_path, cfg)
     model = SmokeModel(cfg)
@@ -1317,6 +1318,7 @@ def test_fixture_or_unclassified_runtime_error_aborts_publication(tmp_path, cfg,
 
 
 def test_disabled_inference_publishes_without_model_or_retrieval(tmp_path, cfg, monkeypatch):
+    from src._internal.semantic_harmonization import historical_run
     from src.semantic_harmonization import run_pipeline as pipeline
 
     _, resources = synthetic(tmp_path, cfg)
@@ -1330,7 +1332,7 @@ def test_disabled_inference_publishes_without_model_or_retrieval(tmp_path, cfg, 
     def unexpected(*_):
         pytest.fail("disabled inference initialized model or retrieval")
 
-    monkeypatch.setattr(pipeline, "KnowledgeIndex", unexpected)
+    monkeypatch.setattr(historical_run, "KnowledgeIndex", unexpected)
     _, qc = run(cfg, model_factory=unexpected, resource_verify=lambda _: resources)
     summary = json.loads((qc / "validation_summary.json").read_text())
     assert summary["clinical_evaluation"] == "not performed"
@@ -1339,7 +1341,8 @@ def test_disabled_inference_publishes_without_model_or_retrieval(tmp_path, cfg, 
     assert extraction["status"] == "not_run" and extraction["reason_code"] == "inference_disabled"
 
 def test_preflight_checks_resource_hashes_without_gpu(tmp_path, cfg, monkeypatch, capsys):
-    from src.semantic_harmonization import preflight, resources as local_resources
+    from src._internal.semantic_harmonization import resources as local_resources
+    from src.semantic_harmonization import preflight
 
     synthetic(tmp_path, cfg)
     paths = cfg["paths"]
@@ -1368,7 +1371,7 @@ def test_preflight_checks_resource_hashes_without_gpu(tmp_path, cfg, monkeypatch
 
 
 def test_missing_gpt_oss_resources_allow_deterministic_publication(tmp_path, cfg):
-    from src.semantic_harmonization.resources import fingerprint
+    from src._internal.semantic_harmonization.resources import fingerprint
 
     original, _ = synthetic(tmp_path, cfg)
     paths = cfg["paths"]
@@ -1420,7 +1423,7 @@ def test_incompatible_checkpoint_is_rejected_and_retried(tmp_path, cfg):
 
 @pytest.mark.parametrize("failure", ["writing", "new_null"])
 def test_effective_write_failure_or_changed_original_blocks_publication(tmp_path, cfg, monkeypatch, failure):
-    from src.semantic_harmonization.effective_values import EFFECTIVE
+    from src._internal.semantic_harmonization.effective_values import EFFECTIVE
 
     resources = with_profile_residuals(tmp_path, cfg)
     write_table = pq.write_table
@@ -1447,7 +1450,9 @@ def test_effective_csv_corrupted_before_seal_blocks_publication(tmp_path, cfg, m
     from src.semantic_harmonization import run_pipeline as pipeline
 
     _, resources = synthetic(tmp_path, cfg)
-    pair = pipeline.pair_directory
+    from src._internal.semantic_harmonization import historical_run
+
+    pair = historical_run.pair_directory
 
     def corrupt_effective_csv(directory):
         pair(directory)
@@ -1456,7 +1461,7 @@ def test_effective_csv_corrupted_before_seal_blocks_publication(tmp_path, cfg, m
             with path.open("a") as stream:
                 stream.write("corruption")
 
-    monkeypatch.setattr(pipeline, "pair_directory", corrupt_effective_csv)
+    monkeypatch.setattr(historical_run, "pair_directory", corrupt_effective_csv)
     with pytest.raises(ValueError, match="Effective CSV and Parquet hashes changed"):
         run(cfg, encoder=Encoder(), model_factory=Model, resource_verify=lambda _: resources)
     assert not list(Path(cfg["paths"]["analytic"]).iterdir())
@@ -1464,7 +1469,8 @@ def test_effective_csv_corrupted_before_seal_blocks_publication(tmp_path, cfg, m
 
 
 def test_cli_updates_active_effective_and_keeps_selector(tmp_path, cfg, monkeypatch, capsys):
-    from src.semantic_harmonization import report_existing, report_progress, run_pipeline as pipeline
+    from src._internal.semantic_harmonization import active_publication, report_progress
+    from src.semantic_harmonization import report_existing, run_pipeline as pipeline
 
     def unexpected(*args, **kwargs):
         pytest.fail("publication consulted historical reports or the approval selector")
@@ -1513,8 +1519,8 @@ def test_cli_updates_active_effective_and_keeps_selector(tmp_path, cfg, monkeypa
         verified.append(require_inference)
         assert config is cfg
         return {"resources": {}}
-    monkeypatch.setattr(pipeline, "verify", verify_fixture)
-    monkeypatch.setattr(pipeline, "LocalModel", unexpected)
+    monkeypatch.setattr(active_publication, "verify", verify_fixture)
+    monkeypatch.setattr(active_publication, "LocalModel", unexpected)
     monkeypatch.setattr(pipeline.sys, "argv", ["run_pipeline"])
     pipeline.main()
     assert pointer.read_text() == prior

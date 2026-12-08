@@ -1,9 +1,9 @@
 """Exact coverage reasons and separated Mapper/assignment denominators."""
 import numpy as np
 import pandas as pd
-from src.studies.graph.stage02.s02_coverage_diagnostics import diagnose_uncovered,compare_groups
-from src.studies.graph.stage02.s02_representations import Space
-from src.studies.graph.stage02.s02_mapper_engine import analyze
+from src._internal.studies.graph.stage02.s02_coverage_diagnostics import diagnose_uncovered,compare_groups
+from src._internal.studies.graph.stage02.s02_representations import Space
+from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
 from src.studies.graph import _pipeline as pipe
 
 

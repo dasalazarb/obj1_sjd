@@ -1,8 +1,8 @@
 """Verify local inputs and deployment identity without loading a GPU model."""
-from .inference import force_offline
-from .resources import verify
+from src._internal.semantic_harmonization.inference import force_offline
+from src._internal.semantic_harmonization.resources import verify
 from .run_pipeline import build_identity, inputs_for
-from .settings import digest, load_config
+from src._internal.semantic_harmonization.settings import digest, load_config
 
 
 def main() -> None:

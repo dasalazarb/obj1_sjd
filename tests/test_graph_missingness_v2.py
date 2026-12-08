@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from src.studies.graph.stage02.s02_missingness import (build_observation_mask,run_missingness_only_mapper,
+from src._internal.studies.graph.stage02.s02_missingness import (build_observation_mask,run_missingness_only_mapper,
     compare_coverage,administrative_frame,administrative_strata,mask_permutation_test,fit_adjusted_observation_model)
 
 

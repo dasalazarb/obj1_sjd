@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
-from src.block_A._internal._08_build_medications.dates import parse_date, exact_day
-from src.block_A._internal._08_build_medications.episode_linkage import match
-from src.block_A._internal._08_build_medications.documentation import pseudonym
+from src._internal.block_A._08_build_medications.dates import parse_date, exact_day
+from src._internal.block_A._08_build_medications.episode_linkage import match
+from src._internal.block_A._08_build_medications.documentation import pseudonym
 
 @pytest.mark.parametrize('value',['2020-02-29','2020-02-29 12:30','2020-02-29T12:30:01.123Z',
     '02/29/2020','02/29/2020 12:30','02/29/2020 12:30:01.125 PM +00:00'])

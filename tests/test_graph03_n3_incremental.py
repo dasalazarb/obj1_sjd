@@ -7,8 +7,8 @@ import pytest
 import statsmodels.api as sm
 
 from tests.test_graph03_n3_candidate_audit import synthetic_n3, audit, approve_synthetic, CATALOG, REFERENCE
-from src.studies.graph.stage03.s03_n3_incremental import n3_incremental_models, _pop_status, METRICS
-from src.studies.graph.stage03.s03_n3_validation import run_n3_validation, n3_validation_qc
+from src._internal.studies.graph.stage03.s03_n3_incremental import n3_incremental_models, _pop_status, METRICS
+from src._internal.studies.graph.stage03.s03_n3_validation import run_n3_validation, n3_validation_qc
 
 
 def run(f):
@@ -69,7 +69,7 @@ def test_a_b_c_d_share_exact_population_even_with_different_missing_sources(monk
     f[1].loc[:3,'independent']=np.nan
     f[1].loc[4:8,'n1']=np.nan
     f[1].loc[9:10,'demo__age_at_baseline']=np.nan
-    import src.studies.graph.stage03.s03_n3_incremental as module
+    import src._internal.studies.graph.stage03.s03_n3_incremental as module
     fit=module._fit; captured=[]
     def capture(y,design,family):
         captured.append((tuple(y.index),tuple(y.to_numpy())))
@@ -155,7 +155,7 @@ def test_prespecified_fdr_family_counts_include_blocked_tests():
 
 def test_phase_b_error_keeps_phase_a_and_all_schemas_in_new_run(tmp_path,monkeypatch):
     f=synthetic_n3(); roles,_=audit(f)
-    import src.studies.graph.stage03.s03_n3_validation as module
+    import src._internal.studies.graph.stage03.s03_n3_validation as module
     monkeypatch.setattr(module,'n3_incremental_models',lambda *a,**k: (_ for _ in ()).throw(RuntimeError('sensitive exception details')))
     manifest={**f[3],'graph02_release_sha256':'b'*64}
     tables,qc=run_n3_validation(tmp_path,dict(baseline_raw=f[1],membership=f[2],feature_sets=f[4],clinical_registry=f[5]),

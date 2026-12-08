@@ -15,9 +15,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.studies.graph._pipeline import digest, git_commit, load_pipeline, output_root, stage_outputs, write_json
-from src.studies.graph.stage02.s02_demography_ablation import exclude_demography
-from src.studies.graph.stage02.s02_observed_scaling import APPROVED_POLICY as POLICY, ObservedR0, representation_qc, variance_by_feature, QC_DOMAIN_ALIASES
-from src.studies.graph.stage02.s02_reconstruction_data import NotEstimable, child_seed, fingerprint
+from src._internal.studies.graph.stage02.s02_demography_ablation import exclude_demography
+from src._internal.studies.graph.stage02.s02_observed_scaling import APPROVED_POLICY as POLICY, ObservedR0, representation_qc, variance_by_feature, QC_DOMAIN_ALIASES
+from src._internal.studies.graph.stage02.s02_reconstruction_data import NotEstimable, child_seed, fingerprint
 
 diagnosis = import_module('src.studies.graph.02_graph_scaling_diagnosis')
 support = diagnosis.frozen_support
@@ -62,9 +62,11 @@ def write_tables(target, tables):
 
 def code_fingerprint():
     graph = Path(__file__).parent
+    internal = ROOT / 'src/_internal/studies/graph'
     paths = [Path(__file__), Path(diagnosis.__file__), Path(support.__file__),
-             *graph.glob('_*.py'), *(graph / 'stage02').glob('s02_*.py')]
-    return fingerprint([(str(path.relative_to(graph)), digest(path)) for path in sorted(paths)])
+             *graph.glob('_*.py'), *(internal / 'stage02').glob('s02_*.py'),
+             *(internal / '_01_run_topological_phenotyping').glob('*.py')]
+    return fingerprint([(str(path.relative_to(ROOT)), digest(path)) for path in sorted(paths)])
 
 
 def prepare_reference(replay, review):
@@ -182,7 +184,7 @@ def run(release_path, original_dir, review_path, output, *, phase_d=False):
             write_tables(target, tables)
             qc.update(result)
             if phase_d and qc['status'] == 'PASS':
-                from src.studies.graph.stage02.s02_observed_scaling_phase_d import execute_phase_d
+                from src._internal.studies.graph.stage02.s02_observed_scaling_phase_d import execute_phase_d
                 try:
                     d_status, d_tables = execute_phase_d(model, captured['space'], domains, run_id)
                     for name, table in d_tables.items():

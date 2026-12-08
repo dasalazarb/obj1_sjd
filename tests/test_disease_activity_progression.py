@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+
+from src._internal.block_A._13_disease_activity_progression import domains, sensitivity
 import pytest
 from scipy.stats import norm
 
@@ -141,7 +143,7 @@ def test_ordinal_gee_patient_clustering_and_fdr(monkeypatch):
         # No added intercept; threshold intercepts are created by OrdinalGEE.
         assert list(args[1].columns) == [mod.TIME]
         return real(*args, **kwargs)
-    monkeypatch.setattr(mod, "OrdinalGEE", recorded)
+    monkeypatch.setattr(domains, "OrdinalGEE", recorded)
     resolved = {"articular": "essdai__articular_ordinal_score"}
     models, _, support = mod.domain_analyses(data, resolved)
     row = models.set_index("domain").loc["articular"]
@@ -157,7 +159,7 @@ def test_ordinal_gee_patient_clustering_and_fdr(monkeypatch):
 def test_ordinal_failure_uses_patient_clustered_binary_gee(monkeypatch):
     def unavailable(*args, **kwargs):
         raise RuntimeError("forced ordinal instability")
-    monkeypatch.setattr(mod, "OrdinalGEE", unavailable)
+    monkeypatch.setattr(domains, "OrdinalGEE", unavailable)
     models, _, _ = mod.domain_analyses(longitudinal_fixture(), {"articular": "essdai__articular_ordinal_score"})
     row = models.set_index("domain").loc["articular"]
     assert row.model == "GEE binomial" and row.fallback_used
@@ -641,7 +643,7 @@ def test_sensitivity_boundaries_counts_wilson_and_primary_totals():
 def test_followup_duration_bands_are_configurable(monkeypatch):
     endpoints = mod.build_patient_absolute_change_endpoints(absolute_fixture())
     endpoints["followup_years"] = [0.5, 1., 2.999, 3.]
-    monkeypatch.setattr(mod, "ESSDAI_FOLLOWUP_DURATION_BANDS_YEARS", (1., 3.))
+    monkeypatch.setattr(sensitivity, "ESSDAI_FOLLOWUP_DURATION_BANDS_YEARS", (1., 3.))
     assert mod.observation_opportunity_bands(endpoints)["followup_duration"].tolist() == ["<1y", "1-<3y", "1-<3y", ">=3y"]
 
 

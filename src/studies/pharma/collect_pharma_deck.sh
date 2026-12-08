@@ -7,4 +7,4 @@ if (( $# != 0 )); then
 fi
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
-exec python3 "$root/src/studies/pharma/stage05/deck_collection.py"
+exec python3 "$root/src/_internal/studies/pharma/_05_pharma_deck_evidence/deck_collection.py"

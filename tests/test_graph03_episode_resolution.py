@@ -4,8 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from src.studies.graph import _pipeline as pipe
-from src.studies.graph.stage03.s03_episode_audit import resolve_endpoint_episodes, resolve_all_endpoints
-from src.studies.graph.stage03.s03_longitudinal import post_index_data,longitudinal,pop_transitions,comparable_longitudinal_summary
+from src._internal.studies.graph.stage03.s03_episode_audit import resolve_endpoint_episodes, resolve_all_endpoints
+from src._internal.studies.graph.stage03.s03_longitudinal import post_index_data,longitudinal,pop_transitions,comparable_longitudinal_summary
 
 
 def synthetic_policy(config, keys=None):
@@ -157,7 +157,7 @@ def test_later_unresolved_pop_does_not_remove_an_earlier_verified_first_visit():
 
 
 def test_figures_keep_domain_availability_and_instrument_magnitudes_separate(tmp_path):
-    from src.studies.graph.stage03.s03_reporting import figures
+    from src._internal.studies.graph.stage03.s03_reporting import figures
     domains=pd.DataFrame([dict(representation_id='R0',community_id='0',source_column=f'source_{i}',
         clinical_domain='D01',n_group=30,n_observed=20,n_missing=10,observed_fraction=2/3,
         observed_value=10**i,unit=f'unit_{i}',status='DESCRIPTIVE') for i in range(8)])

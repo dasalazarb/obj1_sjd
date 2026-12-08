@@ -9,9 +9,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.reports.baseline import artifacts, registry as reg, summaries
+from src._internal.reports.baseline import artifacts, registry as reg, summaries
 from src.reports.baseline.app import ReportServer, parse_args
-from src.reports.baseline.filters import BadQuery, Selection
+from src._internal.reports.baseline.filters import BadQuery, Selection
 
 
 def write_fixture(root, linked=True, mixed_units=False):

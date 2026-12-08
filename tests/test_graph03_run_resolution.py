@@ -12,10 +12,10 @@ import pytest
 import yaml
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03.s03_baseline_window import policy
-from src.studies.graph.stage03.s03_n3_phasec_adjudication import load_phasec_inputs, run_phasec
-from src.studies.graph.stage03 import s03_n3_resolution as D
-from src.studies.graph.stage03.s03_run_resolution import (
+from src._internal.studies.graph.stage03.s03_baseline_window import policy
+from src._internal.studies.graph.stage03.s03_n3_phasec_adjudication import load_phasec_inputs, run_phasec
+from src._internal.studies.graph.stage03 import s03_n3_resolution as D
+from src._internal.studies.graph.stage03.s03_run_resolution import (
     graph_paths, resolve_historical_graph03_dependencies as resolve_graph03_dependencies, resolve_latest_compatible,
 )
 from test_graph03_n3_phasec_adjudication import synthetic_bundle

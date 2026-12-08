@@ -4,8 +4,8 @@ from pathlib import Path
 import sys
 import numpy as np
 import pandas as pd
-from src.block_A._internal._13_disease_activity_progression.observed_patterns_v2_figures import LABELS
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import Variable
+from src._internal.block_A._13_disease_activity_progression.observed_patterns_v2_figures import LABELS
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import Variable
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('secondary_step16', ROOT/'src/block_A/16_compare_secondary_trajectories.py')

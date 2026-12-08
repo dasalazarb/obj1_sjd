@@ -68,7 +68,7 @@ El ZIP se publica en `outputs/reports/studies/pharma/collect_pharma_deck/pharma_
 ## Verificación
 
 ```bash
-python -m compileall src/studies/pharma/stage05 src/studies/pharma/05_pharma_deck_evidence.py
+python -m compileall src/_internal/studies/pharma/_05_pharma_deck_evidence src/studies/pharma/05_pharma_deck_evidence.py
 python -m pytest -q tests/test_pharma_stage05_*.py
 python -m pytest -q tests/test_pharma_lab_profile*.py tests/test_pharma_main_plots.py \
   tests/test_pharma_multistate_biomarkers.py tests/test_10*.py \

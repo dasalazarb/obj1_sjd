@@ -18,13 +18,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.studies.graph._pipeline import digest, git_commit, write_json
-from src.studies.graph.stage02.s02_focused_geometry import fit_geometry, geometry_diagnostics, r2_registry
-from src.studies.graph.stage02.s02_focused_decision import (
+from src._internal.studies.graph.stage02.s02_focused_geometry import fit_geometry, geometry_diagnostics, r2_registry
+from src._internal.studies.graph.stage02.s02_focused_decision import (
     permute_observed, summarize, null_maximum, null_gate, i3_matching, cross_match, selection)
-from src.studies.graph.stage02.s02_mapper_engine import analyze
-from src.studies.graph.stage02.s02_observed_scaling import ObservedR0, APPROVED_POLICY
-from src.studies.graph.stage02.s02_reconstruction_data import child_seed, fingerprint
-from src.studies.graph.stage02.s02_resampling import draw_indices
+from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
+from src._internal.studies.graph.stage02.s02_observed_scaling import ObservedR0, APPROVED_POLICY
+from src._internal.studies.graph.stage02.s02_reconstruction_data import child_seed, fingerprint
+from src._internal.studies.graph.stage02.s02_resampling import draw_indices
 
 entry = import_module('src.studies.graph.02_graph_observed_scaling')
 CONFIG = Path(__file__).with_name('configs')/'focused_structural_screen_v2_4.json'

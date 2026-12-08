@@ -6,9 +6,9 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from src.semantic_harmonization.effective_values import EffectiveText, update_effective
-from src.semantic_harmonization.note_recovery import SelectedNotes, is_reference
-from src.semantic_harmonization.settings import pipeline_config
+from src._internal.semantic_harmonization.effective_values import EffectiveText, update_effective
+from src._internal.semantic_harmonization.note_recovery import SelectedNotes, is_reference
+from src._internal.semantic_harmonization.settings import pipeline_config
 
 
 def test_pointers_are_not_results():
@@ -58,7 +58,7 @@ def test_recover_original_pointer_from_exact_observation():
 
 
 def test_final_lowercase_preserves_clinical_notation_and_schema():
-    from src.semantic_harmonization.effective_values import lowercase_lab_results
+    from src._internal.semantic_harmonization.effective_values import lowercase_lab_results
 
     original = pa.table({
         "patient_id": ["PT-A", "PT-B", "PT-C", "PT-D"],
@@ -130,5 +130,5 @@ def test_effective_rejects_mismatched_current_context():
     ("Trace(10-20mg/dl)", "trace(10-20mg/dl)"),
 ])
 def test_lowercase_compact_units(raw, expected):
-    from src.semantic_harmonization.effective_values import lowercase_result_text
+    from src._internal.semantic_harmonization.effective_values import lowercase_result_text
     assert lowercase_result_text(raw) == expected

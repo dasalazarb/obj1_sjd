@@ -9,7 +9,7 @@ import pytest
 
 from test_explainwhy_inclusive_v2 import (step14, bundle, runner, inc, models, v2,
     composition, composition_fixture, composition_parts)
-from src.block_A._internal._14_risk_factors_progression.explainwhy_inclusive_interpretability import pns_support_summary
+from src._internal.block_A._14_risk_factors_progression.explainwhy_inclusive_interpretability import pns_support_summary
 
 
 def pns_task(n_exposed=5, missing=False):

@@ -20,11 +20,11 @@ if str(ROOT) not in sys.path:
 
 from src.studies.graph._pipeline import digest, git_commit
 from src.studies.graph._baseline_preparation import _flag
-from src.studies.graph.stage02.s02_focused_decision import summarize, match_sets, permute_observed
-from src.studies.graph.stage02.s02_focused_geometry import geometry_diagnostics
-from src.studies.graph.stage02.s02_mapper_engine import analyze
-from src.studies.graph.stage02.s02_reconstruction_data import NotEstimable, child_seed, fingerprint
-from src.studies.graph.stage02.s02_supplementary_screen import (
+from src._internal.studies.graph.stage02.s02_focused_decision import summarize, match_sets, permute_observed
+from src._internal.studies.graph.stage02.s02_focused_geometry import geometry_diagnostics
+from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
+from src._internal.studies.graph.stage02.s02_reconstruction_data import NotEstimable, child_seed, fingerprint
+from src._internal.studies.graph.stage02.s02_supplementary_screen import (
     SupplementaryModel, SharedCompletions, canonical_panels, negative_log_audit,
     training_identity, REPS, METHODS, frozen_native, applicability, geometry)
 focused=import_module('src.studies.graph.02_graph_focused_structural_screen')

@@ -17,15 +17,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.studies.graph._pipeline import digest, git_commit, load_pipeline, output_lock, save_table, stage_outputs, write_json
-from src.studies.graph.stage02 import s02_demography_ablation as ablation
-from src.studies.graph.stage02.s02_contracts import MANIFEST as COMPANION, safe_artifact
-from src.studies.graph.stage02.s02_reconstruction_data import fingerprint
-from src.studies.graph.stage02.s02_reconstruction_run import dependency_versions
-from src.studies.graph.stage03.s03_demography_recruitment import audit_recruitment
-from src.studies.graph.stage03.s03_demography_reporting import (
+from src._internal.studies.graph.stage02 import s02_demography_ablation as ablation
+from src._internal.studies.graph.stage02.s02_contracts import MANIFEST as COMPANION, safe_artifact
+from src._internal.studies.graph.stage02.s02_reconstruction_data import fingerprint
+from src._internal.studies.graph.stage02.s02_reconstruction_run import dependency_versions
+from src._internal.studies.graph.stage03.s03_demography_recruitment import audit_recruitment
+from src._internal.studies.graph.stage03.s03_demography_reporting import (
     SUPPORT_DEFINITION, clinical_profiles, frozen_directions, plot_directions, primary_longitudinal,
 )
-from src.studies.graph.stage03.s03_screen_release import ENDPOINT_RANGES, RELEASE, read_effective, read_screen
+from src._internal.studies.graph.stage03.s03_screen_release import ENDPOINT_RANGES, RELEASE, read_effective, read_screen
 
 audit = ablation.audit
 PLAN = Path(__file__).parent / 'configs/demography_ablation.json'

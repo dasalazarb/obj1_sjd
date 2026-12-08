@@ -13,8 +13,8 @@ SUMMARY = 'graph_study_results_summary.md'
 
 
 def run(cfg, *, root=None, preflight_only=False):
-    from src.studies.graph.stage02.s02_pipeline import run as run02
-    from src.studies.graph.stage03.s03_pipeline import run as run03
+    from src._internal.studies.graph.stage02.s02_pipeline import run as run02
+    from src._internal.studies.graph.stage03.s03_pipeline import run as run03
 
     root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, 'study')
     graph02_root, graph03_root = (output_root(cfg, key) for key in ('02', '03'))

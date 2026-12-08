@@ -8,8 +8,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from src.semantic_harmonization import run_pipeline as pipeline
-from src.semantic_harmonization.active_report import OUTCOMES
-from src.semantic_harmonization.settings import pipeline_config, file_hash
+from src._internal.semantic_harmonization.active_report import OUTCOMES
+from src._internal.semantic_harmonization.settings import pipeline_config, file_hash
 
 
 def test_ordered_report_only(tmp_path):
@@ -70,8 +70,8 @@ def test_ordered_report_only(tmp_path):
 
 
 def test_derived_recovery_counts_and_hla_evidence(monkeypatch):
-    from src.semantic_harmonization import derived_recovery_report as recovery
-    from src.semantic_harmonization.active_report import outcome, change_class
+    from src._internal.semantic_harmonization import derived_recovery_report as recovery
+    from src._internal.semantic_harmonization.active_report import outcome, change_class
     import pandas as pd
 
     name = "sero__hla_a__patient_consensus_value"

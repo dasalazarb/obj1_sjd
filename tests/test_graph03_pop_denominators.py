@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
-from src.studies.graph.stage03.s03_profiles import pop_denominator_audit,profile_tables
-from src.studies.graph.stage03.s03_incremental_value import pop_crosswalk
+from src._internal.studies.graph.stage03.s03_profiles import pop_denominator_audit,profile_tables
+from src._internal.studies.graph.stage03.s03_incremental_value import pop_crosswalk
 from tests.test_graph_pipeline import clinical_frames
 
 
@@ -32,7 +32,7 @@ def test_pop_universes_and_crosswalk_reconcile_without_reclassifying():
 
 
 def test_prespecified_marker_can_describe_non_discovery_non_anchor_source():
-    from src.studies.graph.stage03.s03_profiles import clinical_marker_summaries
+    from src._internal.studies.graph.stage03.s03_profiles import clinical_marker_summaries
     baseline,membership,meta,cfg,roles=clinical_frames()
     baseline['pro__profad_total']=np.arange(len(baseline),dtype=float)
     # Not a discovery feature or independent anchor: still an observed description.
@@ -44,7 +44,7 @@ def test_prespecified_marker_can_describe_non_discovery_non_anchor_source():
 
 
 def test_boolean_profiles_preserve_missingness_and_report_prevalence():
-    from src.studies.graph.stage03.s03_profiles import numeric
+    from src._internal.studies.graph.stage03.s03_profiles import numeric
     baseline,membership,meta,cfg,roles=clinical_frames()
     # A numeric manifest can coexist with a true nullable boolean source.
     source=roles.loc[roles.validation_role.eq('defining') & roles.type.eq('numeric'),'source_column'].iloc[0]
@@ -63,7 +63,7 @@ def test_boolean_profiles_preserve_missingness_and_report_prevalence():
 
 
 def test_profile_kind_does_not_infer_binary_from_numeric_zero_one_subset():
-    from src.studies.graph.stage03.s03_profiles import numeric, observed_values, profile_value_kind
+    from src._internal.studies.graph.stage03.s03_profiles import numeric, observed_values, profile_value_kind
     raw=pd.Series([0,1,np.nan])
     clean=observed_values(raw)
     assert profile_value_kind(raw,clean,numeric(clean),'numeric')=='numeric'

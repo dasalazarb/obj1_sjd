@@ -1,4 +1,5 @@
 """Temporal and inferential contracts for Primary Objective 3 associations."""
+from dataclasses import replace
 import importlib.util
 import hashlib
 import json
@@ -9,6 +10,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+
+from src._internal.block_A._14_risk_factors_progression import models
 import pytest
 
 PATH = Path(__file__).parents[1]/"src/block_A/14_risk_factors_progression.py"
@@ -360,14 +363,14 @@ def test_feasibility_prevents_sparse_fit_and_reduced_model_is_prespecified(monke
     task.data.loc[:11, "y"] = 0
     data, meta = mod.prepare_model(task, 40)
     assert not meta["supported_for_model"]
-    monkeypatch.setattr(mod, "fit_baseline_cox_model", lambda *a: pytest.fail("sparse model was fitted"))
+    monkeypatch.setattr(models, "fit_baseline_cox_model", lambda *a: pytest.fail("sparse model was fitted"))
     row = mod.fit_task(task, data, meta, [])
     assert row["model_status"] == "not_estimable" and not row["valid_for_inference"]
 
 
 def test_standardization_is_patient_based_for_baseline_and_original_retained():
     task = task_for()
-    task.spec = mod.replace(task.spec, variable_type="continuous", transform="zscore")
+    task.spec = replace(task.spec, variable_type="continuous", transform="zscore")
     task.data["pred__test"] = task.data.patient_id.astype(float)
     extra = task.data.loc[task.data.patient_id.eq("0")].copy()
     task.data = pd.concat([task.data, extra], ignore_index=True)
@@ -378,7 +381,7 @@ def test_standardization_is_patient_based_for_baseline_and_original_retained():
 
 def test_incompatible_lab_units_skip_model_without_new_unit_conversion():
     task = task_for("lagged")
-    task.spec = mod.replace(task.spec, family="laboratory", variable_type="continuous", transform="zscore")
+    task.spec = replace(task.spec, family="laboratory", variable_type="continuous", transform="zscore")
     task.data["pred_unit__test"] = np.where(task.data.patient_id.astype(int)%2, "mg/dL", "g/L")
     _, meta = mod.prepare_model(task, 40)
     assert not meta["supported_for_model"]

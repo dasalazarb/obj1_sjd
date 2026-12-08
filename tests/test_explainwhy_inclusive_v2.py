@@ -12,14 +12,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive as inc
-from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_models as models
-from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_run as runner
-from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_figures as figures
-from src.block_A._internal._13_disease_activity_progression import observed_patterns_v2 as v2
-from src.block_A._internal._14_risk_factors_progression import explainwhy_inclusive_composition as composition
-from src.block_A._internal._14_risk_factors_progression import explainwhy_feasibility as feasibility
-from src.block_A._internal._13_disease_activity_progression import observed_patterns as v1
+from src._internal.block_A._14_risk_factors_progression import explainwhy_inclusive as inc
+from src._internal.block_A._14_risk_factors_progression import explainwhy_inclusive_models as models
+from src._internal.block_A._14_risk_factors_progression import explainwhy_inclusive_run as runner
+from src._internal.block_A._14_risk_factors_progression import explainwhy_inclusive_figures as figures
+from src._internal.block_A._13_disease_activity_progression import observed_patterns_v2 as v2
+from src._internal.block_A._14_risk_factors_progression import explainwhy_inclusive_composition as composition
+from src._internal.block_A._14_risk_factors_progression import explainwhy_feasibility as feasibility
+from src._internal.block_A._13_disease_activity_progression import observed_patterns as v1
 
 ROOT = Path(__file__).resolve().parents[1]
 PRE_REORGANIZATION = "f37e742f4e2a9e8f1bb172459ad379fd88ac5a91"

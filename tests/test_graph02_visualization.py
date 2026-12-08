@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.studies.graph.stage02 import s02_visualization_plots as plots
-from src.studies.graph.stage02.s02_visualization_catalog import Catalog, protected_output
-from src.studies.graph.stage02.s02_visualization_data import (
+from src._internal.studies.graph.stage02 import s02_visualization_plots as plots
+from src._internal.studies.graph.stage02.s02_visualization_catalog import Catalog, protected_output
+from src._internal.studies.graph.stage02.s02_visualization_data import (
     audit, community_matches, graph03_labels, recovered_labels, select_experiment, validate_topology,
 )
 

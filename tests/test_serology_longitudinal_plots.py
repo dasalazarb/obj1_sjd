@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.block_A._internal._01_serological_profile._serology_longitudinal_plots import (
+from src._internal.block_A._01_serological_profile._serology_longitudinal_plots import (
     adjust_global_lab_pvalues_bh,
     assign_exclusive_class_group,
     build_classification,

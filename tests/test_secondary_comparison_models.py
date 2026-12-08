@@ -4,11 +4,11 @@ import pandas as pd
 import pytest
 
 from secondary_comparison_fixtures import synthetic
-from src.block_A._internal._16_compare_secondary_trajectories import secondary_comparison_models as models
-from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_config import ComparisonConfig
-from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_feasibility import feasibility
-from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_sensitivity import adjust_tests, scenarios
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError
+from src._internal.block_A._16_compare_secondary_trajectories import secondary_comparison_models as models
+from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_config import ComparisonConfig
+from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_feasibility import feasibility
+from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_sensitivity import adjust_tests, scenarios
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError
 
 
 def fit(frame=None, groups=None, spec=None, cfg=None):

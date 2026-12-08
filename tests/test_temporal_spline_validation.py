@@ -12,15 +12,15 @@ import pytest
 
 from temporal_spline_fixtures import fixture, evaluated, cli as original_cli, args_for
 from test_secondary_trajectories_by_essdai_pattern import upstream
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, sha256
-from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig, BASIS_SPECIFICATIONS
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import metadata, sample_fingerprint
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models import Fit, fit_fixed_family
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import directories as reference_directories
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import resample_patients, bootstrap_patients
-from src.block_A._internal._17_validate_temporal_heterogeneity import temporal_spline_validation as v
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import ContractError, sha256
+from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig, BASIS_SPECIFICATIONS
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import metadata, sample_fingerprint
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models import Fit, fit_fixed_family
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import directories as reference_directories
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import resample_patients, bootstrap_patients
+from src._internal.block_A._17_validate_temporal_heterogeneity import temporal_spline_validation as v
 
 ROOT = Path(__file__).resolve().parents[1]
 module_spec = importlib.util.spec_from_file_location('validate_step17', ROOT/'src/block_A/17_validate_temporal_heterogeneity.py')
@@ -46,7 +46,7 @@ def validation_args(upstream, root, *extra):
 
 def fake_fit(data, basis, model, family, spec, cfg):
     """Deterministic fitting double; no fitted estimand depends on a patient ID."""
-    from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_models import design
+    from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_models import design
     matrix = design(data) if model == 'A' else basis.matrix(data.observed_pattern, data.time, model)
     if np.linalg.matrix_rank(matrix) < matrix.shape[1]:
         return None, 'FIT_FAILED_DESIGN'
@@ -237,7 +237,7 @@ def test_LOO_removes_entire_patient_freezes_basis_and_family(model, monkeypatch)
 
 
 def test_fixed_family_failure_never_silently_falls_back(monkeypatch):
-    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
+    import src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
     ev, spec, cfg = evaluated(n=10)
     def failure(*args):
         raise ValueError('do not export this internal message')
@@ -252,7 +252,7 @@ def test_fixed_family_failure_never_silently_falls_back(monkeypatch):
 
 
 def test_fixed_refit_rebuilds_rank_and_rejects_covariance_and_warnings(monkeypatch):
-    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
+    import src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
     ev, spec, cfg = evaluated(n=10)
     fit, reason = fit_fixed_family(ev['data'].loc[ev['data'].time.eq(0)], ev['basis'], 'C',
         'GEE_gaussian_robust', spec, cfg)
@@ -562,7 +562,7 @@ def test_invalid_reference_manifest_contracts_block(complete_reference, field, v
 
 @pytest.mark.parametrize('persistent_backup', [False, True])
 def test_validation_staging_rollback_preserves_source_and_snapshot(complete_reference, upstream, monkeypatch, persistent_backup):
-    from src.block_A._internal._16_compare_secondary_trajectories import secondary_comparison_outputs as outputs
+    from src._internal.block_A._16_compare_secondary_trajectories import secondary_comparison_outputs as outputs
     root = complete_reference
     cli.run(validation_args(upstream, root))
     before = {p: sha256(p) for p in (root/'synthetic_validation/outputs').rglob('*') if p.is_file()}

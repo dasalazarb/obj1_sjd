@@ -12,10 +12,10 @@ import pytest
 import yaml
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03 import s03_n3_model_readiness_audit as G
-from src.studies.graph.stage03 import s03_n3_exploratory as E
-from src.studies.graph.stage03 import s03_n3_exploratory_models as M
-from src.studies.graph.stage03 import s03_n3_exploratory_source as S
+from src._internal.studies.graph.stage03 import s03_n3_model_readiness_audit as G
+from src._internal.studies.graph.stage03 import s03_n3_exploratory as E
+from src._internal.studies.graph.stage03 import s03_n3_exploratory_models as M
+from src._internal.studies.graph.stage03 import s03_n3_exploratory_source as S
 from tests.test_graph03_n3_auto import automatic, run_command, sign
 from tests.test_graph03_n3_controlled import attestations
 from tests.test_graph03_n3_calendar_day import calendar_originals, write_btris
@@ -438,7 +438,7 @@ def test_raw_source_error_is_never_exposed(published, monkeypatch):
 
 
 def test_consume_only_verified_existing_controlled_review(published, automatic, tmp_path):
-    from src.studies.graph.stage03 import s03_n3_controlled as controlled
+    from src._internal.studies.graph.stage03 import s03_n3_controlled as controlled
 
     repo, paths, _, target = published
     private = automatic[2]

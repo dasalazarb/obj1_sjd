@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 import common
-from src.studies.pharma._semantic_input import follow_up, study_name
+from src._internal.studies.pharma._semantic_input import follow_up, study_name
 from src.studies._shared import create_study_dirs, load_parquet, validate_predictors
 
 STUDY_NAME = "pharma/04_pharma_history_aware"

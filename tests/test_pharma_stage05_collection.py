@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from src.studies.pharma.stage05 import deck_collection as deck
+from src._internal.studies.pharma._05_pharma_deck_evidence import deck_collection as deck
 
 
 def put(root, path, data):

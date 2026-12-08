@@ -3,9 +3,9 @@ import pandas as pd
 import pytest
 from dataclasses import replace
 from tests.test_graph02_observed_scaling import make_panel
-from src.studies.graph.stage02.s02_supplementary_screen import SupplementaryModel, applicability, family_group_matrix, frozen_native
-from src.studies.graph.stage02.s02_reconstruction_data import NotEstimable
-from src.studies.graph.stage02.s02_reconstruction_run import ReconstructionStudy
+from src._internal.studies.graph.stage02.s02_supplementary_screen import SupplementaryModel, applicability, family_group_matrix, frozen_native
+from src._internal.studies.graph.stage02.s02_reconstruction_data import NotEstimable
+from src._internal.studies.graph.stage02.s02_reconstruction_run import ReconstructionStudy
 
 
 def test_wider_imputer_and_explicit_exclusions():
@@ -45,7 +45,7 @@ def test_native_identity_must_be_exact():
 
 
 def test_exact_panel_alias_and_nonidentical_evidence():
-    from src.studies.graph.stage02.s02_supplementary_screen import canonical_panels
+    from src._internal.studies.graph.stage02.s02_supplementary_screen import canonical_panels
     p=make_panel({'a':[1.,2.,3.,4.,np.nan],'b':[2.,4.,3.,7.,1.]})
     r={'a':{'decision':'OBSERVED_LOG_APPROVED'}}
     a=SupplementaryModel(p,r)
@@ -61,7 +61,7 @@ def test_exact_panel_alias_and_nonidentical_evidence():
 
 
 def test_shared_completion_preserves_draw_and_training_identity(monkeypatch):
-    from src.studies.graph.stage02 import s02_supplementary_screen as module
+    from src._internal.studies.graph.stage02 import s02_supplementary_screen as module
     p=make_panel({'a':[1.,2.,3.,4.,np.nan],'b':[2.,4.,3.,7.,1.]})
     r={'a':{'decision':'OBSERVED_LOG_APPROVED'}}
     cache=module.SharedCompletions()
@@ -98,7 +98,7 @@ def test_shared_completion_preserves_draw_and_training_identity(monkeypatch):
 
 
 def test_negative_i2_audit_does_not_modify_completion():
-    from src.studies.graph.stage02.s02_supplementary_screen import negative_log_audit
+    from src._internal.studies.graph.stage02.s02_supplementary_screen import negative_log_audit
     p=make_panel({'a':[1.,2.,3.,4.,np.nan],'b':[2.,4.,3.,7.,1.]})
     m=SupplementaryModel(p,{'a':{'decision':'OBSERVED_LOG_APPROVED'}})
     result=m.fit_imputer('I0',123).transform(p.bundle)

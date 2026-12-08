@@ -9,23 +9,23 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.studies._shared import sha256_file
-from src.studies.pharma.stage05.absolute_risk import absolute_risk
-from src.studies.pharma.stage05.biomarker_correlations import correlations
-from src.studies.pharma.stage05.clinical_profiles import clinical_profiles
-from src.studies.pharma.stage05.contracts import load_inputs, load_settings
-from src.studies.pharma.stage05.eligibility import eligibility
-from src.studies.pharma.stage05.patient_trajectories import (
+from src._internal.studies.pharma._05_pharma_deck_evidence.absolute_risk import absolute_risk
+from src._internal.studies.pharma._05_pharma_deck_evidence.biomarker_correlations import correlations
+from src._internal.studies.pharma._05_pharma_deck_evidence.clinical_profiles import clinical_profiles
+from src._internal.studies.pharma._05_pharma_deck_evidence.contracts import load_inputs, load_settings
+from src._internal.studies.pharma._05_pharma_deck_evidence.eligibility import eligibility
+from src._internal.studies.pharma._05_pharma_deck_evidence.patient_trajectories import (
     converter_profiles, marker_trends, sequence_history, trajectory_summary,
 )
-from src.studies.pharma.stage05.progression import risk_tables
-from src.studies.pharma.stage05.quality_control import (
+from src._internal.studies.pharma._05_pharma_deck_evidence.progression import risk_tables
+from src._internal.studies.pharma._05_pharma_deck_evidence.quality_control import (
     baseline_reconciliation, coverage, evidence_by_transition, pro_slopes_fdr,
 )
-from src.studies.pharma.stage05.reporting import publish
-from src.studies.pharma.stage05.serological_profiles import serological_profiles
-from src.studies.pharma.stage05.specimen_feasibility import specimen_availability
-from src.studies.pharma.stage05.transition_mechanisms import mechanisms
-from src.studies.pharma.stage05.treatment_context import medication_summary, treatment_confounding
+from src._internal.studies.pharma._05_pharma_deck_evidence.reporting import publish
+from src._internal.studies.pharma._05_pharma_deck_evidence.serological_profiles import serological_profiles
+from src._internal.studies.pharma._05_pharma_deck_evidence.specimen_feasibility import specimen_availability
+from src._internal.studies.pharma._05_pharma_deck_evidence.transition_mechanisms import mechanisms
+from src._internal.studies.pharma._05_pharma_deck_evidence.treatment_context import medication_summary, treatment_confounding
 
 
 def run():

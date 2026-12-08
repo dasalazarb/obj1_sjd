@@ -4,11 +4,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.studies.graph.stage02.s02_focused_geometry import gower_observed
-from src.studies.graph.stage03.dimensional.d03_geometry import GeometryModel, MFA, ObservedGower, encode
-from src.studies.graph.stage03.dimensional.d03_missingness import masking_plan
-from src.studies.graph.stage03.dimensional.d03_statistics import candidates, graph_statistics, neighbors, tie_ranks
-from src.studies.graph.stage03.dimensional.d03_stability import principal_angles
+from src._internal.studies.graph.stage02.s02_focused_geometry import gower_observed
+from src._internal.studies.graph.stage03.dimensional.d03_geometry import GeometryModel, MFA, ObservedGower, encode
+from src._internal.studies.graph.stage03.dimensional.d03_missingness import masking_plan
+from src._internal.studies.graph.stage03.dimensional.d03_statistics import candidates, graph_statistics, neighbors, tie_ranks
+from src._internal.studies.graph.stage03.dimensional.d03_stability import principal_angles
 from tests.test_graph02_observed_scaling import make_panel
 
 
