@@ -5,11 +5,10 @@ import os
 import sys
 
 if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    __package__ = "semantic_harmonization"
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from .resources import prepare
-from .settings import load_config
+from src._internal.semantic_harmonization.resources import prepare
+from src._internal.semantic_harmonization.settings import load_config
 
 
 def main() -> None:

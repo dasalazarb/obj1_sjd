@@ -12,15 +12,15 @@ import pandas as pd
 import pytest
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage02.s02_contracts import CURRENT_ARTIFACTS
-from src.studies.graph.stage03.s03_construct_validation import feature_roles
-from src.studies.graph.stage03.s03_baseline_window import MISMATCH, VERSION, policy as baseline_policy
-from src.studies.graph.stage03.s03_run_resolution import graph_paths
+from src._internal.studies.graph.stage02.s02_contracts import CURRENT_ARTIFACTS
+from src._internal.studies.graph.stage03.s03_construct_validation import feature_roles
+from src._internal.studies.graph.stage03.s03_baseline_window import MISMATCH, VERSION, policy as baseline_policy
+from src._internal.studies.graph.stage03.s03_run_resolution import graph_paths
 from tests.graph_contract_fixtures import install_current_graph02
-from src.studies.graph.stage03 import s03_n3_exploratory as E
-from src.studies.graph.stage03 import s03_n3_exploratory_models as M
-from src.studies.graph.stage03 import s03_n3_exploratory_reporting as R
-from src.studies.graph.stage03 import s03_n3_exploratory_source as S
+from src._internal.studies.graph.stage03 import s03_n3_exploratory as E
+from src._internal.studies.graph.stage03 import s03_n3_exploratory_models as M
+from src._internal.studies.graph.stage03 import s03_n3_exploratory_reporting as R
+from src._internal.studies.graph.stage03 import s03_n3_exploratory_source as S
 from tests.test_graph03_n3_auto import automatic
 from tests.test_graph03_n3_calendar_day import calendar_originals, write_btris
 from tests.test_graph03_n3_measurement_source import ANA, HEP2, RF, RF_TEXT, ROOT, originals
@@ -106,7 +106,7 @@ def test_zero_arguments_builds_private_aggregates_and_never_uses_the_guard(curre
     eda = pd.read_parquet(paths['eda_long']).assign(unit='IU/mL', lab_date='2020-01-01')
     write_btris(paths, eda, repo.parent)
     eda.to_parquet(paths['eda_long'], index=False)
-    auto_module = repo / 'src/studies/graph/stage03/s03_n3_auto.py'
+    auto_module = repo / 'src/_internal/studies/graph/stage03/s03_n3_auto.py'
     with auto_module.open('a') as handle:
         handle.write("\ndef run_auto(*args):\n    raise AssertionError('Signed route invoked')\n")
     (private / 'institution').mkdir(parents=True)

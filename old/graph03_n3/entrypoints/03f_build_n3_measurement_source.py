@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.studies.graph.stage03.s03_n3_measurement_source import run_source
-from src.studies.graph.stage03.s03_n3_calendar_day import BTRIS_ROLES
+from src._internal.studies.graph.stage03.s03_n3_measurement_source import run_source
+from src._internal.studies.graph.stage03.s03_n3_calendar_day import BTRIS_ROLES
 
 PATHS = {
     'eda_long': 'Parquet longitudinal original EDA/BTRIS',
@@ -36,7 +36,7 @@ PATHS = {
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv or argv == ['--audit-only']:
-        from src.studies.graph.stage03.s03_n3_exploratory import run_exploratory_auto
+        from src._internal.studies.graph.stage03.s03_n3_exploratory import run_exploratory_auto
 
         result = run_exploratory_auto(ROOT, audit_only=True)
         print(json.dumps(result, sort_keys=True))

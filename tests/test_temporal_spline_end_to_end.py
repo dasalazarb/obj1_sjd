@@ -4,10 +4,10 @@ import pandas as pd
 import pytest
 from test_secondary_trajectories_by_essdai_pattern import upstream
 from temporal_spline_fixtures import args_for, cli, fixture
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import sha256, ContractError
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import directories, TABLES, safe_table
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import scenarios
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig, VERSION, C_SUPPORT_POLICY, ANALYSIS_ROLE, BASIS_SPECIFICATIONS
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import sha256, ContractError
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import directories, TABLES, safe_table
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_sensitivity import scenarios
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig, VERSION, C_SUPPORT_POLICY, ANALYSIS_ROLE, BASIS_SPECIFICATIONS
 
 
 def test_dry_run_design_and_support_zero_writes(upstream, tmp_path, monkeypatch):
@@ -140,7 +140,7 @@ def test_upstream_change_aborts_publication(upstream, tmp_path, monkeypatch):
 
 
 def test_A_only_degenerate_basis_end_to_end_reproducibility_and_V2_preservation(upstream, tmp_path, monkeypatch):
-    from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS
+    from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS
     data, groups, spec = fixture(n=14)
     keep = data.time.eq(0.)
     for group in PATTERNS:

@@ -2,11 +2,11 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from src.studies.graph.stage02.s02_focused_decision import (
+from src._internal.studies.graph.stage02.s02_focused_decision import (
     permute_observed, summarize, null_maximum, null_gate, i3_matching, cross_match, selection)
-from src.studies.graph.stage02.s02_focused_geometry import hierarchical_matrix, gower_observed
-from src.studies.graph.stage02.s02_reconstruction_data import make_bundle
-from src.studies.graph.stage02.s02_observed_scaling import ObservedR0
+from src._internal.studies.graph.stage02.s02_focused_geometry import hierarchical_matrix, gower_observed
+from src._internal.studies.graph.stage02.s02_reconstruction_data import make_bundle
+from src._internal.studies.graph.stage02.s02_observed_scaling import ObservedR0
 from tests.test_graph02_observed_scaling import make_panel
 
 

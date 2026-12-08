@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src._internal.studies.pharma._01_run_pharma_main import datasets
+
 
 SCRIPT = Path(__file__).parents[1] / "src/studies/pharma/01_run_pharma_main.py"
 SPEC = importlib.util.spec_from_file_location("pharma_main", SCRIPT)
@@ -62,7 +64,7 @@ def test_domain_ordinal_delta_preserves_score_levels(monkeypatch):
         f"to_{source}": ["3", "2"],
     })
     monkeypatch.setattr(
-        pharma_main, "enrich_transition_intervals",
+        datasets, "enrich_transition_intervals",
         lambda intervals, master, from_columns, to_columns: enriched.copy(),
     )
 

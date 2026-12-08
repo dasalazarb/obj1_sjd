@@ -20,19 +20,19 @@ if str(ROOT) not in sys.path:
 
 from src.studies.graph._baseline_preparation import COVERAGE_DOMAINS, DISCRETE, FORBIDDEN, _flag
 from src.studies.graph._pipeline import digest, git_commit, load_pipeline, save_table, stage_outputs
-from src.studies.graph.stage02 import s02_legacy as legacy
-from src.studies.graph.stage02.s02_contracts import MANIFEST as GRAPH03_MANIFEST
-from src.studies.graph.stage02.s02_feature_registry import construct_weights
-from src.studies.graph.stage02.s02_mapper_engine import analyze
-from src.studies.graph.stage02.s02_reconstruction import TypedImputer
-from src.studies.graph.stage02.s02_reconstruction_data import (
+from src._internal.studies.graph.stage02 import s02_legacy as legacy
+from src._internal.studies.graph.stage02.s02_contracts import MANIFEST as GRAPH03_MANIFEST
+from src._internal.studies.graph.stage02.s02_feature_registry import construct_weights
+from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
+from src._internal.studies.graph.stage02.s02_reconstruction import TypedImputer
+from src._internal.studies.graph.stage02.s02_reconstruction_data import (
     APPLICABILITY, MISSING_REASONS, NotEstimable, child_seed, encode_completed, fingerprint, make_bundle,
 )
-from src.studies.graph.stage02.s02_reconstruction_run import (
+from src._internal.studies.graph.stage02.s02_reconstruction_run import (
     MANIFEST, PARQUETS, TABLES, ReconstructionStudy, dependency_versions, load_protocol,
 )
-from src.studies.graph.stage02.s02_representations import build_space
-from src.studies.graph.stage02.s02_resampling import match_sets
+from src._internal.studies.graph.stage02.s02_representations import build_space
+from src._internal.studies.graph.stage02.s02_resampling import match_sets
 
 RELEASE_ID = '16f1031bef75281d6bed7e20'
 RELEASE = ROOT / 'outputs' / 'graph02_reconstruction' / 'clinical' / 'screen' / RELEASE_ID / 'release'

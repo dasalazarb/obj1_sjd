@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from src.studies.longitudinal_graph.serology_ohe import *
+from src._internal.studies.longitudinal_graph.serology_ohe import *
 PREP = importlib.import_module('src.studies.longitudinal_graph.01_prepare_longitudinal_data')
 MAP = importlib.import_module('src.studies.longitudinal_graph.02_run_longitudinal_mapper')
 
@@ -64,7 +64,7 @@ def test_join_one_to_one_and_order(inputs):
     with pytest.raises(ValueError): join_ohe(state,ohe.iloc[:-1])
 
 def test_bootstrap_schema_constants_and_training_only(inputs):
-    from src.studies.longitudinal_graph.stability import patient_draw
+    from src._internal.studies.longitudinal_graph.stability import patient_draw
     ohe=build_serology_ohe(*inputs)[0]
     raw=join_ohe(inputs[0][KEYS+['lab__x__value']],ohe)
     sampled,_=patient_draw(raw,np.random.default_rng(3))
@@ -103,7 +103,7 @@ def test_output_root_legacy_and_ohe_coexist(inputs,tmp_path,monkeypatch):
     integrated=tmp_path/'integrated.parquet'; master.to_parquet(integrated)
     config=tmp_path/'config.yaml'; config.write_text('synthetic')
     map_path=tmp_path/'map.yaml'; map_path.write_text('synthetic')
-    import src.studies.longitudinal_graph.serology_ohe as module
+    import src._internal.studies.longitudinal_graph.serology_ohe as module
     monkeypatch.setattr(module,'load_mapping',lambda *a:(mapping,map_path))
     dirs={k:tmp_path/k for k in ['analytic','tables','qc']}
     for p in dirs.values(): p.mkdir()
@@ -118,8 +118,8 @@ def test_output_root_legacy_and_ohe_coexist(inputs,tmp_path,monkeypatch):
     assert len(raw.columns)==14
 
 def test_s4_runner_synthetic_full_pipeline(inputs,tmp_path,monkeypatch):
-    import src.studies.longitudinal_graph.serology_runner as runner
-    from src.studies.longitudinal_graph.stability import bootstrap_mapper
+    import src._internal.studies.longitudinal_graph.serology_runner as runner
+    from src._internal.studies.longitudinal_graph.stability import bootstrap_mapper
     master,cfg,registry,mapping=inputs
     # Larger fixture for topology, still strictly synthetic.
     rng=np.random.default_rng(10); n=24
@@ -138,7 +138,7 @@ def test_s4_runner_synthetic_full_pipeline(inputs,tmp_path,monkeypatch):
     for kind in ['state','raw']: ohe.to_parquet(dirs['analytic']/f'01_longitudinal_serology_ohe_{kind}.parquet')
     config_path=tmp_path/'approved-config.yaml'; config_path.write_text('synthetic')
     mapping_path=tmp_path/'approved-map.yaml'; mapping_path.write_text('synthetic')
-    import src.studies.longitudinal_graph.serology_ohe as module
+    import src._internal.studies.longitudinal_graph.serology_ohe as module
     monkeypatch.setattr(module,'load_mapping',lambda *a:(mapping,mapping_path))
     provenance={'status':'completed','config_sha256':MAP.sha256_file(config_path),'mapping_sha256':MAP.sha256_file(mapping_path),'mapping_version':'synthetic','artifact_sha256':{f'01_longitudinal_serology_ohe_{kind}.parquet':MAP.sha256_file(dirs['analytic']/f'01_longitudinal_serology_ohe_{kind}.parquet') for kind in ['state','raw']}}
     MAP.write_json(dirs['analytic']/'01_serology_ohe_provenance.json',provenance)
@@ -176,7 +176,7 @@ def test_anticorrelated_ohe_protected(inputs):
 
 
 def test_ohe_cannot_enter_s3(inputs):
-    from src.studies.longitudinal_graph.runner import validate_inputs
+    from src._internal.studies.longitudinal_graph.runner import validate_inputs
     state=join_ohe(inputs[0][KEYS+['lab__x__value']],build_serology_ohe(*inputs)[0])
     with pytest.raises(ValueError,match='separate S4 artifact'):
         validate_inputs(state,inputs[0],inputs[1],MAP)

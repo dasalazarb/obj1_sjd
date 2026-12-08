@@ -11,11 +11,11 @@ import pytest
 import yaml
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03 import s03_n3_calendar_day as cal
-from src.studies.graph.stage03.s03_baseline_window import VERSION as WINDOW_VERSION, policy
-from src.studies.graph.stage03.s03_n3_exploratory_source import DEFINITION
-from src.studies.graph.stage03.s03_n3_measurement_review import CALENDAR_AFFIRMATIONS
-from src.studies.graph.stage03.s03_run_resolution import graph_paths
+from src._internal.studies.graph.stage03 import s03_n3_calendar_day as cal
+from src._internal.studies.graph.stage03.s03_baseline_window import VERSION as WINDOW_VERSION, policy
+from src._internal.studies.graph.stage03.s03_n3_exploratory_source import DEFINITION
+from src._internal.studies.graph.stage03.s03_n3_measurement_review import CALENDAR_AFFIRMATIONS
+from src._internal.studies.graph.stage03.s03_run_resolution import graph_paths
 from tests.test_graph03_n3_calendar_day import calendar_originals, inspection, source_rule, write_btris
 from tests.test_graph03_n3_controlled import attestations
 from tests.test_graph03_n3_measurement_source import RF, ROOT, originals, paths_before, signed_review
@@ -88,7 +88,7 @@ def automatic(calendar_originals, tmp_path):
 def auto(automatic):
     repo, _, _, _ = automatic
     code = ('import json; from pathlib import Path; '
-            'from src.studies.graph.stage03.s03_n3_auto import run_auto; '
+            'from src._internal.studies.graph.stage03.s03_n3_auto import run_auto; '
             'print(json.dumps(run_auto(Path.cwd())))')
     proc = run_command(sys.executable, '-c', code, cwd=repo)
     assert not proc.stderr

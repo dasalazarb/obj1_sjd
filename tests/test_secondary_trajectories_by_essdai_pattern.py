@@ -13,11 +13,11 @@ import pytest
 from PIL import Image
 from matplotlib.collections import LineCollection
 
-from src.block_A._internal._13_disease_activity_progression import observed_patterns_v2 as v2
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern import secondary_trajectory_analysis as analysis
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import build_catalog
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_figures import build_figure
-from src.block_A._internal._13_disease_activity_progression.observed_patterns_v2_figures import COLORS, LABELS
+from src._internal.block_A._13_disease_activity_progression import observed_patterns_v2 as v2
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern import secondary_trajectory_analysis as analysis
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import build_catalog
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_figures import build_figure
+from src._internal.block_A._13_disease_activity_progression.observed_patterns_v2_figures import COLORS, LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -193,7 +193,7 @@ def test_patient_window_deduplication(upstream):
 
 def test_overlap_count_fields_precede_active_binary_suffix(upstream):
     """Regression: count-valued overlap fields must never use the binary decoder."""
-    from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import infer_registered
+    from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_catalog import infer_registered
 
     count_columns = (
         "ovl__n_extraglandular_domains_active",
@@ -484,7 +484,7 @@ def test_source_code_hashes_normalize_symlinked_root(tmp_path):
 
 def test_consumer_never_calls_classification_or_models():
     forbidden = {"build_observed_patterns_v2", "classify_sequence", "build_observed_patterns", "fit", "score_all_pros"}
-    helpers = ROOT/"src/block_A/_internal/_15_secondary_trajectories_by_essdai_pattern"
+    helpers = ROOT/"src/_internal/block_A/_15_secondary_trajectories_by_essdai_pattern"
     for path in [ROOT/"src/block_A/15_secondary_trajectories_by_essdai_pattern.py", *helpers.glob("secondary_trajectory_*.py")]:
         tree = ast.parse(path.read_text())
         called = {node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else "" for node in ast.walk(tree) if isinstance(node, ast.Call)}

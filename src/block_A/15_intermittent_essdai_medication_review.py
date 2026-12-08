@@ -20,10 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import common
-from src.block_A._internal._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import (
+from src._internal.block_A._15_secondary_trajectories_by_essdai_pattern.secondary_trajectory_analysis import (
     ContractError, attach_context, read_table, sha256, validate_inputs, verified_manifest,
 )
-from src.block_A._internal._15_intermittent_essdai_medication_review.intermittent_medication_analysis import (
+from src._internal.block_A._15_intermittent_essdai_medication_review.intermittent_medication_analysis import (
     NAME_COLUMNS, NOTICE, cohort_summary, documentary_history, evidence_for_intervals,
     intervals, medication_bundle, selected_visits, threshold_comparison,
 )
@@ -185,9 +185,9 @@ def run(args):
     # Check for concurrent source mutation before publishing a coherent snapshot.
     if any(sha256(entry["path"]) != entry["sha256"] for entry in fingerprints.values()):
         raise ContractError("upstream changed during analysis; no publication")
-    from src.block_A._internal._15_intermittent_essdai_medication_review.intermittent_medication_figures import timeline, cohort_figure
+    from src._internal.block_A._15_intermittent_essdai_medication_review.intermittent_medication_figures import timeline, cohort_figure
     import matplotlib.pyplot as plt
-    code_files = [Path(__file__), *ROOT.glob("src/block_A/_internal/_15_intermittent_essdai_medication_review/*.py")]
+    code_files = [Path(__file__), *ROOT.glob("src/_internal/block_A/_15_intermittent_essdai_medication_review/*.py")]
     code_hashes = {str(p.relative_to(ROOT)): sha256(p) for p in code_files}
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     # Private staging on the destination filesystem; one atomic run rename,

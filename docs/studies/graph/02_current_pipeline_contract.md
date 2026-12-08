@@ -11,7 +11,7 @@ No hay selección automática. El análisis inferencial de Script 03 exige aprob
 científica documentada y vinculada a los hashes del run y sus membresías.
 
 La lógica de ejecución sigue siendo **01 → 02 → 03 → 04**. Los módulos auxiliares
-de revisión se agrupan en `src/studies/longitudinal_graph/_review/` y los importan
+de revisión se agrupan en `src/_internal/studies/longitudinal_graph/_review/` y los importan
 02/03 automáticamente; no son scripts ni pasos que el investigador deba ejecutar.
 01 prepara, 02 construye Mapper y hace QC, 03 analiza flujo una vez aprobado y
 04 caracteriza transiciones.

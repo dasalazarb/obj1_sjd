@@ -9,11 +9,11 @@ from pathlib import Path
 import sys
 import tempfile
 
-from .compare_runs import baseline_files
-from .report import report
-from .report_progress import DEFINITIONS, VERSION
-from .report_sources import INPUTS, RUN_ID, file_manifest, inventory_policy, published
-from .settings import MODULE, digest, file_hash, pipeline_config, read_yaml, write_json
+from src._internal.semantic_harmonization.compare_runs import baseline_files
+from src._internal.semantic_harmonization.report import report
+from src._internal.semantic_harmonization.report_progress import DEFINITIONS, VERSION
+from src._internal.semantic_harmonization.report_sources import INPUTS, RUN_ID, file_manifest, inventory_policy, published
+from src._internal.semantic_harmonization.settings import MODULE, digest, file_hash, pipeline_config, read_yaml, write_json
 
 TARGET_FILES = ("run_manifest.json", "unique_values.parquet", "semantic_dictionary.parquet",
                 "variable_inventory.csv", "semantic_facts.parquet")
@@ -171,8 +171,11 @@ def generate(cfg, selection, output_root):
     sources = {key: dict(run_id=run.manifest["run_id"], manifest_sha256=file_hash(run.qc / "run_manifest.json"),
                          outputs=run.manifest["outputs"], inputs=run.manifest["inputs"]) if run else None
                for key, run in references}
-    code = {path.relative_to(MODULE).as_posix(): file_hash(path) for path in sorted(MODULE.rglob("*"))
-            if path.is_file() and path.suffix in {".py", ".html", ".yaml"} and not path.name.endswith("local.yaml")}
+    implementation = MODULE.parent / "_internal" / "semantic_harmonization"
+    paths = sorted(path for directory in (MODULE, implementation) for path in directory.rglob("*"))
+    code = {path.relative_to(MODULE.parent).as_posix(): file_hash(path) for path in paths
+            if path.is_file() and path.suffix in {".py", ".html", ".yaml", ".js"}
+            and not path.name.endswith("local.yaml")}
     identity = dict(sources=sources, frozen_work_sha256=historical_hash, recent_report_sha256=recent_report_hash, code=code, rules=VERSION, selection=selection,
                     protection=cfg["concepts"], normalization=cfg["normalization"], report=cfg["report"])
     report_id = digest(identity)

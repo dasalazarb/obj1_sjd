@@ -11,9 +11,9 @@ import pytest
 import yaml
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03 import s03_n3_resolution as D
-from src.studies.graph.stage03.s03_n3_phasec_adjudication import run_phasec
-from src.studies.graph.stage03.s03_n3_resolution_support import support_diagnostics
+from src._internal.studies.graph.stage03 import s03_n3_resolution as D
+from src._internal.studies.graph.stage03.s03_n3_phasec_adjudication import run_phasec
+from src._internal.studies.graph.stage03.s03_n3_resolution_support import support_diagnostics
 from test_graph03_n3_phasec_adjudication import synthetic_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -338,7 +338,7 @@ def test_pop_dictionary_unclassifiable_and_assays_not_merged(tmp_path):
 def test_pop_definitional_derivative_guard_matches_existing_defense():
     # Import existing _pop_status only inside this parity test; Phase D never
     # imports its estimators.
-    from src.studies.graph.stage03.s03_n3_incremental import _pop_status
+    from src._internal.studies.graph.stage03.s03_n3_incremental import _pop_status
     validation = yaml.safe_load((ROOT / 'src/studies/graph/configs/validation_03.yaml').read_text())
     validation['characterization']['relationships'].append(dict(source_column='custom_derivative', target_source='esspri__total', relationship_type='derived_from'))
     for source in ['essdai__total', 'esspri__total', 'esspri__dryness', 'eg_renal', 'ovl__status', 'custom_derivative']:
@@ -418,9 +418,13 @@ def test_code_drift_reports_and_blocks_or_rejects(tmp_path):
         run(paths, tmp_path / 'rejected')
 
 
-def test_code_provenance_resolves_pre_move_observed_patterns_path(monkeypatch):
-    legacy_path = 'src/block_A/observed_patterns.py'
-    current_path = D.OBSERVED_PATTERNS_SOURCE
+@pytest.mark.parametrize(('legacy_path', 'current_path'), [
+    ('src/block_A/observed_patterns.py', D.OBSERVED_PATTERNS_SOURCE),
+    ('src/block_A/_internal/_13_disease_activity_progression/observed_patterns.py', D.OBSERVED_PATTERNS_SOURCE),
+    ('src/studies/graph/stage03/s03_n3_resolution_support.py',
+     'src/_internal/studies/graph/stage03/s03_n3_resolution_support.py'),
+])
+def test_code_provenance_resolves_pre_move_source_path(monkeypatch, legacy_path, current_path):
     monkeypatch.setattr(D, 'CODE_FILES', [current_path])
     before = '0' * 64
     rows = D._code_provenance(ROOT, {'phasec_qc': {'documentary_source_sha256': {legacy_path: before}}})
@@ -440,7 +444,7 @@ def test_no_fit_refit_projection_or_pipeline_imports_and_cli_explains_missing_de
     assert result.returncode != 0
     assert 'MISSING_FROZEN_INPUT_DIRECTORY' in result.stderr
     assert 'Traceback' not in result.stderr
-    for path in [script, Path(D.__file__), ROOT / 'src/studies/graph/stage03/s03_n3_resolution_support.py']:
+    for path in [script, Path(D.__file__), ROOT / 'src/_internal/studies/graph/stage03/s03_n3_resolution_support.py']:
         code = path.read_text()
         for forbidden in ['.fit(', '.predict(', 'import statsmodels', 'import sklearn', 's03_pipeline import', 's02_mapper_engine import']:
             assert forbidden not in code

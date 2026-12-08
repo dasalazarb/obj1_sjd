@@ -10,8 +10,6 @@ from __future__ import annotations
 import argparse
 import logging
 import json
-import math
-import re
 import sys
 from pathlib import Path
 
@@ -30,362 +28,78 @@ except ImportError as exc:
     raise RuntimeError(
         "networkx is required for weighted Mapper community detection"
     ) from exc
-from scipy.stats import chi2, chi2_contingency
-from sklearn.cluster import DBSCAN
-from sklearn.decomposition import PCA
-from sklearn.metrics import adjusted_rand_score
-from sklearn.neighbors import NearestNeighbors
-from sklearn.preprocessing import RobustScaler
-import statsmodels.formula.api as smf
 
 import common
-from src.studies._shared import (benjamini_hochberg, create_study_dirs,
-                                 load_parquet, resolve_concept, validate_integrated_dataset,
-                                 write_json)
+from src.studies._shared import create_study_dirs, write_json
 
 from src.studies.graph import _lab_contract as LAB
 from src.studies.graph import _feature_catalog as CATALOG
-from src.studies.graph._lab_contract import load_current_profile, enforce_lab_mode
 from src.studies.graph._pipeline import stage_outputs
 
-POPS = ("Pop1", "Pop2", "Pop3")
-PRO_FEATURES = ("sf36_pcs", "sf36_mcs", "profad_total", "mdafs_global")
-OVERLAP_FEATURES = ("overlap_baseline",)
-EXPECTED_LAB_AUDIT = ("anti_ro_ssa", "anti_la_ssb", "ana", "rheumatoid_factor",
-                      "cryoglobulin", "complement_c3", "complement_c4", "igg",
-                      "iga", "igm", "esr", "crp")
-OUTCOMES = ("sf36_pcs", "profad_total", "mdafs_global")
-GRAPH_COLUMNS = {
-    **{feature: (f"pro__{feature}", feature) for feature in PRO_FEATURES},
-    "overlap_baseline": ("ovl__status", "overlap_status", "overlap_baseline"),
-}
-ADMIN = ("demo__protocol", "protocol", "ids__protocol", "ids__protocol_number", "parent_protocol")
-AGES = ("demo__age_at_baseline", "demo__age_at_visit", "ids__age_at_visit", "age_at_visit", "age")
-SEXES = ("demo__sex", "ids__sex", "ids__gender", "sex", "gender")
-COLORS = ["#2E5A87", "#C1666B", "#5B8C5A", "#B08B4F", "#6C6C8C",
-          "#7A5C8E", "#3C8DAD", "#C77C3B"]
+from src._internal.studies.graph._01_run_topological_phenotyping.characterization import (
+    AGES,
+    _baseline_covariate,
+    branch_characterization,
+    community_characterization,
+    community_pop_crosswalk,
+    fit_longitudinal_models,
+    OUTCOMES,
+    pca_interpretation_tables,
+    POPS,
+    SEXES,
+)
+from src._internal.studies.graph._01_run_topological_phenotyping.features import (
+    BINARY_PAIRS,
+    BINARY_POSITIVE,
+    build_feature_manifest,
+    _build_legacy_feature_manifest,
+    _candidate_source_column,
+    canonical_lab_name,
+    _category_slug,
+    EXPECTED_LAB_AUDIT,
+    GRAPH_COLUMNS,
+    _graph_source_column,
+    LEAKAGE_PATTERNS,
+    normalize_clinical_category,
+    OVERLAP_FEATURES,
+    PRO_FEATURES,
+    UNKNOWN_CATEGORIES,
+)
+from src._internal.studies.graph._01_run_topological_phenotyping.figures import (
+    COLORS,
+    make_figures,
+    _save,
+)
+from src._internal.studies.graph._01_run_topological_phenotyping.geometry import (
+    build_baseline_matrix,
+    eps_kdist,
+    fit_patient_embedding,
+    persistent_homology_optional,
+    run_mapper,
+)
+from src._internal.studies.graph._01_run_topological_phenotyping.inputs import (
+    load_age_at_diagnosis,
+    load_config,
+    load_real_inputs,
+    select_baseline,
+)
+from src._internal.studies.graph._01_run_topological_phenotyping.membership import (
+    branches_from_nerve,
+    mapper_communities,
+    soft_membership,
+)
+from src._internal.studies.graph._01_run_topological_phenotyping.outputs import (
+    write_selection_outputs,
+)
+from src._internal.studies.graph._01_run_topological_phenotyping.stability import (
+    ADMIN,
+    administrative_sensitivity,
+    ari_permutation,
+    bootstrap_stability,
+)
 plt.rcParams.update({"figure.dpi": 130, "font.size": 10, "axes.grid": True,
                      "grid.alpha": .25, "axes.spines.top": False,
                      "axes.spines.right": False, "font.family": "DejaVu Sans"})
-
-
-def load_config(path: Path) -> dict:
-    try:
-        import yaml
-    except ImportError as exc:
-        raise RuntimeError("PyYAML is required to read the Graph configuration") from exc
-    config = yaml.safe_load(path.read_text())
-    if not isinstance(config, dict):
-        raise ValueError("Graph configuration must be a mapping")
-    return config
-
-
-def load_real_inputs(integrated: Path, candidates_path: Path, analysis_mode: str | None = "exploratory") -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    if analysis_mode is None or isinstance(analysis_mode, dict):
-        summary = analysis_mode if isinstance(analysis_mode, dict) else json.loads(candidates_path.with_name("00_pharma_profile_summary.json").read_text())
-        master = load_parquet(integrated)
-        candidates, report = LAB.validate_graph_lab_contract(master, pd.read_csv(candidates_path), summary,
-            integrated_path=integrated, candidates_path=candidates_path)
-        return master, candidates, report
-    master = load_parquet(integrated)
-    contract = validate_integrated_dataset(master)
-    candidates, profile_report = load_current_profile(master, integrated, candidates_path, analysis_mode)
-    contract.update(profile_report)
-    return master, candidates, contract
-
-
-def load_age_at_diagnosis(path: Path) -> pd.DataFrame:
-    """Load Block A's diagnosis age, retaining missingness when unavailable.
-
-    Curated episode inputs need not contain diagnosis history, so Block A
-    cannot always derive this feature. Never substitute visit or baseline age.
-    """
-    if not path.exists():
-        logging.warning("Diagnosis age unavailable: %s; continuing without age_dx", path)
-        return pd.DataFrame({"patient_id": pd.Series(dtype="object"), "age_dx": pd.Series(dtype=float)})
-    metrics = pd.read_csv(
-        path, usecols=lambda column: column in {"patient_id", "age_dx", "age_at_diagnosis"})
-    missing = {"patient_id"} - set(metrics)
-    if missing:
-        raise ValueError(f"Baseline metrics missing required columns: {sorted(missing)}")
-    if metrics["patient_id"].duplicated().any():
-        raise ValueError("Baseline metrics must contain one row per patient")
-    if "age_dx" not in metrics:
-        if "age_at_diagnosis" in metrics:
-            metrics["age_dx"] = metrics["age_at_diagnosis"]
-        else:
-            metrics["age_dx"] = np.nan
-    if metrics["age_dx"].isna().all():
-        logging.warning(
-            "Age at diagnosis unavailable in baseline metrics %s; "
-            "excluding age_dx from Graph features. Visit/baseline age is not a substitute.",
-            path,
-        )
-    return metrics[["patient_id", "age_dx"]]
-
-
-def select_baseline(master: pd.DataFrame) -> pd.DataFrame:
-    baseline = master.loc[master["is_clinical_baseline"].fillna(False).astype(bool)].copy()
-    if baseline["patient_id"].duplicated().any():
-        raise ValueError("Clinical baseline must contain at most one row per patient")
-    if baseline.empty:
-        raise ValueError("No clinical baseline observations")
-    return baseline.reset_index(drop=True)
-
-
-LEAKAGE_PATTERNS = ("ever_positive", "through_episode", "future", "next_",
-                    "delta_", "previous_", "time_to_", "post_baseline")
-UNKNOWN_CATEGORIES = {"", "unknown", "not reported", "not_reported", "n/a", "na",
-                      "uninterpretable", "indeterminate", "not tested", "not_tested"}
-BINARY_PAIRS = ({"positive", "negative"}, {"pos", "neg"},
-                {"reactive", "nonreactive"}, {"detected", "not detected"},
-                {"present", "absent"}, {"high", "normal"}, {"low", "normal"})
-BINARY_POSITIVE = {"positive", "pos", "reactive", "detected", "present", "high", "low"}
-
-
-def normalize_clinical_category(value: object) -> str | None:
-    """Normalize a reported category without treating missing/unknown as a result."""
-    if pd.isna(value):
-        return None
-    normalized = re.sub(r"\s+", " ", str(value).strip().lower()).replace("non-reactive", "nonreactive")
-    return None if normalized in UNKNOWN_CATEGORIES else normalized
-
-
-def _category_slug(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", value).strip("_")
-
-
-def _candidate_source_column(row: object) -> str:
-    primary = str(getattr(row, "primary_result_source", "")).strip().lower()
-    field = {
-        "reference_status_column": "reference_status_column",
-        "reference_status_categorical": "reference_status_column",
-        "text_column": "text_column", "text_categorical": "text_column",
-        "value_column": "value_column", "value_numeric": "value_column",
-        "value_categorical": "value_column",
-    }.get(primary, "value_column" if getattr(row, "graph_candidate_status", "") == "include_numeric" else "")
-    value = getattr(row, field, "") if field else ""
-    return "" if pd.isna(value) else str(value).strip()
-
-
-def _graph_source_column(frame: pd.DataFrame, feature: str) -> str | None:
-    """Prefer public Step-10 columns while retaining legacy input support."""
-    return next((column for column in GRAPH_COLUMNS.get(feature, (feature,))
-                 if column in frame), None)
-
-
-def canonical_lab_name(lab: str) -> str:
-    """Normalize the optional public namespace, preserving compound lab names."""
-    return lab.strip().lower().removeprefix("lab__")
-
-
-def _build_legacy_feature_manifest(baseline: pd.DataFrame, candidates: pd.DataFrame,
-                           minimum_coverage: float, feature_policy: str = "legacy_with_overlap",
-                           graph_release_id: str | None = None) -> tuple[pd.DataFrame, dict[str, pd.Series], dict[str, str], pd.DataFrame]:
-    LAB.validate_candidate_rows(baseline, candidates)
-    if feature_policy not in LAB.FEATURE_POLICIES:
-        raise LAB.LabContractError("CONTRACT_MISMATCH", f"Unknown feature policy {feature_policy}")
-    if "patient_id" in baseline and baseline.patient_id.duplicated().any():
-        raise LAB.LabContractError("CONTRACT_MISMATCH", "Baseline coverage requires one row per patient")
-    if not 0 <= minimum_coverage <= 1:
-        raise ValueError("minimum_coverage must be in [0, 1]")
-    rows: list[dict] = []
-    audits: list[dict] = []
-    values: dict[str, pd.Series] = {}
-    lab_names: dict[str, str] = {}
-    denominator = len(baseline)
-
-    for candidate in candidates.itertuples(index=False):
-        lab = str(candidate.lab).strip()
-        status = str(candidate.graph_candidate_status).strip()
-        hint = str(candidate.graph_encoding_hint).strip()
-        source_column = str(candidate.source_column) if pd.notna(candidate.source_column) else ""
-        approved = status in {"include_numeric", "include_categorical"}
-        found = bool(source_column and source_column in baseline)
-        leakage = any(pattern in source_column.lower() for pattern in LEAKAGE_PATTERNS)
-        raw = baseline[source_column] if found else pd.Series(np.nan, index=baseline.index)
-        normalized = raw.map(normalize_clinical_category) if status == "include_categorical" else raw
-        nonmissing = int(normalized.notna().sum())
-        coverage = nonmissing / denominator if denominator else 0.0
-        unique = int(normalized.nunique(dropna=True))
-        feature_series: dict[str, pd.Series] = {}
-        representation = "numeric" if status == "include_numeric" else hint
-        reason = ""
-        if not approved:
-            reason = "review_before_graph_not_approved" if status == "review_before_graph" else "candidate_not_approved"
-        elif leakage:
-            reason = "temporal_leakage_risk"
-        elif not found:
-            reason = "candidate_source_column_missing"
-            logging.warning("Approved Graph lab %s skipped: source column %r is missing", lab, source_column)
-        elif not nonmissing:
-            reason = "no_observed_baseline_data"
-        elif unique < 2:
-            reason = "no_baseline_variability"
-        elif status == "include_numeric":
-            numeric = pd.to_numeric(raw, errors="coerce")
-            nonmissing = int(numeric.notna().sum()); coverage = nonmissing / denominator if denominator else 0.0
-            unique = int(numeric.nunique(dropna=True))
-            if not nonmissing:
-                reason = "no_observed_numeric_baseline_data"
-            elif unique < 2:
-                reason = "no_baseline_variability"
-            elif coverage < minimum_coverage:
-                reason = "below_minimum_baseline_coverage"
-            else:
-                feature_series[f"{lab}__value"] = numeric.astype(float)
-        elif coverage < minimum_coverage:
-            reason = "below_minimum_baseline_coverage"
-        elif hint == "binary":
-            categories = set(normalized.dropna().unique())
-            if len(categories) != 2 or categories not in BINARY_PAIRS:
-                reason = "invalid_binary_clinical_categories"
-            else:
-                feature_series[f"{lab}__binary"] = normalized.map(
-                    lambda value: np.nan if value is None else float(value in BINARY_POSITIVE))
-        else:
-            reason = "unsupported_graph_encoding_hint"
-
-        if feature_series:
-            for feature, series in feature_series.items():
-                values[feature] = series
-                lab_names.setdefault(canonical_lab_name(lab), feature)
-                rows.append({"feature": feature, "family": "lab", "source": "pharma_00_graph_lab_candidates",
-                             "lab": lab, "representation_type": representation,
-                             "graph_candidate_status": status, "graph_encoding_hint": hint,
-                             "source_column": source_column, "n_nonmissing_baseline": int(series.notna().sum()),
-                             "pct_nonmissing_baseline": float(series.notna().mean()),
-                             "n_unique_baseline": int(series.nunique(dropna=True)), "included": True,
-                             "exclusion_reason": ""})
-        else:
-            rows.append({"feature": source_column or lab, "family": "lab", "source": "pharma_00_graph_lab_candidates",
-                         "lab": lab, "representation_type": representation,
-                         "graph_candidate_status": status, "graph_encoding_hint": hint,
-                         "source_column": source_column, "n_nonmissing_baseline": nonmissing,
-                         "pct_nonmissing_baseline": coverage, "n_unique_baseline": unique,
-                         "included": False, "exclusion_reason": reason})
-        audits.append({"lab": lab, "graph_candidate_status": status, "graph_encoding_hint": hint,
-                       "primary_result_source": getattr(candidate, "primary_result_source", ""),
-                       "source_column": source_column, "source_column_found": found,
-                       "baseline_nonmissing": nonmissing, "baseline_coverage": coverage,
-                       "final_graph_feature_names": " | ".join(feature_series),
-                       "included_in_graph": bool(feature_series), "exclusion_reason": reason})
-
-    fixed = [(column, "pro", "integrated_master") for column in PRO_FEATURES]
-    fixed += [(column, "overlap", "integrated_master") for column in OVERLAP_FEATURES]
-    fixed += [("age_dx", "age_at_diagnosis", "blockA_11_integrated_baseline_characterization")]
-    for column, family, source in fixed:
-        source_column = _graph_source_column(baseline, column)
-        found = source_column is not None
-        if column == "overlap_baseline" and source_column in {"ovl__status", "overlap_status"}:
-            # Derive the baseline indicator from the official episode's state;
-            # unclassifiable/unknown states must remain missing, not negative.
-            status = baseline[source_column].astype("string").str.strip().str.lower()
-            numeric = status.map({"overlap": 1., "glandular_only": 0.,
-                                  "extraglandular_only": 0., "neither": 0.})
-            evaluable = next((name for name in ("ovl__evaluable", "overlap_evaluable")
-                              if name in baseline), None)
-            if evaluable:
-                numeric = numeric.where(baseline[evaluable].eq(True).fillna(False))
-        else:
-            numeric = (pd.to_numeric(baseline[source_column], errors="coerce") if found
-                       else pd.Series(np.nan, index=baseline.index))
-        nonmissing, unique = int(numeric.notna().sum()), int(numeric.nunique(dropna=True))
-        reason = ("source_column_missing" if not found else
-                  "no_observed_baseline_data" if not nonmissing else
-                  "no_baseline_variability" if unique < 2 else "")
-        if column == "overlap_baseline" and feature_policy == "without_overlap":
-            reason = "excluded_by_feature_policy_without_overlap"
-        included = not reason
-        if included:
-            values[column] = numeric.astype(float)
-        rows.append({"feature": column, "family": family, "source": source, "lab": "",
-                     "representation_type": "numeric", "graph_candidate_status": "",
-                     "graph_encoding_hint": "", "source_column": source_column or column,
-                     "n_nonmissing_baseline": nonmissing,
-                     "pct_nonmissing_baseline": nonmissing / denominator if denominator else 0.0,
-                     "n_unique_baseline": unique, "included": included, "exclusion_reason": reason})
-    metadata = candidates.set_index("lab")
-    for row in rows + audits:
-        lab = row.get("lab", "")
-        source = metadata.loc[lab] if lab in metadata.index else {}
-        row.update(pharma_contract_version=LAB.PROFILE_VERSION,
-                   clinically_approved=source.get("clinically_approved", ""),
-                   eligibility_reason=source.get("eligibility_reason", ""),
-                   feature_policy=feature_policy, graph_release_id=graph_release_id)
-        if lab:
-            raw = baseline[row["source_column"]] if row["source_column"] in baseline else pd.Series(dtype=float)
-            row["n_before_cast"] = int(raw.notna().sum())
-            row["n_after_cast"] = row.get("baseline_nonmissing", row.get("n_nonmissing_baseline", 0))
-            row["approved_by_pharma00"] = source.get("graph_candidate_status") in {"include_numeric", "include_categorical"}
-            row["present_in_baseline"] = bool(raw.notna().any())
-            row["passed_baseline_coverage"] = row.get("baseline_coverage", row.get("pct_nonmissing_baseline", 0)) >= minimum_coverage
-        if row.get("feature") == "age_dx":
-            row["temporal_lineage_status"] = "temporal_lineage_unverified"
-    audit_frame = pd.DataFrame(audits)
-    if audit_frame.empty:
-        audit_frame = pd.DataFrame(columns=["lab", "graph_candidate_status", "graph_encoding_hint",
-            "source_column", "source_column_found", "baseline_nonmissing", "baseline_coverage",
-            "final_graph_feature_names", "included_in_graph", "exclusion_reason",
-            "pharma_contract_version", "clinically_approved", "eligibility_reason",
-            "feature_policy", "graph_release_id"])
-    return pd.DataFrame(rows), values, lab_names, audit_frame
-
-
-def build_feature_manifest(baseline, candidates, minimum_coverage, feature_policy=None,
-                           graph_release_id=None, *, analysis_mode="exploratory", metadata=None, source_hash=""):
-    # Discovery defaults to the shared expanded contract. The explicit None
-    # path is retained only for archived, clinically reviewed v2 consumers.
-    if analysis_mode is None:
-        return _build_legacy_feature_manifest(baseline, candidates, minimum_coverage,
-            feature_policy=feature_policy or "legacy_with_overlap", graph_release_id=graph_release_id)
-    return CATALOG.build_catalog(baseline, candidates, minimum_coverage,
-        analysis_mode=analysis_mode, feature_policy=feature_policy or "phenotype_independent", metadata=metadata, source_hash=source_hash)
-
-
-def write_selection_outputs(dirs, prefix, master, manifest, values, contract, args):
-    manifest.to_csv(dirs["tables"] / f"{prefix}_all_source_columns_audit.csv", index=False)
-    CATALOG.redundancy_audit(manifest, values).to_csv(dirs["tables"] / f"{prefix}_redundancy_audit.csv", index=False)
-    CATALOG.domain_flow(manifest, set(values)).to_csv(dirs["tables"] / f"{prefix}_domain_flow.csv", index=False)
-    flow = CATALOG.family_flow(manifest)
-    flow.to_csv(dirs["tables"] / f"{prefix}_family_flow.csv", index=False)
-    input_paths = {"integrated": args.integrated, "config": args.config}
-    candidate_path = getattr(args, 'graph_lab_candidates', None)
-    if candidate_path is not None:
-        input_paths.update(pharma_candidates=candidate_path,
-                           pharma_summary=candidate_path.with_name('00_pharma_profile_summary.json'))
-    for attr in ("canonical_config", "lab_group_map"):
-        value = getattr(args, attr, None)
-        if value is not None and value.is_file():
-            input_paths[attr] = value
-    provenance = {role: {"path": str(path.resolve()), "sha256": CATALOG.file_hash(path)}
-        for role, path in input_paths.items() if path.is_file()}
-    summary = {**contract, "input_hashes": provenance, "analysis_mode": args.analysis_mode,
-        "clinical_validation": "not_established", "feature_policy": args.feature_policy,
-        "status": "READY_FOR_EXPLORATORY_RUN" if args.analysis_mode == "exploratory" else "PREFLIGHT_PENDING_RELEASE_CHECK",
-        "blockers": [], "config_hash": CATALOG.file_hash(args.config),
-        "run_kind": "quick_exploratory" if args.quick_exploratory else "full_settings",
-        "feature_manifest_hash": CATALOG.frame_hash(manifest),
-        "matrix_fingerprint": CATALOG.frame_hash(pd.DataFrame(values)),
-        "n_episodes": len(master), "n_patients": int(master.patient_id.nunique()),
-        "n_baseline": int(master.is_clinical_baseline.sum()),
-        "n_source_columns": len(master.columns), "namespace_counts": CATALOG.namespace_audit(master).to_dict("records"),
-        "family_counts": flow.to_dict("records"),
-        "empty_families": flow.loc[flow.selected.eq(0), "family"].tolist(),
-        "exclusion_counts": manifest.loc[~manifest.included, "exclusion_reason"].value_counts().to_dict(),
-        "outcome_interpretation": "PRO follow-up trajectories are conditional on discovery inputs.",
-        "circularity_risk": args.feature_policy == "clinical_inclusive"}
-    raw = pd.DataFrame(values)
-    summary["missing_n_before_imputation"] = int(raw.isna().sum().sum())
-    summary["missing_fraction_before_imputation"] = float(raw.isna().sum().sum() / raw.size) if raw.size else None
-    summary["ocular_selected_features"] = manifest.loc[manifest.included & manifest.clinical_domain.eq("ocular"), "feature"].tolist()
-    summary["schirmer_selection"] = manifest.loc[manifest.source_column.isin({
-        "ext__ocular_schirmer_min", "ext__ocular_schirmer_right", "ext__ocular_schirmer_left"}),
-        ["source_column", "included", "exclusion_reason"]].to_dict("records")
-    write_json(dirs["tables"] / f"{prefix}_selection_summary.json", summary)
-    write_json(dirs["tables"] / f"{prefix}_preflight.json", summary)
-    write_json(dirs["tables"] / f"{prefix}_input_provenance.json", summary)
-    return summary
 
 
 def add_catalog_arguments(parser):
@@ -417,482 +131,6 @@ def quick_config(config, args):
     return config
 
 
-def build_baseline_matrix(values: dict[str, pd.Series]) -> tuple[pd.DataFrame, int, float]:
-    matrix = pd.DataFrame(values)
-    if matrix.shape[1] < 2:
-        raise ValueError(f"Only {matrix.shape[1]} features met the configured coverage and leakage rules; at least 2 are required for PCA. Review 01_graph_feature_manifest.csv and change config.yaml manually if scientifically justified.")
-    n_missing = int(matrix.isna().sum().sum())
-    medians = matrix.median(axis=0)
-    if medians.isna().any():
-        raise ValueError("At least one included feature has no finite baseline median")
-    filled = matrix.fillna(medians)
-    if not np.isfinite(filled.to_numpy(dtype=float)).all():
-        raise LAB.LabContractError("CONTRACT_MISMATCH", "Graph matrix contains non-finite values")
-    pct = n_missing / matrix.size if matrix.size else 0.0
-    return filled, n_missing, pct
-
-
-def fit_patient_embedding(matrix: pd.DataFrame, config: dict) -> tuple[np.ndarray, PCA, RobustScaler]:
-    scaled_by = RobustScaler().fit(matrix)
-    scaled = scaled_by.transform(matrix)
-    if weights := config.get('construct_weights'):
-        scaled *= [weights[name] for name in matrix]
-    limit = min(int(config["pca"]["max_components"]), scaled.shape[0], scaled.shape[1])
-    if limit < 2:
-        raise ValueError("At least two PCA dimensions are required for the Mapper lens")
-    probe = PCA(n_components=limit, random_state=int(config["random_seed"])).fit(scaled)
-    cumulative = np.cumsum(probe.explained_variance_ratio_)
-    hits = np.flatnonzero(cumulative >= float(config["pca"]["variance_target"]))
-    dimensions = int(hits[0] + 1) if len(hits) else limit
-    dimensions = max(2, dimensions)
-    pca = PCA(n_components=dimensions, random_state=int(config["random_seed"])
-              ).fit(scaled)
-    return pca.transform(scaled), pca, scaled_by
-
-
-def eps_kdist(data: np.ndarray, k: int = 4, percentile: float = 65) -> float:
-    if len(data) < 2:
-        raise ValueError("At least two patients are required to estimate DBSCAN epsilon")
-    neighbors = min(int(k) + 1, len(data))
-    distances, _ = NearestNeighbors(n_neighbors=neighbors).fit(data).kneighbors(data)
-    eps = float(np.percentile(distances[:, -1], percentile))
-    if not np.isfinite(eps) or eps <= 0:
-        positive = distances[:, -1][distances[:, -1] > 0]
-        if not len(positive):
-            raise ValueError("DBSCAN epsilon is zero; patient embeddings are indistinguishable")
-        eps = float(np.median(positive))
-    return eps
-
-
-def run_mapper(lens: np.ndarray, cluster_space: np.ndarray, config: dict, eps: float) -> dict:
-    try:
-        import kmapper as km
-    except ImportError as exc:
-        raise RuntimeError("kmapper is required for the core Graph analysis") from exc
-    settings = config["mapper"]
-    return km.KeplerMapper(verbose=0).map(
-        lens, cluster_space,
-        cover=km.Cover(n_cubes=int(settings["n_cubes"]),
-                       perc_overlap=float(settings["perc_overlap"])),
-        clusterer=DBSCAN(eps=eps, min_samples=int(settings["min_samples"]),
-                         metric="euclidean"))
-
-
-def branches_from_nerve(graph: dict, n_patients: int, minimum_node_support: int,
-                        minimum_branch_patients: int) -> tuple[np.ndarray, list[list[str]], dict, dict]:
-    nodes = {node: set(map(int, members)) for node, members in graph.get("nodes", {}).items()
-             if len(members) >= minimum_node_support}
-    adjacency = {node: set() for node in nodes}
-    for node, linked in graph.get("links", {}).items():
-        if node not in nodes:
-            continue
-        for other in linked:
-            if other in nodes:
-                adjacency[node].add(other); adjacency[other].add(node)
-    seen, all_components = set(), []
-    for node in nodes:
-        if node in seen:
-            continue
-        stack, component = [node], []
-        while stack:
-            current = stack.pop()
-            if current in seen:
-                continue
-            seen.add(current); component.append(current)
-            stack.extend(adjacency[current] - seen)
-        all_components.append(component)
-    all_components.sort(key=lambda component: (
-        -len(set().union(*(nodes[node] for node in component))),
-        -len(component), min(map(str, component))))
-    retained, discarded_patients, discarded_nodes = [], set(), 0
-    for component in all_components:
-        patients = set().union(*(nodes[x] for x in component))
-        if len(patients) >= minimum_branch_patients:
-            retained.append(component)
-        else:
-            discarded_patients.update(patients); discarded_nodes += len(component)
-    counts = np.zeros((n_patients, len(retained)), dtype=float)
-    for branch, component in enumerate(retained):
-        for node in component:
-            counts[list(nodes[node]), branch] += 1
-    details = {"nodes_before_support_pruning": len(graph.get("nodes", {})),
-               "nodes_after_support_pruning": len(nodes),
-               "discarded_small_component_nodes": discarded_nodes,
-               "discarded_small_component_patients": len(discarded_patients)}
-    return counts, retained, nodes, details
-
-
-def soft_membership(counts: np.ndarray, tau: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    n, branches = counts.shape
-    covered = counts.sum(axis=1) > 0
-    probabilities = np.full((n, branches), np.nan)
-    hard = np.full(n, np.nan)
-    if branches:
-        logits = counts[covered] / float(tau)
-        exp = np.exp(logits - logits.max(axis=1, keepdims=True))
-        probabilities[covered] = exp / exp.sum(axis=1, keepdims=True)
-        covered_probabilities = probabilities[covered]
-        maxima = covered_probabilities.max(axis=1, keepdims=True)
-        unique_maximum = np.isclose(covered_probabilities, maxima, rtol=0, atol=0).sum(axis=1) == 1
-        covered_hard = np.full(len(covered_probabilities), np.nan)
-        covered_hard[unique_maximum] = covered_probabilities[unique_maximum].argmax(axis=1)
-        hard[covered] = covered_hard
-    return probabilities, covered, hard
-
-
-def mapper_communities(graph: dict, nodes: dict[str, set[int]], n_patients: int
-                       ) -> tuple[nx.Graph, list[list[str]], np.ndarray, float]:
-    """Build the retained weighted nerve and detect deterministic communities."""
-    nerve = nx.Graph()
-    nerve.add_nodes_from(nodes)
-    for node, linked in graph.get("links", {}).items():
-        if node not in nodes:
-            continue
-        for other in linked:
-            if other not in nodes or nerve.has_edge(node, other):
-                continue
-            shared = len(nodes[node] & nodes[other])
-            union = len(nodes[node] | nodes[other])
-            jaccard = shared / union if union else 0.0
-            nerve.add_edge(node, other, weight=jaccard,
-                           n_shared_patients=shared, jaccard=jaccard)
-    if not nerve:
-        return nerve, [], np.zeros((n_patients, 0)), np.nan
-    if nerve.number_of_edges() == 0:
-        detected = [{node} for node in nerve.nodes]
-    else:
-        detected = list(nx.community.greedy_modularity_communities(nerve, weight="weight"))
-    detected.sort(key=lambda community: (
-        -len(set().union(*(nodes[node] for node in community))),
-        -len(community), min(map(str, community))))
-    communities = [sorted(community, key=str) for community in detected]
-    counts = np.zeros((n_patients, len(communities)), dtype=float)
-    for community, node_names in enumerate(communities):
-        for node in node_names:
-            counts[list(nodes[node]), community] += 1
-    modularity = (float(nx.community.modularity(nerve, detected, weight="weight"))
-                  if nerve.number_of_edges() else 0.0)
-    return nerve, communities, counts, modularity
-
-
-def bootstrap_stability(raw_matrix: pd.DataFrame, reference_sets: list[set[int]],
-                        config: dict, *, impute=None) -> np.ndarray:
-    """Repeat the complete representation/Mapper/community pipeline."""
-    boot, mapper = config["bootstrap"], config["mapper"]
-    replicates = int(boot["replicates"]); scores = np.zeros(len(reference_sets))
-    if not reference_sets or not replicates:
-        return scores
-    rng = np.random.default_rng(int(config["random_seed"])); n = len(raw_matrix)
-    sample_n = max(2, min(n, int(math.floor(float(boot["patient_fraction"]) * n))))
-    for _ in range(replicates):
-        indices = np.sort(rng.choice(n, size=sample_n, replace=False))
-        sample = raw_matrix.iloc[indices].copy()
-        try:
-            sample = impute(indices) if impute else sample.fillna(sample.median(axis=0))
-        except ValueError:
-            continue
-        scaled = RobustScaler().fit_transform(sample)
-        if weights := config.get('construct_weights'):
-            scaled *= [weights[name] for name in sample]
-        limit = min(int(config["pca"]["max_components"]), *scaled.shape)
-        if limit < 2:
-            continue
-        probe = PCA(n_components=limit, random_state=int(config["random_seed"])).fit(scaled)
-        hits = np.flatnonzero(np.cumsum(probe.explained_variance_ratio_) >= float(config["pca"]["variance_target"]))
-        dimensions = max(2, int(hits[0] + 1) if len(hits) else limit)
-        embedded = PCA(n_components=dimensions, random_state=int(config["random_seed"])).fit_transform(scaled)
-        try:
-            eps = eps_kdist(embedded, int(mapper["eps_k_neighbors"]), float(mapper["eps_percentile"]))
-            graph = run_mapper(embedded[:, :2], embedded, config, eps)
-            _, _, nodes, _ = branches_from_nerve(
-                graph, sample_n, int(mapper["minimum_node_support"]), 0)
-            _, boot_communities, _, _ = mapper_communities(graph, nodes, sample_n)
-        except (ValueError, RuntimeError, ZeroDivisionError):
-            continue
-        sampled_sets = [set(indices[list(set().union(*(nodes[node] for node in community)))])
-                        for community in boot_communities]
-        sampled_indices = set(indices)
-        for community, reference in enumerate(reference_sets):
-            reference = reference & sampled_indices
-            best = max((len(reference & candidate) / len(reference | candidate)
-                        if reference | candidate else 0.0 for candidate in sampled_sets), default=0.0)
-            scores[community] += best >= float(boot["branch_match_jaccard"])
-    return scores / replicates
-
-
-def ari_permutation(community: np.ndarray, pop: np.ndarray, replicates: int,
-                    seed: int) -> tuple[float, float]:
-    if len(community) < 2 or len(np.unique(community)) < 2 or len(np.unique(pop)) < 1:
-        return np.nan, np.nan
-    observed = float(adjusted_rand_score(pop, community))
-    rng = np.random.default_rng(seed)
-    null = np.array([adjusted_rand_score(rng.permutation(pop), community)
-                     for _ in range(replicates)])
-    return observed, float((1 + np.sum(null >= observed)) / (replicates + 1))
-
-
-def community_pop_crosswalk(membership: pd.DataFrame) -> pd.DataFrame:
-    valid = (membership.mapper_covered & ~membership.community_membership_tie
-             & membership.hard_community.notna() & membership.community_supported
-             & membership.baseline_pop.isin(POPS))
-    frame = membership.loc[valid, ["hard_community", "baseline_pop"]]
-    columns = ["hard_community", "baseline_pop", "n_patients", "pct_within_community"]
-    if frame.empty:
-        return pd.DataFrame(columns=columns)
-    table = frame.groupby(["hard_community", "baseline_pop"], observed=True).size().rename("n_patients").reset_index()
-    table["pct_within_community"] = table.n_patients / table.groupby("hard_community").n_patients.transform("sum")
-    return table[columns]
-
-
-def administrative_sensitivity(baseline: pd.DataFrame, membership: pd.DataFrame) -> dict:
-    eligible = membership.loc[
-        membership.community_supported & ~membership.community_membership_tie
-    ].dropna(subset=["hard_community"])
-    if eligible.hard_community.nunique() < 2:
-        return {"status": "not_estimable_single_community"}
-    column = next((candidate for candidate in ADMIN if candidate in baseline), None)
-    if not column:
-        return {"status": "omitted", "reason": "no protocol column available"}
-    frame = eligible[["patient_id", "hard_community"]].merge(
-        baseline[["patient_id", column]], on="patient_id", validate="one_to_one"
-    ).dropna(subset=[column])
-    contingency = pd.crosstab(frame.hard_community, frame[column])
-    if contingency.empty or min(contingency.shape) < 2:
-        value = np.nan
-    else:
-        statistic, _, _, _ = chi2_contingency(contingency)
-        denominator = contingency.to_numpy().sum() * (min(contingency.shape) - 1)
-        value = math.sqrt(statistic / denominator)
-    return {"status": "completed", "protocol_column": column, "cramers_v": value}
-
-
-def community_characterization(baseline: pd.DataFrame, membership: pd.DataFrame,
-                                 features: list[str], lab_names: dict[str, str],
-                                 stability_status: dict[int, str] | None = None) -> pd.DataFrame:
-    extras = [lab_names[key] for key in ("protein_total", "mcv", "bun", "lymphocyte_count") if key in lab_names]
-    columns = list(dict.fromkeys(features + extras))
-    eligible = (membership.mapper_covered & ~membership.community_membership_tie
-                & membership.hard_community.notna() & membership.community_supported)
-    data = membership.loc[eligible,
-                          ["patient_id", "hard_community"]].dropna().merge(
-        baseline[["patient_id", *columns]], on="patient_id", validate="one_to_one")
-    rows = []
-    for community, group in data.groupby("hard_community"):
-        for feature in columns:
-            values = pd.to_numeric(group[feature], errors="coerce").dropna().astype(float)
-            rows.append({"hard_community": int(community),
-                         "community_stability_status": (stability_status or {}).get(
-                             int(community), "not_assessed"),
-                         "feature": feature, "n": len(values),
-                         "median": values.median(), "q1": values.quantile(.25),
-                         "q3": values.quantile(.75), "mean": values.mean(), "sd": values.std()})
-    return pd.DataFrame(rows, columns=["hard_community", "community_stability_status",
-                                       "feature", "n", "median", "q1", "q3", "mean", "sd"])
-
-
-def branch_characterization(baseline: pd.DataFrame, membership: pd.DataFrame,
-                            features: list[str], lab_names: dict[str, str]) -> pd.DataFrame:
-    """Compatibility helper for the historical connected-component output."""
-    compatible = membership.rename(columns={"hard_branch": "hard_community"}).copy()
-    compatible["community_supported"] = compatible["mapper_covered"]
-    compatible["community_membership_tie"] = compatible.hard_community.isna()
-    result = community_characterization(baseline, compatible, features, lab_names)
-    return result.rename(columns={"hard_community": "hard_branch"})
-
-
-def _baseline_covariate(baseline: pd.DataFrame, choices: tuple[str, ...]) -> str | None:
-    return next((column for column in choices if column in baseline), None)
-
-
-def fit_longitudinal_models(master: pd.DataFrame, baseline: pd.DataFrame,
-                            membership: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
-    result_columns = ["outcome", "n_observations", "n_patients", "n_communities", "model",
-                      "interaction_lr", "interaction_df", "interaction_p_value",
-                      "interaction_q_value", "model_status", "error"]
-    eligible_mask = (membership.mapper_covered & ~membership.community_membership_tie
-                     & membership.hard_community.notna() & membership.community_supported)
-    eligible = membership.loc[eligible_mask].copy()
-    n_communities = eligible.hard_community.nunique()
-    if n_communities < 2:
-        rows = [{"outcome": outcome, "n_observations": 0, "n_patients": 0,
-                 "n_communities": int(n_communities), "model": "", "interaction_lr": np.nan,
-                 "interaction_df": np.nan, "interaction_p_value": np.nan,
-                 "interaction_q_value": np.nan, "model_status": "not_estimable_single_community",
-                 "error": ""}
-                for outcome in OUTCOMES]
-        return pd.DataFrame(rows, columns=result_columns), pd.DataFrame(), []
-    assigned = eligible[['patient_id', 'hard_community']].merge(
-        baseline[['patient_id','clinical_anchor_date']].rename(columns={'clinical_anchor_date':'index_date'}),
-        on='patient_id', validate='one_to_one')
-    long = master.merge(assigned, on='patient_id', how='inner', validate='many_to_one')
-    long['time'] = (pd.to_datetime(long.clinical_anchor_date)-pd.to_datetime(long.index_date)).dt.days/365.25
-    long = long.loc[long.time.gt(0)]
-    if 'clinical_visit' in long:
-        long = long.loc[long.clinical_visit.ne(False)]
-    age, sex = _baseline_covariate(baseline, AGES), _baseline_covariate(baseline, SEXES)
-    covars = ["patient_id"] + [x for x in (age, sex) if x]
-    long = long.merge(baseline[covars].rename(columns={age: "baseline_age", sex: "baseline_sex"}), on="patient_id", how="left", validate="many_to_one")
-    rows, plotted = [], []
-    for outcome in OUTCOMES:
-        source_column = _graph_source_column(long, outcome)
-        if source_column is None:
-            rows.append({"outcome": outcome, "n_observations": 0, "n_patients": 0, "n_communities": 0, "model": "", "interaction_lr": np.nan, "interaction_df": np.nan, "interaction_p_value": np.nan, "interaction_q_value": np.nan, "model_status": "outcome_not_available", "error": ""}); continue
-        # Model/output labels remain stable; the integrated master is unchanged.
-        long[outcome] = long[source_column]
-        keep = ["patient_id", "hard_community", "time", outcome] + (["baseline_age"] if age else []) + (["baseline_sex"] if sex else [])
-        data = long[keep].copy()
-        data["time"] = pd.to_numeric(data["time"], errors="coerce")
-        data[outcome] = pd.to_numeric(data[outcome], errors="coerce")
-        if age: data["baseline_age"] = pd.to_numeric(data.baseline_age, errors="coerce")
-        data = data.dropna(); number = data.hard_community.nunique()
-        # Patsy cannot consume pandas' nullable Int64 extension dtype.
-        data["hard_community"] = data["hard_community"].astype(int).astype("category")
-        if sex:
-            data["baseline_sex"] = data["baseline_sex"].astype(str).astype("category")
-        adjustment = (["baseline_age"] if age else []) + (["C(baseline_sex)"] if sex else [])
-        suffix = (" + " + " + ".join(adjustment)) if adjustment else ""
-        rhs_full, rhs_reduced = "C(hard_community) * time" + suffix, "C(hard_community) + time" + suffix
-        row = {"outcome": outcome, "n_observations": len(data), "n_patients": data.patient_id.nunique(), "n_communities": number,
-               "model": f"{outcome} ~ {rhs_full}; random intercept patient", "interaction_lr": np.nan, "interaction_df": np.nan,
-               "interaction_p_value": np.nan, "interaction_q_value": np.nan,
-               "model_status": "insufficient_information", "error": ""}
-        if len(data) >= 10 and data.patient_id.nunique() >= 3 and number >= 2 and data.time.nunique() >= 2:
-            try:
-                full = smf.mixedlm(f"Q('{outcome}') ~ {rhs_full}", data, groups=data.patient_id, re_formula="~1").fit(reml=False, method="lbfgs")
-                reduced = smf.mixedlm(f"Q('{outcome}') ~ {rhs_reduced}", data, groups=data.patient_id, re_formula="~1").fit(reml=False, method="lbfgs")
-                lr = max(0.0, 2 * (full.llf - reduced.llf)); dfree = number - 1
-                row.update(interaction_lr=lr, interaction_df=dfree, interaction_p_value=float(chi2.sf(lr, dfree)), model_status="estimated")
-                if len(plotted) < 3: plotted.append(outcome)
-            except Exception as exc:
-                row["model_status"] = "model_error"
-                row["error"] = f"{type(exc).__name__}: {exc}"
-        rows.append(row)
-    results = pd.DataFrame(rows, columns=result_columns)
-    results["interaction_q_value"] = benjamini_hochberg(results.interaction_p_value)
-    return results, long, plotted
-
-
-def persistent_homology_optional(embedding: np.ndarray, config: dict) -> dict:
-    settings = config["persistent_homology"]
-    if not settings.get("enabled", False):
-        return {"status": "disabled"}
-    try:
-        from ripser import ripser
-    except ImportError as exc:
-        logging.error("Persistent homology enabled but ripser is unavailable: %s", exc)
-        return {"status": "dependency_error", "error": "ripser is required when persistent_homology.enabled is true"}
-    diagram = ripser(embedding, maxdim=1)["dgms"][1]
-    finite = diagram[np.isfinite(diagram).all(axis=1)] if len(diagram) else diagram
-    observed = float(np.sum(finite[:, 1] - finite[:, 0])) if len(finite) else 0.0
-    replicates = int(settings["permutation_replicates"]); rng = np.random.default_rng(int(config["random_seed"]))
-    null = np.empty(replicates)
-    for index in range(replicates):
-        permuted = np.column_stack([rng.permutation(embedding[:, j]) for j in range(embedding.shape[1])])
-        other = ripser(permuted, maxdim=1)["dgms"][1]
-        other = other[np.isfinite(other).all(axis=1)] if len(other) else other
-        null[index] = float(np.sum(other[:, 1] - other[:, 0])) if len(other) else 0.0
-    return {"status": "completed", "analysis_label": "topological sensitivity analysis",
-            "total_h1_persistence": observed,
-            "permutation_p_value": float((1 + np.sum(null >= observed)) / (replicates + 1)),
-            "diagram": diagram, "null": null}
-
-
-def _save(fig, path: Path) -> None:
-    fig.tight_layout(); fig.savefig(path, bbox_inches="tight"); plt.close(fig)
-
-
-def pca_interpretation_tables(pca: PCA, features: list[str],
-                              families: dict[str, str]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Create interpretable tables from the already fitted PCA (without refitting)."""
-    loadings = pd.DataFrame({"feature": features,
-                             "family": [families[feature] for feature in features]})
-    top_rows = []
-    for index, component in enumerate(pca.components_, 1):
-        pc = f"PC{index}"
-        loadings[f"{pc}_loading"] = component
-        loadings[f"abs_{pc}_loading"] = np.abs(component)
-        for direction, indices in (
-                ("positive", np.argsort(component)[::-1][:10]),
-                ("negative", np.argsort(component)[:10])):
-            for rank, feature_index in enumerate(indices, 1):
-                value = float(component[feature_index])
-                top_rows.append({"PC": pc, "rank": rank,
-                                 "feature": features[feature_index],
-                                 "family": families[features[feature_index]],
-                                 "loading": value, "abs_loading": abs(value),
-                                 "direction": direction})
-    ratios = pca.explained_variance_ratio_
-    variance = pd.DataFrame({"PC": [f"PC{i}" for i in range(1, len(ratios) + 1)],
-                             "explained_variance_ratio": ratios,
-                             "cumulative_variance": np.cumsum(ratios)})
-    return loadings, pd.DataFrame(top_rows), variance
-
-
-def make_figures(embedding: np.ndarray, membership: pd.DataFrame, nerve: nx.Graph,
-                 nodes: dict, node_to_community: dict[str, int], stability: np.ndarray,
-                 stable_threshold: float,
-                 longitudinal: pd.DataFrame, models: pd.DataFrame, plotted: list[str],
-                 t4: dict, figure_dir: Path) -> None:
-    hard = membership.hard_community.to_numpy(dtype=float, na_value=np.nan)
-    unambiguous = membership.mapper_covered.to_numpy() & ~membership.community_membership_tie.to_numpy()
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
-    axes[0].scatter(embedding[~unambiguous, 0], embedding[~unambiguous, 1], c="#BBBBBB", s=20, label="not covered / ambiguous")
-    for community in sorted(set(node_to_community.values())):
-        mask = unambiguous & (hard == community)
-        axes[0].scatter(embedding[mask, 0], embedding[mask, 1], s=24, color=COLORS[community % len(COLORS)], label=f"community {community}")
-    axes[0].set(xlabel="PC1", ylabel="PC2", title="A · Baseline patient embedding"); axes[0].legend(frameon=False, fontsize=8)
-    centers = {node: embedding[list(members), :2].mean(axis=0) for node, members in nodes.items()}
-    for node, other, attrs in nerve.edges(data=True):
-        axes[1].plot(*zip(centers[node], centers[other]), color="#999999", lw=.5 + 4 * attrs["jaccard"], zorder=1)
-    for node, center in centers.items():
-        community = node_to_community[node]
-        axes[1].scatter(*center, s=30 + 7 * len(nodes[node]), color=COLORS[community % len(COLORS)], edgecolor="white", zorder=2)
-    axes[1].set(xlabel="PC1", ylabel="PC2", title=f"B · Mapper nerve ({len(nodes)} retained nodes)")
-    components = nx.number_connected_components(nerve) if len(nerve) else 0
-    fig.suptitle("Multimodal baseline patient representation and Mapper communities\n"
-                 f"{components} connected component{'s' if components != 1 else ''} · "
-                 f"{len(stability)} candidate communities", fontweight="bold")
-    _save(fig, figure_dir / "01_graph_embedding_mapper.png")
-
-    fig, ax = plt.subplots(figsize=(6, 4)); x = np.arange(len(stability))
-    ax.bar(x, stability, color=[COLORS[i % len(COLORS)] for i in x]); ax.axhline(stable_threshold, color="#333", ls="--")
-    for index, value in enumerate(stability):
-        status = "stable" if value >= stable_threshold else "provisional"
-        ax.text(index, min(value + .035, .97), status, ha="center", va="bottom", fontsize=9)
-    ax.set(xticks=x, xticklabels=[f"community {i}" for i in x], ylim=(0, 1), ylabel="Bootstrap stability", title="Mapper community stability (Jaccard matching)")
-    _save(fig, figure_dir / "02_graph_community_stability.png")
-
-    pi_cols = [column for column in membership if column.startswith("pi_community_")]
-    shown = membership.loc[membership.mapper_covered & ~membership.community_membership_tie].copy()
-    order = shown.sort_values(["hard_community", "max_community_membership"], ascending=[True, False]).index
-    fig, ax = plt.subplots(figsize=(8, max(2.8, .45 * len(pi_cols))))
-    if pi_cols and len(order):
-        im = ax.imshow(membership.loc[order, pi_cols].to_numpy().T, aspect="auto", cmap="viridis", vmin=0, vmax=1); fig.colorbar(im, ax=ax, label="π community")
-    ax.set(yticks=np.arange(len(pi_cols)), yticklabels=pi_cols,
-           xlabel="Unambiguous covered patients (ordered)",
-           title=f"Soft Mapper community membership\nN unambiguous = {len(shown)} / "
-                 f"N Mapper-covered = {int(membership.mapper_covered.sum())}")
-    _save(fig, figure_dir / "03_graph_soft_membership.png")
-
-    fig, axes = plt.subplots(1, max(1, len(plotted)), figsize=(4.7 * max(1, len(plotted)), 4), squeeze=False)
-    if not plotted: axes[0, 0].text(.5, .5, "No longitudinal outcome was estimable", ha="center", va="center"); axes[0, 0].set_axis_off()
-    for ax, outcome in zip(axes[0], plotted):
-        data = longitudinal[["hard_community", "time", outcome]].copy(); data[outcome] = pd.to_numeric(data[outcome], errors="coerce"); data = data.dropna(); data["time_bin"] = data.time.round(1)
-        for community, group in data.groupby("hard_community"):
-            summary = group.groupby("time_bin")[outcome].agg(["mean", "sem"]); color = COLORS[int(community) % len(COLORS)]
-            ax.plot(summary.index, summary["mean"], "-o", ms=3, color=color, label=f"community {int(community)}"); ax.fill_between(summary.index.to_numpy(float), (summary["mean"]-summary["sem"].fillna(0)).to_numpy(float), (summary["mean"]+summary["sem"].fillna(0)).to_numpy(float), alpha=.15, color=color)
-        row = models.loc[models.outcome.eq(outcome)].iloc[0]; ax.set(xlabel="Years since clinical baseline", ylabel=outcome, title=f"{outcome}\ncommunity×time p={row.interaction_p_value:.3g}, q={row.interaction_q_value:.3g}"); ax.legend(frameon=False, fontsize=8)
-    fig.suptitle("Longitudinal outcomes after baseline community assignment", fontweight="bold"); _save(fig, figure_dir / "05_graph_community_trajectories.png")
-
-    if t4.get("status") == "completed":
-        diagram, null = t4["diagram"], t4["null"]; finite = diagram[np.isfinite(diagram).all(axis=1)] if len(diagram) else diagram
-        fig, axes = plt.subplots(1, 2, figsize=(9.5, 4))
-        if len(finite): axes[0].scatter(finite[:, 0], finite[:, 1], color=COLORS[0]); limit=max(float(finite.max()), 1e-6)
-        else: limit=1.0
-        axes[0].plot([0, limit], [0, limit], "--", color="#999"); axes[0].set(xlabel="Birth", ylabel="Death", title="H1 persistence diagram")
-        axes[1].hist(null, bins=30, color="#BBBBBB"); axes[1].axvline(t4["total_h1_persistence"], color=COLORS[1], lw=2); axes[1].set(xlabel="Total H1 persistence under column permutation", ylabel="Frequency", title=f"Observed={t4['total_h1_persistence']:.3g}; p={t4['permutation_p_value']:.3g}")
-        fig.suptitle("Topological sensitivity analysis", fontweight="bold"); _save(fig, figure_dir / "06_graph_persistent_homology.png")
-
 def _configure_logging(path: Path) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.FileHandler(path, mode="w"), logging.StreamHandler()])
@@ -902,8 +140,8 @@ def _run(args: argparse.Namespace, dirs) -> None:
     config = quick_config(load_config(args.config), args)
     logging.info("Integrated input: %s", args.integrated)
     from src.studies.graph._baseline_preparation import read_preparation
-    from src.studies.graph.stage02.s02_feature_registry import clinical_registry, construct_weights
-    from src.studies.graph.stage02.s02_reconstruction_data import typed_panel, complete_i0
+    from src._internal.studies.graph.stage02.s02_feature_registry import clinical_registry, construct_weights
+    from src._internal.studies.graph.stage02.s02_reconstruction_data import typed_panel, complete_i0
 
     prep = read_preparation(args.integrated, ROOT/'src/studies/graph/configs/graph_s4_lab_group_map.csv',
                             config.get('feature_metadata'))

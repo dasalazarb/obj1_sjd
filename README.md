@@ -27,6 +27,8 @@ Component guides cover the [Block A study map](docs/block_A/story_map.md),
 [Longitudinal Graph](docs/studies/longitudinal_graph/IMPLEMENTATION_NOTES.md).
 The [structural cleanup notes](docs/limpieza_estructural.md) record output
 paths, archived tests, and the contracts for frozen evidence.
+The [modularization notes](docs/modularizacion.md) map the private packages,
+entrypoints, and verification.
 
 The [interactive baseline and follow-up explorer](docs/reports/baseline/README.md)
 uses the published Step 11, Step 12 and Step 01 descriptive artifacts.
@@ -169,10 +171,10 @@ validation does not establish real-cohort or institutional closure.
 - `outputs/`: generated results
 
 Block A commands live in `src/block_A/`. Their helper modules live in
-`src/block_A/_internal/`, with one directory per owning command. Each directory
+`src/_internal/block_A/`, with one directory per owning command. Each directory
 uses the script's filename stem with a leading underscore so Python can import it.
 For example, `13_disease_activity_progression.py` uses
-`_internal/_13_disease_activity_progression/`.
+`src/_internal/block_A/_13_disease_activity_progression/`.
 
 ## Important note
 

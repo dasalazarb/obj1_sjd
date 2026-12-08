@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 import re
 
-from .effective_values import EFFECTIVE, RULE as EFFECTIVE_CONTRACT
-from .settings import MODULE, ROOT, digest, file_hash, merge, pipeline_config, read_yaml, write_json
+from src._internal.semantic_harmonization.effective_values import EFFECTIVE, RULE as EFFECTIVE_CONTRACT
+from src._internal.semantic_harmonization.settings import MODULE, ROOT, digest, file_hash, merge, pipeline_config, read_yaml, write_json
 
 SOURCE_MANIFEST = "candidate_source_manifest.json"
 RUN_MANIFEST = "run_manifest.json"

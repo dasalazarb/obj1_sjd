@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.studies.pharma.stage05 import (
+from src._internal.studies.pharma._05_pharma_deck_evidence import (
     absolute_risk, biomarker_correlations, clinical_profiles, contracts, eligibility, patient_trajectories,
     progression, quality_control, specimen_feasibility, transition_mechanisms, treatment_context,
 )

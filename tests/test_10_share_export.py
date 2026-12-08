@@ -1,7 +1,7 @@
 """Privacy and ordering regressions for the Step-10 share candidate."""
 import pandas as pd
 
-from src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_share import (
+from src._internal.block_A._10_build_integrated_longitudinal_dataset.step10_share import (
     SHARE_DROP_COLUMNS, build_share_dataset, harmonize_interval_names,
     organize_analytic_columns,
 )

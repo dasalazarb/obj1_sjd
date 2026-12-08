@@ -5,12 +5,12 @@ import numpy as np
 import pandas as pd
 import pytest
 from src.studies.graph import _pipeline as pipe
-from src.studies.graph.stage03.s03_construct_validation import feature_roles, assert_independent
-from src.studies.graph.stage03.s03_characterization import characterization_tables, statistical_role_gates, characterization_qc
-from src.studies.graph.stage03.s03_profiles import profile_tables
-from src.studies.graph.stage03.s03_incremental_value import incremental_models
-from src.studies.graph.stage03.s03_uncertainty import discovery_sensitivity
-from src.studies.graph.stage03.s03_reporting import characterization_figures, safe_characterization_panels
+from src._internal.studies.graph.stage03.s03_construct_validation import feature_roles, assert_independent
+from src._internal.studies.graph.stage03.s03_characterization import characterization_tables, statistical_role_gates, characterization_qc
+from src._internal.studies.graph.stage03.s03_profiles import profile_tables
+from src._internal.studies.graph.stage03.s03_incremental_value import incremental_models
+from src._internal.studies.graph.stage03.s03_uncertainty import discovery_sensitivity
+from src._internal.studies.graph.stage03.s03_reporting import characterization_figures, safe_characterization_panels
 
 
 def approve_synthetic(config, source, representation='R0'):
@@ -334,7 +334,7 @@ def test_boolean_summaries_preserve_frozen_tiers_memberships_and_figure_privacy(
 
 
 # Presentation tests below use only invented source values and frozen labels.
-from src.studies.graph.stage03.s03_figure_qc import (
+from src._internal.studies.graph.stage03.s03_figure_qc import (
     evaluate_characterization_panel, select_n2_sources, figure_qc, validate_figure_policy)
 
 
@@ -458,7 +458,7 @@ def test_n2_laboratory_text_never_gets_arbitrary_standardization(values,expected
 
 
 def test_all_withheld_figures_metadata_qc_and_no_rendered_values(tmp_path,monkeypatch):
-    import src.studies.graph.stage03.s03_reporting as reporting
+    import src._internal.studies.graph.stage03.s03_reporting as reporting
     cfg,baseline,membership,meta,roles=presentation_fixture()
     membership['community_id']=np.tile([0]*55+[1]*5,2)
     # No genuine patient data or clinical approval exists in this test.
@@ -540,7 +540,7 @@ def test_restricted_figure_route_is_disabled_and_fails_closed(variant):
 
 
 def test_availability_names_visible_comparators_when_r0_r2_are_withheld(tmp_path,monkeypatch):
-    import src.studies.graph.stage03.s03_reporting as reporting
+    import src._internal.studies.graph.stage03.s03_reporting as reporting
     cfg,baseline,membership,meta,roles=presentation_fixture()
     raw=presentation_matrix(baseline,membership,roles,meta,cfg)
     comparator=raw.loc[raw.representation_id.eq('R0')].assign(representation_id='R1')
@@ -561,7 +561,7 @@ def test_availability_names_visible_comparators_when_r0_r2_are_withheld(tmp_path
 
 
 def test_historical_clinical_figures_and_qc_cannot_reintroduce_withheld_rows(tmp_path):
-    from src.studies.graph.stage03.s03_reporting import figures
+    from src._internal.studies.graph.stage03.s03_reporting import figures
     cfg,baseline,membership,meta,roles=presentation_fixture()
     membership['community_id']=np.tile([0]*56+[1]*4,2)
     raw=presentation_matrix(baseline,membership,roles,meta,cfg)
@@ -588,7 +588,7 @@ def test_historical_clinical_figures_and_qc_cannot_reintroduce_withheld_rows(tmp
 
 
 def test_binary_history_uses_typed_tier_panel_and_metadata_counts_are_checked(tmp_path):
-    from src.studies.graph.stage03.s03_reporting import figures
+    from src._internal.studies.graph.stage03.s03_reporting import figures
     cfg,baseline,membership,meta,roles=presentation_fixture()
     baseline['unused']=[1,0]*30
     roles.loc[roles.source_column.eq('unused'),'type']='binary'

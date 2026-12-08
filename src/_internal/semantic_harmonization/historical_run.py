@@ -1,0 +1,444 @@
+"""Historical harmonization runs and their staged artifacts."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from time import monotonic
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+from src._internal.semantic_harmonization.analytic_representation import (
+    materialize,
+    write_readiness,
+)
+from src._internal.semantic_harmonization.application import (
+    apply,
+    validate_original,
+    write_parquet,
+)
+from src._internal.semantic_harmonization.effective_values import build_effective, EFFECTIVE
+from src._internal.semantic_harmonization.inference import (
+    apply_extraction,
+    empty_extraction,
+    EvidenceError,
+    extract_batch,
+    force_offline,
+    InferenceUnavailable,
+    LocalModel,
+    profile,
+    routing,
+    skipped_smoke,
+    smoke_cases,
+    validate_extraction,
+    validate_profile,
+)
+from src._internal.semantic_harmonization.inference_audit import (
+    SMOKE_AUDIT,
+    SMOKE_SUMMARY,
+    summarize_inference,
+    TRANSIENT,
+)
+from src._internal.semantic_harmonization.inventory import inventory
+from src._internal.semantic_harmonization.semantic_facts import (
+    canonical,
+    from_storage,
+    parse_mapping,
+    verify_contract,
+)
+from src._internal.semantic_harmonization.rag import documents, KnowledgeIndex
+from src._internal.semantic_harmonization.report_sources import file_manifest
+from src._internal.semantic_harmonization.resources import verify, vocabularies
+from src._internal.semantic_harmonization.schemas import (
+    DICTIONARY,
+    Extraction,
+    EXTRACTIONS,
+    FACTS,
+    IDENTITY,
+    INVENTORY,
+    LINEAGE,
+    ROUTES,
+    SEGMENTS,
+    SEMANTIC,
+    Semantic,
+    SemanticFact,
+    SemanticSegment,
+    TRACE,
+)
+from src._internal.semantic_harmonization.settings import digest, file_hash, serialize, write_json
+from src.semantic_harmonization.study_input import EFFECTIVE_PUBLICATION, write_source_manifest
+from src._internal.semantic_harmonization.table_exports import export_csv, pair_directory
+from src._internal.semantic_harmonization.validation import summarize, validate_mappings
+from .run_identity import build_identity, completed, inputs_for, now
+
+
+def run(cfg: dict, *, encoder=None, model_factory=LocalModel, resource_verify=None) -> tuple[Path, Path]:
+    """Legacy sealed-run builder for historical audits and regression tests; not the operational CLI."""
+    os.umask(0o077)
+    force_offline()
+    start = now()
+    clock = monotonic()
+    paths = cfg["paths"]
+    hashes = inputs_for(cfg)
+    resources = verify(cfg, require_inference=False) if resource_verify is None else resource_verify(cfg)
+    identity = build_identity(cfg, resources, hashes)
+    run_id = digest(identity)
+    out_root, analytic_root = Path(paths.get("historical_output", paths["output"])), Path(paths["analytic"])
+    out_final, analytic_final = out_root / run_id, analytic_root / run_id
+    out_root.mkdir(parents=True, exist_ok=True)
+    analytic_root.mkdir(parents=True, exist_ok=True)
+    sessions = out_root / ".staging"
+    sessions.mkdir(exist_ok=True)
+    with (sessions / ".pipeline.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if inputs_for(cfg) != hashes:
+            raise ValueError("Source content changed while waiting for the staging lock")
+        if out_final.exists():
+            completed(out_final, analytic_final, identity)
+            return analytic_final, out_final
+        resume = sessions / run_id
+        resume.mkdir(exist_ok=True)
+        with (resume / "progress.log").open("a", buffering=1) as log:
+            def stage(name: str) -> None:
+                log.write(f"{now()} {name}\n")
+
+            stage("01 inventory")
+            original = pq.read_table(paths["integrated"])
+            master = original.to_pandas()
+            context = pd.read_parquet(paths["context"]) if "context" in hashes else None
+            source = pq.read_table(paths["source_events"]) if "source_events" in hashes else None
+            inventory_paths = [resume / name for name in ("unique_values.parquet", "row_lineage.parquet", "variable_inventory.csv")]
+            inventory_state = resume / "inventory_checkpoint.json"
+            if inventory_state.exists() and all(p.is_file() for p in inventory_paths) and json.loads(inventory_state.read_text()) == {p.name: file_hash(p) for p in inventory_paths}:
+                pairs = pq.read_table(inventory_paths[0], schema=INVENTORY).to_pylist()
+                lineage = pq.read_table(inventory_paths[1], schema=LINEAGE).to_pylist()
+                variables = pd.read_csv(inventory_paths[2]).astype(object).where(lambda df: df.notna(), None).to_dict("records")
+            else:
+                pairs, lineage, variables = inventory(
+                    master, context, source.to_pandas() if source is not None else None, hashes, cfg,
+                    arrow_episode=original, arrow_source=source)
+                write_parquet(inventory_paths[0], pairs, INVENTORY)
+                write_parquet(inventory_paths[1], lineage, LINEAGE)
+                pd.DataFrame(variables).to_csv(inventory_paths[2], index=False)
+                write_json(inventory_state, {p.name: file_hash(p) for p in inventory_paths})
+
+            stage("02 knowledge")
+            docs = documents(cfg, resources)
+            stage("03 deterministic parsing")
+            parsed_schema = pa.schema([*IDENTITY, *SEMANTIC])
+            deterministic_path = resume / "deterministic_results.parquet"
+            segments_path = resume / "semantic_segments.parquet"
+            deterministic_facts_path = resume / "deterministic_facts.parquet"
+            deterministic_state = resume / "deterministic_checkpoint.json"
+            artifacts = [deterministic_path, segments_path, deterministic_facts_path]
+            vocab = vocabularies(resources)
+            if (deterministic_state.is_file() and all(p.is_file() for p in artifacts)
+                    and json.loads(deterministic_state.read_text()) == {p.name: file_hash(p) for p in artifacts}):
+                deterministic = {row["mapping_id"]: Semantic.model_validate({f: row[f] for f in SEMANTIC.names})
+                                 for row in pq.read_table(deterministic_path).to_pylist()}
+                segments = [SemanticSegment.model_validate(row) for row in pq.read_table(segments_path).to_pylist()]
+                m1_facts = [from_storage(row) for row in pq.read_table(deterministic_facts_path).to_pylist()]
+            else:
+                deterministic, segments, m1_facts = {}, [], []
+                for row in pairs:
+                    parsed, parts, facts = parse_mapping(row, cfg, vocab)
+                    deterministic[row["mapping_id"]] = parsed
+                    segments.extend(parts)
+                    m1_facts.extend(facts)
+                write_parquet(deterministic_path, [dict(row, **deterministic[row["mapping_id"]].model_dump())
+                                                  for row in pairs], parsed_schema)
+                write_parquet(segments_path, [item.model_dump() for item in segments], SEGMENTS)
+                write_parquet(deterministic_facts_path, [item.storage() for item in m1_facts], FACTS)
+                write_json(deterministic_state, {p.name: file_hash(p) for p in artifacts})
+            verify_contract(pairs, segments, m1_facts)
+            parts_by_mapping, facts_by_mapping = defaultdict(list), defaultdict(list)
+            for part in segments:
+                parts_by_mapping[part.mapping_id].append(part)
+            for fact in m1_facts:
+                facts_by_mapping[fact.mapping_id].append(fact)
+            routes = {}
+            for row in pairs:
+                key = row["mapping_id"]
+                routes[key] = routing(row, deterministic[key], parts_by_mapping[key], facts_by_mapping[key])
+            pending = [dict(row, _residual_segment_ids=routes[row["mapping_id"]]["residual_segment_ids"])
+                       for row in pairs if routes[row["mapping_id"]]["send"]]
+            pending_by_id = {row["mapping_id"]: row for row in pending}
+            stage(f"03 deterministic counts mappings={len(pairs)} segments={len(segments)} facts={len(m1_facts)} residual={len(pending)}")
+            mode = identity["inference_mode"]
+            model_resource = identity["resources"]["gpt_oss"]
+            can_extract = mode == "auto" and model_resource["status"] == "available"
+            stage("04 compatible retrieval")
+            retrieved, knowledge = {}, {"status": "not_used"}
+            if pending and can_extract:
+                index = KnowledgeIndex(cfg, resources, docs, Path(paths["knowledge_dir"]) / "knowledge_index", encoder)
+                index.measure([row["concept"].replace("_", " ") for row in pending])
+                retrieved = {row["mapping_id"]: index.retrieve(row) for row in pending}
+                knowledge = json.loads((index.path / "manifest.json").read_text())
+            stage("05 residual extraction and revalidation")
+            cache = resume / "extractions"
+            cache.mkdir(exist_ok=True)
+            outputs, missing, checkpoints = {}, [], set()
+
+            def revalidate(item, row):
+                key = row["mapping_id"]
+                if item["mapping_id"] != key or item["status"] != "validated":
+                    raise ValueError("Invalid extraction cache record")
+                if profile(row) == "finding":
+                    if item["facts"]:
+                        raise ValueError("Finding cache record contains profile facts")
+                    validate_extraction(serialize({"findings": item["findings"]}), row, retrieved[key])
+                    return item
+                if item["findings"]:
+                    raise ValueError("Profile cache record contains narrative findings")
+                facts = [SemanticFact.model_validate(fact) for fact in item["facts"]]
+                proposals = [{field: getattr(fact, field) for field in
+                              ("segment_id", "start", "end", "quote", "document_ids")} |
+                             {"payload": fact.payload.model_dump()} for fact in facts]
+                validated = validate_profile(serialize({"candidates": proposals}), row, retrieved[key], cfg, vocab)
+                return dict(item, facts=[fact.model_dump() for fact in validated])
+
+            for row in pending:
+                key = row["mapping_id"]
+                target = cache / (key + ".json")
+                if can_extract and target.is_file():
+                    try:
+                        outputs[key] = revalidate(json.loads(target.read_text()), row)
+                    except (OSError, KeyError, TypeError, ValueError):
+                        stage("05 ignored an invalid extraction checkpoint")
+                    else:
+                        checkpoints.add(key)
+                        continue
+                missing.append(row)
+            model = None
+            smoke = skipped_smoke("inference_disabled" if mode == "disabled" else "no_residual_inference")
+            if mode == "auto" and missing and not can_extract:
+                smoke = skipped_smoke("inference_runtime_error", status="disabled")
+            if can_extract and missing:
+                stage("05 GPT-OSS GPU smoke and extraction")
+                fixtures = smoke_cases(cfg)
+                try:
+                    model = model_factory(cfg)
+                except InferenceUnavailable:
+                    smoke = skipped_smoke("inference_runtime_error", status="disabled")
+                    print("GPT-OSS smoke phase=initialization reason=inference_runtime_error", flush=True)
+                else:
+                    smoke = model.smoke(fixtures)
+            model_initialized = model is not None
+            engine_available = smoke.model_available
+            enabled = {name for name, result in smoke.profiles.items() if result.status == "passed"}
+            groups = defaultdict(list)
+            for row in missing:
+                key = row["mapping_id"]
+                result = smoke.profiles[profile(row)]
+                if mode == "disabled":
+                    outputs[key] = empty_extraction(row, "not_run", "inference_disabled")
+                elif result.status == "disabled" and (engine_available or result.reason_code != "inference_runtime_error"):
+                    outputs[key] = empty_extraction(row, "profile_disabled", result.reason_code)
+                elif not engine_available:
+                    outputs[key] = empty_extraction(row, "model_unavailable", "inference_runtime_error")
+                elif result.status == "passed":
+                    groups[result.profile].append(row)
+                else:
+                    raise ValueError("An eligible extraction lacks a smoke outcome")
+            size = cfg["model"]["batch_size"]
+            sent = set()
+            for group in groups.values():
+                for first in range(0, len(group), size):
+                    batch = group[first:first + size]
+                    results = None
+                    if engine_available:
+                        sent.update(row["mapping_id"] for row in batch)
+                        try:
+                            results = extract_batch(model, batch, retrieved, cfg["model"]["max_validation_retries"],
+                                                    cfg=cfg, vocab=vocab)
+                        except InferenceUnavailable:
+                            engine_available = False
+                            stage("05 optional inference stopped: inference_runtime_error")
+                    if results is None:
+                        results = [empty_extraction(row, "model_unavailable", "inference_runtime_error") for row in batch]
+                    for row, result in zip(batch, results, strict=True):
+                        key = row["mapping_id"]
+                        if result["mapping_id"] != key:
+                            raise ValueError("Extraction result mapping differs from the submitted mapping")
+                        if result["status"] == "context_limit":
+                            sent.discard(key)
+                        if result["status"] == "validated" and (result["findings"] or result["facts"]):
+                            write_json(cache / (key + ".json"), result)
+                        outputs[key] = result
+            if outputs.keys() != pending_by_id.keys():
+                raise ValueError("Residual extraction audit does not cover every routed mapping")
+            stage("06 mapping validation")
+            final = {key: value.model_copy(deep=True) for key, value in deterministic.items()}
+            dictionary, final_facts, added_counts = [], list(m1_facts), Counter()
+            for row in pairs:
+                key = row["mapping_id"]
+                semantic = final[key]
+                added = []
+                if key in outputs:
+                    item = outputs[key]
+                    item["contribution_status"] = item["status"]
+                    if item["status"] == "validated":
+                        try:
+                            if profile(row) == "finding":
+                                added = apply_extraction(semantic, Extraction.model_validate({"findings": item["findings"]}),
+                                                         pending_by_id[key], cfg["prompts"]["version"])
+                            else:
+                                existing = {canonical(fact) for fact in facts_by_mapping[key]}
+                                added = []
+                                for candidate in map(SemanticFact.model_validate, item["facts"]):
+                                    meaning = canonical(candidate)
+                                    if meaning not in existing:
+                                        existing.add(meaning)
+                                        added.append(candidate)
+                        except EvidenceError:
+                            added = []
+                            item["contribution_status"] = "conflict"
+                        else:
+                            final_facts.extend(added)
+                            added_counts[key] = len(added)
+                            item["contribution_status"] = ("added" if added else "duplicate"
+                                                           if item["findings"] or item["facts"] else "empty")
+                    elif semantic.strategy == "unchanged":
+                        semantic.interpretation_note = {
+                            "context_limit": "Full narrative exceeds the model context budget.",
+                            "profile_disabled": "The profile did not pass smoke validation.",
+                            "model_unavailable": "The local inference engine was unavailable.",
+                            "not_run": "Model inference was disabled by configuration.",
+                        }.get(item["status"], "Model extraction did not pass evidence or schema validation.")
+                dictionary.append(dict(row, **semantic.model_dump(), knowledge_doc_ids=[item["doc_id"] for item in retrieved.get(key, [])]))
+            validate_mappings(dictionary, lineage, variables, len(master))
+            verify_contract(pairs, segments, final_facts)
+
+            failures = {key: item["status"] for key, item in outputs.items() if item["status"] in TRANSIENT}
+            degraded = any(result.status == "disabled" for result in smoke.profiles.values()) or bool(failures)
+            if degraded:
+                # Keep a recoverable run from permanently occupying the normal
+                # identity. An unchanged degraded outcome can still be reused.
+                identity["inference_degradation"] = digest({
+                    "smoke": smoke.audit, "failures": failures,
+                    "profiles": {name: result.status for name, result in smoke.profiles.items()},
+                    "added_facts": sorted(fact.fact_id for fact in final_facts[len(m1_facts):]),
+                })
+                run_id = digest(identity)
+                out_final, analytic_final = out_root / run_id, analytic_root / run_id
+                if out_final.exists():
+                    completed(out_final, analytic_final, identity)
+                    shutil.rmtree(resume)
+                    return analytic_final, out_final
+
+            with tempfile.TemporaryDirectory(dir=analytic_root, prefix=".effective-") as analytic_temp, \
+                 tempfile.TemporaryDirectory(dir=out_root, prefix=".qc-") as out_temp:
+                analytic, out = Path(analytic_temp), Path(out_temp)
+                for artifact in (*inventory_paths, *artifacts):
+                    shutil.copyfile(artifact, out / artifact.name)
+                (out / "knowledge_documents.jsonl").write_text("".join(serialize(row) + "\n" for row in docs))
+                write_json(out / "knowledge_index_manifest.json", knowledge)
+                write_json(out / "resources_manifest.json", resources)
+                trace = [dict(item, mapping_id=key) for key, items in retrieved.items() for item in items]
+                write_parquet(out / "retrieval_trace.parquet", trace, TRACE)
+                write_parquet(out / "llm_extractions.parquet", [
+                    dict(item, facts=[SemanticFact.model_validate(fact).storage() for fact in item["facts"]],
+                         revalidated_checkpoint=key in checkpoints)
+                    for key, item in outputs.items()], EXTRACTIONS)
+                write_parquet(out / "semantic_facts.parquet", [fact.storage() for fact in final_facts], FACTS)
+                write_parquet(out / "semantic_dictionary.parquet", dictionary, DICTIONARY)
+                with (out / "semantic_dictionary.jsonl").open("w") as stream:
+                    for row in dictionary:
+                        stream.write(serialize(row) + "\n")
+
+                write_parquet(out / "mapping_routing.parquet", [
+                    dict(route, mapping_id=key, extraction_status=outputs.get(key, {}).get("status"),
+                         contribution_status=outputs.get(key, {}).get("contribution_status"),
+                         extraction_reason_code=outputs.get(key, {}).get("reason_code"))
+                    for key, route in routes.items()
+                ], ROUTES)
+
+                stage("07 materialize typed observations")
+                _, _, observations = apply(original, source, lineage, dictionary, analytic, final_facts,
+                                           project_wide=False)
+                if context is not None:
+                    context_table = pq.read_table(paths["context"])
+                    context_path = analytic / "10_integrated_longitudinal_context_harmonized.parquet"
+                    pq.write_table(context_table, context_path)
+                    validate_original(context_table, pq.read_table(context_path))
+                representation, entries, temporal, baseline_counts = materialize(
+                    analytic, out, master, observations, final_facts, [], variables)
+                write_readiness(out, entries, temporal, baseline_counts)
+
+                stage("08 effective values and Arrow validation")
+                effective = build_effective(
+                    original, source, lineage, dictionary, final_facts, segments, cfg, run_id, analytic, out,
+                    outputs=outputs, routes=routes)
+                summary = summarize(master, variables, dictionary, observations, list(outputs.values()), [])
+                summary["technical_integrity"] = "passed"
+                summary["effective_values"] = effective
+                summary["analytic_representation"] = representation
+                summary["comparison"] = identity["comparison"]
+                audit_batches = pq.ParquetFile(out / "effective_value_audit.parquet").iter_batches(
+                    columns=["mapping_id", "effective_origin", "source_grain", "occurrences"])
+                profile_summary = summarize_inference(
+                    smoke, pending, outputs, checkpoints, sent, lineage,
+                    (row for batch in audit_batches for row in batch.to_pylist()), added_counts)
+                inference_tables = {}
+                for name, rows, schema in (("inference_smoke_audit", smoke.audit, SMOKE_AUDIT),
+                                           ("inference_profile_summary", profile_summary, SMOKE_SUMMARY)):
+                    path = out / f"{name}.parquet"
+                    write_parquet(path, rows, schema)
+                    export_csv(path)
+                    sidecar = path.with_suffix(".csv.schema.json")
+                    inference_tables[name] = json.loads(sidecar.read_text())["sha256"] | {sidecar.name: file_hash(sidecar)}
+                summary["inference"] = {"mode": mode, "model_initialized": model_initialized,
+                                        "model_available": engine_available,
+                                        "status": "degraded" if degraded else "available" if enabled else "not_run",
+                                        "revalidated_checkpoint_mappings": len(checkpoints),
+                                        "fresh_residual_mappings": len(missing),
+                                        "profile_summary": {row["profile"]: row for row in profile_summary},
+                                        "artifacts": inference_tables}
+                write_json(out / "validation_summary.json", summary)
+
+                stage("09 verify paired exports and seal manifests")
+                pair_directory(analytic)
+                pair_directory(out)
+                if inputs_for(cfg) != hashes:
+                    raise ValueError("Source inputs changed before publication")
+                revision = subprocess.run(["git", "-C", paths["obj1_root"], "rev-parse", "HEAD"], capture_output=True, text=True)
+                manifest = dict(run_id=run_id, started_at=start, commit=revision.stdout.strip() or None,
+                                schema_version=cfg["schema_version"], inputs=hashes,
+                                input_paths={name: paths[name] for name in hashes}, model=model_resource,
+                                prompt={"version": cfg["prompts"]["version"], "sha256": digest(cfg["prompts"])},
+                                identity=identity, patients=summary["patients"], episodes=len(master), columns=len(master.columns))
+                write_source_manifest(out, analytic, run_id, hashes, publication=EFFECTIVE_PUBLICATION)
+                stage("validated and ready to publish")
+                (out / "logs").mkdir()
+                shutil.copyfile(resume / "progress.log", out / "logs" / "pipeline.log")
+                analytic_hashes = file_manifest(analytic)
+                effective_csv = Path(EFFECTIVE).with_suffix(".csv").name
+                effective_schema = Path(EFFECTIVE).with_suffix(".csv.schema.json").name
+                if json.loads((analytic / effective_schema).read_text())["sha256"] != {
+                    name: analytic_hashes[name] for name in (EFFECTIVE, effective_csv)
+                }:
+                    raise ValueError("Effective CSV and Parquet hashes changed after verification")
+                manifest.update(completed_at=now(), elapsed_seconds=round(monotonic() - clock, 3),
+                                outputs={"report": file_manifest(out), "analytic": analytic_hashes})
+                write_json(out / "run_manifest.json", manifest)
+                installed_analytic = False
+                if analytic_final.exists():
+                    if file_manifest(analytic_final) != manifest["outputs"]["analytic"]:
+                        raise ValueError("Incomplete analytic publication differs from this validated run")
+                else:
+                    analytic.rename(analytic_final)
+                    installed_analytic = True
+                try:
+                    out.rename(out_final)
+                except OSError:
+                    if installed_analytic:
+                        analytic_final.rename(analytic)
+                    raise
+        shutil.rmtree(resume)
+    return analytic_final, out_final

@@ -9,12 +9,12 @@ from threadpoolctl import threadpool_limits
 
 
 from src.studies.graph._pipeline import digest, load_pipeline
-from src.studies.graph.stage02 import s02_demography_ablation as ablation
-from src.studies.graph.stage02.s02_reconstruction_data import NotEstimable, make_bundle
-from src.studies.graph.stage02.s02_reconstruction_run import load_protocol
-from src.studies.graph.stage03.s03_demography_recruitment import distribution_rows, eras, link_enrollment, load_enrollment
-from src.studies.graph.stage03.s03_demography_reporting import clinical_profiles, direction_inventory, primary_longitudinal
-from src.studies.graph.stage03.s03_screen_release import read_effective, read_screen
+from src._internal.studies.graph.stage02 import s02_demography_ablation as ablation
+from src._internal.studies.graph.stage02.s02_reconstruction_data import NotEstimable, make_bundle
+from src._internal.studies.graph.stage02.s02_reconstruction_run import load_protocol
+from src._internal.studies.graph.stage03.s03_demography_recruitment import distribution_rows, eras, link_enrollment, load_enrollment
+from src._internal.studies.graph.stage03.s03_demography_reporting import clinical_profiles, direction_inventory, primary_longitudinal
+from src._internal.studies.graph.stage03.s03_screen_release import read_effective, read_screen
 from tests.test_graph03_screen_clinical import frozen_screen  # noqa: F401
 
 entry = import_module('src.studies.graph.02_graph_demography_ablation')

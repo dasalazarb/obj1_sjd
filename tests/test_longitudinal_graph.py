@@ -208,7 +208,9 @@ def test_hscrp_log_sensitivity_is_valid_only_for_nonnegative_original_values():
 
 def test_sensitivity_without_nodes_remains_descriptive(monkeypatch):
     def no_nodes(*args): raise ValueError("Mapper produced no nodes")
-    monkeypatch.setattr(MAP,"run_mapper",no_nodes)
+    from src._internal.studies.longitudinal_graph._02_run_longitudinal_mapper import scenarios
+
+    monkeypatch.setattr(scenarios,"run_mapper",no_nodes)
     state=synthetic_mapper_state()
     scenario=MAP.run_mapper_scenario(state,list(state.columns[2:]),mapper_config(),family_balance=False,scenario_name="S2-no-family-balance")
     assert scenario["summary"]["status"]=="no_supported_coverage"
@@ -312,7 +314,7 @@ def test_script02_end_to_end_preserves_canonical_outputs_and_all_five_scenarios(
 
 def test_duplicate_null_keys_and_ineligible_features_fail_before_fitting():
     import pytest
-    from src.studies.longitudinal_graph.runner import validate_inputs
+    from src._internal.studies.longitudinal_graph.runner import validate_inputs
     state=synthetic_mapper_state(n=10,n_features=3);metadata=state[MAP.KEYS].copy()
     with pytest.raises(ValueError,match="duplicate"):
         MAP.run_mapper_scenario(pd.concat([state,state.iloc[:1]]),list(state.columns[2:]),mapper_config(),family_balance=True,scenario_name="invalid")
@@ -325,7 +327,7 @@ def test_duplicate_null_keys_and_ineligible_features_fail_before_fitting():
 
 
 def test_loading_fractions_family_totals_and_variance_denominators():
-    from src.studies.longitudinal_graph.validation import representation_qc
+    from src._internal.studies.longitudinal_graph.validation import representation_qc
     state=synthetic_mapper_state();state["pro__symptom"]=np.random.default_rng(3).normal(size=len(state))
     features=list(state.columns[2:]);scenario=MAP.run_mapper_scenario(state,features,mapper_config(),family_balance=True,scenario_name="S3-primary")
     tables=representation_qc(state,scenario,MAP.feature_family,state)
@@ -336,7 +338,7 @@ def test_loading_fractions_family_totals_and_variance_denominators():
 
 
 def test_registry_PRO_exclusion_keeps_original_keys_and_original_features():
-    from src.studies.longitudinal_graph.runner import registry
+    from src._internal.studies.longitudinal_graph.runner import registry
     state=synthetic_mapper_state();state["pro__symptom"]=np.arange(len(state))
     original=state.copy(deep=True);features=list(state.columns[2:])
     definitions={d["name"]:d for d in registry(features,mapper_config())}
@@ -347,7 +349,7 @@ def test_registry_PRO_exclusion_keeps_original_keys_and_original_features():
 
 
 def test_cover_extrema_overlap_empty_cells_local_fallback_and_noise():
-    from src.studies.longitudinal_graph.validation import audited_mapper
+    from src._internal.studies.longitudinal_graph.validation import audited_mapper
     lens=np.array([[0.,0.],[0.,.5],[.5,.5],[1.,1.],[100.,100.]])
     cfg=mapper_config();cfg["mapper"].update(n_cubes=3,min_samples=100,eps_mode="local")
     graph,cover,noise=audited_mapper(lens,lens,cfg,.1,MAP.eps_kdist,np.array(list("ABCDE")))
@@ -360,7 +362,7 @@ def test_cover_extrema_overlap_empty_cells_local_fallback_and_noise():
 
 
 def test_patient_weighted_PCA_ignores_extra_copies_of_same_patient_visit():
-    from src.studies.longitudinal_graph.validation import weighted_embedding
+    from src._internal.studies.longitudinal_graph.validation import weighted_embedding
     state=pd.DataFrame({"x":[-2.,0.,2.,4.],"y":[1.,-1.,2.,7.]});patients=np.array(list("ABCD"))
     cfg=mapper_config();a,pca=weighted_embedding(state,cfg,None,patients)
     repeat=pd.concat([state,state.iloc[[0]],state.iloc[[0]]],ignore_index=True)
@@ -370,7 +372,7 @@ def test_patient_weighted_PCA_ignores_extra_copies_of_same_patient_visit():
 
 
 def test_exclusive_patient_coverage_reconciles_when_patients_span_categories():
-    from src.studies.longitudinal_graph.validation import coverage_detail,coverage_by_stratum
+    from src._internal.studies.longitudinal_graph.validation import coverage_detail,coverage_by_stratum
     scenario=permutation_scenario([0,0,1,1]);out=scenario["visit_membership"]
     out.loc[1,["mapper_covered","mapper_graph_covered","hard_macrostate"]]=[False,False,pd.NA]
     scenario["graph"]["nodes"]["node_0"]={0}
@@ -381,7 +383,7 @@ def test_exclusive_patient_coverage_reconciles_when_patients_span_categories():
 
 
 def test_bootstrap_preserves_patient_series_and_matches_labels_splits_and_merges():
-    from src.studies.longitudinal_graph.stability import patient_draw,match_structures
+    from src._internal.studies.longitudinal_graph.stability import patient_draw,match_structures
     raw=synthetic_mapper_state(n=12,n_features=3)
     a,common=patient_draw(raw,np.random.default_rng(5));b,_=patient_draw(raw,np.random.default_rng(5))
     pd.testing.assert_frame_equal(a,b)
@@ -395,7 +397,7 @@ def test_bootstrap_preserves_patient_series_and_matches_labels_splits_and_merges
 
 
 def test_admin_missingness_is_not_zero_association_and_inference_uses_patient_vectors():
-    from src.studies.longitudinal_graph.validation import administrative_audit
+    from src._internal.studies.longitudinal_graph.validation import administrative_audit
     scenario=permutation_scenario([0,0,1,1]);m=scenario["visit_membership"]
     metadata=m[MAP.KEYS].assign(visit_type=["X","X","Y","Y"])
     cfg=mapper_config();cfg["mapper_validation"]["admin_permutations"]=9
@@ -421,7 +423,7 @@ def test_dry_runs_validate_without_writes_or_full_mapper(tmp_path,monkeypatch):
 
 
 def test_bootstrap_zero_node_refits_are_unmatched_and_counted(monkeypatch):
-    from src.studies.longitudinal_graph.stability import bootstrap_mapper
+    from src._internal.studies.longitudinal_graph.stability import bootstrap_mapper
     raw=synthetic_mapper_state(n=40,n_features=3)
     primary=MAP.run_mapper_scenario(raw,list(raw.columns[2:]),mapper_config(),family_balance=True,scenario_name="S3-primary")
     cfg=mapper_config();cfg["mapper_validation"]["bootstrap_replicates"]=3
@@ -494,7 +496,7 @@ def test_equal_node_weights_preserve_previous_method_and_no_nodes_have_zero_mass
 
 
 def test_bootstrap_imputes_nullable_boolean_integer_and_float_measurements(monkeypatch):
-    from src.studies.longitudinal_graph import stability
+    from src._internal.studies.longitudinal_graph import stability
     raw=synthetic_mapper_state(n=60,n_features=4)
     raw["ext__binary_mixed"]=pd.Series([True,False,pd.NA]*20,dtype="boolean")
     raw["ext__binary_positive"]=pd.Series([True,True,pd.NA]*20,dtype="boolean")
@@ -526,7 +528,7 @@ def test_bootstrap_imputes_nullable_boolean_integer_and_float_measurements(monke
 
 
 def test_distribution_QC_handles_boolean_nullable_and_nonfinite_originals():
-    from src.studies.longitudinal_graph.validation import representation_qc
+    from src._internal.studies.longitudinal_graph.validation import representation_qc
     state=synthetic_mapper_state(n=60,n_features=4)
     feature=state.columns[2];features=list(state.columns[2:])
     scenario=MAP.run_mapper_scenario(state,features,mapper_config(),family_balance=True,scenario_name="S3-primary")
@@ -550,7 +552,7 @@ def test_distribution_QC_handles_boolean_nullable_and_nonfinite_originals():
 def test_representation_QC_failure_prevents_expensive_bootstrap(tmp_path,monkeypatch):
     import pytest
     from types import SimpleNamespace
-    from src.studies.longitudinal_graph import runner
+    from src._internal.studies.longitudinal_graph import runner
     raw=synthetic_mapper_state(n=40,n_features=5)
     state_path=tmp_path/"state.parquet";metadata_path=tmp_path/"metadata.parquet"
     raw.to_parquet(state_path);raw[MAP.KEYS].to_parquet(metadata_path)

@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.block_A._internal._13_disease_activity_progression import observed_patterns as v1
-from src.block_A._internal._13_disease_activity_progression import observed_patterns_v2 as v2
+from src._internal.block_A._13_disease_activity_progression import observed_patterns as v1
+from src._internal.block_A._13_disease_activity_progression import observed_patterns_v2 as v2
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "e96f18955cc5d41208fdb3aa66122b20f25a249a"
@@ -342,8 +342,8 @@ def test_v1_endpoints_outputs_and_step14_source_are_unchanged(tmp_path):
     before_layout = "f37e742f4e2a9e8f1bb172459ad379fd88ac5a91"
     for relative in ("src/block_A/10_build_integrated_longitudinal_dataset.py", "src/block_A/11_integrated_baseline_characterization.py", "config.py"):
         current = (ROOT/relative).read_bytes()
-        current = current.replace(b"src.block_A._internal._10_build_integrated_longitudinal_dataset.", b"src.block_A._internal.")
-        current = current.replace(b"src.block_A._internal._08_build_medications.", b"src.block_A._internal.medications.")
+        current = current.replace(b"src._internal.block_A._10_build_integrated_longitudinal_dataset.", b"src._internal.block_A.")
+        current = current.replace(b"src._internal.block_A._08_build_medications.", b"src._internal.block_A.medications.")
         assert subprocess.check_output(["git", "show", f"{before_layout}:{relative}"], cwd=ROOT) == current
     def funcs(source):
         return {node.name: ast.dump(node) for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name not in {"main", "parse_args"}}

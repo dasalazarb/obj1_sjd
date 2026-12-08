@@ -9,10 +9,10 @@ import pytest
 
 import common
 from src.studies._shared import sha256_file
-from src.studies.pharma.stage05 import contracts, reporting
-from src.studies.pharma.stage05.deck_collection import collect
-from src.studies.pharma.stage05.step03_adapter import Step03
-from src.studies.pharma.stage05.transition_mechanisms import DOMAINS
+from src._internal.studies.pharma._05_pharma_deck_evidence import contracts, reporting
+from src._internal.studies.pharma._05_pharma_deck_evidence.deck_collection import collect
+from src._internal.studies.pharma._05_pharma_deck_evidence.step03_adapter import Step03
+from src._internal.studies.pharma._05_pharma_deck_evidence.transition_mechanisms import DOMAINS
 
 PHARMA = Path(__file__).resolve().parents[1] / 'src' / 'studies' / 'pharma'
 

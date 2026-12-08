@@ -16,10 +16,10 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.studies.graph.stage02 import s02_visualization_plots as plots
-from src.studies.graph.stage02 import s02_visualization_robustness as robust
-from src.studies.graph.stage02.s02_visualization_catalog import Catalog, SUMMARY, protected_output
-from src.studies.graph.stage02.s02_visualization_data import (
+from src._internal.studies.graph.stage02 import s02_visualization_plots as plots
+from src._internal.studies.graph.stage02 import s02_visualization_robustness as robust
+from src._internal.studies.graph.stage02.s02_visualization_catalog import Catalog, SUMMARY, protected_output
+from src._internal.studies.graph.stage02.s02_visualization_data import (
     AuditResults, ERRORS, METHODS, REPRESENTATIONS, SUBSETS, TOPOLOGY_FILES, Screen, assert_values, audit,
     community_matches, graph03_labels, recovered_labels, safe_reason, select_experiment, subset_topology,
 )

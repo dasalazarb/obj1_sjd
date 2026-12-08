@@ -5,10 +5,10 @@ import pandas as pd
 import pytest
 from src.studies.graph import _pipeline as pipe
 from src.studies.graph._feature_catalog import build_catalog
-from src.studies.graph.stage02.s02_feature_registry import clinical_registry,eligible_domain_map,verify_observed_baseline_dates
-from src.studies.graph.stage02.s02_representations import hierarchical_mfa,build_space
-from src.studies.graph.stage02.s02_mapper_engine import analyze
-from src.studies.graph.stage02.s02_resampling import resample
+from src._internal.studies.graph.stage02.s02_feature_registry import clinical_registry,eligible_domain_map,verify_observed_baseline_dates
+from src._internal.studies.graph.stage02.s02_representations import hierarchical_mfa,build_space
+from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
+from src._internal.studies.graph.stage02.s02_resampling import resample
 
 SOURCES=['ext__salivary_flow_unstimulated','ext__salivary_total_unstimulated_flow',
 'ext__salivary_total_stimulated_flow','ext__low_unstimulated_salivary_flow',

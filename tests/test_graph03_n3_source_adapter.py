@@ -7,7 +7,7 @@ import pytest
 
 import common
 
-from src.studies.graph.stage03.s03_n3_source_adapter import build_candidate
+from src._internal.studies.graph.stage03.s03_n3_source_adapter import build_candidate
 
 
 def fixture(tmp_path):

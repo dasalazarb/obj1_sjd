@@ -6,9 +6,9 @@ import shutil
 import time
 from tests.test_graph_missingness_variants import synthetic
 from src.studies.graph._pipeline import load_pipeline
-from src.studies.graph.stage02.s02_missingness_study import run_missingness_study
-from src.studies.graph.stage02.s02_representations import build_space
-from src.studies.graph.stage02.s02_mapper_engine import analyze
+from src._internal.studies.graph.stage02.s02_missingness_study import run_missingness_study
+from src._internal.studies.graph.stage02.s02_representations import build_space
+from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
 raw,registry,baseline,config,policy,families=synthetic.__wrapped__()
 policy['resampling'].update(main_subsampling_replicates_per_variant=2,iterative_bootstrap_replicates=2,parameter_sensitivity_subsampling_replicates=2)
 cfg=load_pipeline();cfg['missingness_methods']=policy;cfg['execution']['resume']=False;cfg['experiments']['minimum_success_fraction']=.5
@@ -32,7 +32,7 @@ files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(out.ite
     fixture='tests/test_graph_missingness_variants.py::synthetic',fixture_seed=927,n_patients=len(raw),n_features=raw.shape[1],
     estimator_version=policy['estimator_version'],cache_version=policy['cache_version'],graph03_defining=False,
     main_refits=2,parameter_refits=2,bootstrap_refits=2,elapsed_seconds=time.perf_counter()-start,
-    code_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path('src/studies/graph/stage02').glob('s02_*.py'))},
+    code_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path('src/_internal/studies/graph/stage02').glob('s02_*.py'))},
     config_sha256=cfg['_config_sha256'],fixture_sha256=hashlib.sha256(Path('tests/test_graph_missingness_variants.py').read_bytes()).hexdigest(),
     sha256=files),indent=2)+'\n')
 print(frame.loc[~frame.experiment_id.str.contains('/')].reindex(columns=columns).to_string(index=False))

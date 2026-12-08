@@ -9,16 +9,16 @@ import pytest
 from threadpoolctl import threadpool_limits
 
 from src.studies.graph import _pipeline
-from src.studies.graph.stage02.s02_contracts import MANIFEST, validate_release
-from src.studies.graph.stage02.s02_native_completion import native_completion
-from src.studies.graph.stage02.s02_observation_geometry import (
+from src._internal.studies.graph.stage02.s02_contracts import MANIFEST, validate_release
+from src._internal.studies.graph.stage02.s02_native_completion import native_completion
+from src._internal.studies.graph.stage02.s02_observation_geometry import (
     distance_space, fuse_distance, mask_distance, mask_profile, observed_distance,
 )
-from src.studies.graph.stage02.s02_reconstruction import TypedImputer
-from src.studies.graph.stage02.s02_reconstruction_data import NotEstimable, make_bundle
-from src.studies.graph.stage02.s02_reconstruction_evaluation import artificial_mask, co_membership, robust_cores, score_target
-from src.studies.graph.stage02.s02_reconstruction_run import OWNED, load_protocol
-from src.studies.graph.stage03.s03_release_reader import read_release
+from src._internal.studies.graph.stage02.s02_reconstruction import TypedImputer
+from src._internal.studies.graph.stage02.s02_reconstruction_data import NotEstimable, make_bundle
+from src._internal.studies.graph.stage02.s02_reconstruction_evaluation import artificial_mask, co_membership, robust_cores, score_target
+from src._internal.studies.graph.stage02.s02_reconstruction_run import OWNED, load_protocol
+from src._internal.studies.graph.stage03.s03_release_reader import read_release
 
 
 @pytest.fixture
@@ -225,7 +225,7 @@ def test_consensus_draw_balance_permutation_and_zero_support(protocol):
 
 
 def test_native_dependency_and_hierarchy_gate(monkeypatch,mixed,protocol):
-    monkeypatch.setattr('src.studies.graph.stage02.s02_native_completion.shutil.which',lambda _:None)
+    monkeypatch.setattr('src._internal.studies.graph.stage02.s02_native_completion.shutil.which',lambda _:None)
     arguments = ([],{},{},{},protocol.settings,1)
     with pytest.raises(NotEstimable,match='RSCRIPT_UNAVAILABLE'):
         native_completion(mixed,'R0',*arguments)
@@ -235,7 +235,7 @@ def test_native_dependency_and_hierarchy_gate(monkeypatch,mixed,protocol):
 
 def test_operational_profiles_use_stable_separate_destinations(tmp_path, monkeypatch):
     from argparse import Namespace
-    from src.studies.graph.stage02 import s02_pipeline, s02_reconstruction_cli
+    from src._internal.studies.graph.stage02 import s02_pipeline, s02_reconstruction_cli
 
     cfg = _pipeline.load_pipeline()
     canonical = tmp_path / 'outputs' / 'tables' / 'studies' / 'graph' / '02_graph_representation_sensitivity'
@@ -277,7 +277,7 @@ def smoke_release(tmp_path_factory):
 
 def test_smoke_release_and_graph03_checksums(smoke_release,monkeypatch):
     path,_,_ = smoke_release
-    module = 'src.studies.graph.stage02.s02_reconstruction.TypedImputer'
+    module = 'src._internal.studies.graph.stage02.s02_reconstruction.TypedImputer'
     monkeypatch.setattr(f'{module}.fit',lambda *args,**kwargs: pytest.fail('Graph03 must not refit'))
     graph03,_,frames = read_release(_pipeline.load_pipeline(),path)
     metadata = json.loads((path.parent/'02_release_manifest.json').read_text())
@@ -344,7 +344,7 @@ def test_abb_preserves_supported_rare_class_and_reports_empty_donor_pool(mixed,p
 
 
 def test_discrete_i0_median_projects_to_observed_support():
-    from src.studies.graph.stage02.s02_reconstruction import marginal
+    from src._internal.studies.graph.stage02.s02_reconstruction import marginal
     assert marginal(pd.Series([1., 3.]), 'discrete_score') == 1.
 
 

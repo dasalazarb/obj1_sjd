@@ -6,11 +6,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.studies.graph.stage02.s02_observed_scaling import (
+from src._internal.studies.graph.stage02.s02_observed_scaling import (
     POLICY, ObservedR0, ObservedScaler, log_decision, representation_qc,
 )
-from src.studies.graph.stage02.s02_reconstruction_data import NotEstimable, make_bundle
-from src.studies.graph.stage02.s02_reconstruction_run import load_protocol
+from src._internal.studies.graph.stage02.s02_reconstruction_data import NotEstimable, make_bundle
+from src._internal.studies.graph.stage02.s02_reconstruction_run import load_protocol
 from src.studies.graph._pipeline import load_pipeline
 
 entrypoint = import_module('src.studies.graph.02_graph_observed_scaling')
@@ -195,7 +195,7 @@ def test_qc_blocks_dominant_construct_and_gate_prevents_any_pca(monkeypatch):
     assert qc['status'] == 'QC_BLOCKED' and qc['n_pca_fits'] == 0 and not tables
 
 def test_v2_observed_reference_frozen_candidates_and_qc_alias():
-    from src.studies.graph.stage02.s02_observed_scaling import APPROVED_POLICY
+    from src._internal.studies.graph.stage02.s02_observed_scaling import APPROVED_POLICY
     review = {'x': {'decision': 'OBSERVED_LOG_APPROVED'}}
     values = np.array([0., 0., 0., 1., 3., 8.])
     fitted = []
@@ -215,7 +215,7 @@ def test_v2_observed_reference_frozen_candidates_and_qc_alias():
 
 
 def test_v2_reference_fallback_and_negatives():
-    from src.studies.graph.stage02.s02_observed_scaling import training_log_decision
+    from src._internal.studies.graph.stage02.s02_observed_scaling import training_log_decision
     review = {'decision': 'OBSERVED_LOG_APPROVED'}
     assert training_log_decision('continuous', np.array([0., 0., 0., 2., 4.]), True, review) == ('LOG_APPROVED', 2., 'OBSERVED_Q3')
     assert training_log_decision('continuous', np.array([0., 0., 0., 0., 4.]), True, review) == ('NOT_APPLICABLE', None, 'MEDIAN_AND_Q3_ZERO')

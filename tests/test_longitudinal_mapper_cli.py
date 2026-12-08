@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.studies.longitudinal_graph._review import review_runner
-from src.studies.longitudinal_graph._review.reference import inventory, safe_id, seal_reference
-from src.studies.longitudinal_graph._review.review_cli import ReviewStartupError, resolve_review_options
+from src._internal.studies.longitudinal_graph._review import review_runner
+from src._internal.studies.longitudinal_graph._review.reference import inventory, safe_id, seal_reference
+from src._internal.studies.longitudinal_graph._review.review_cli import ReviewStartupError, resolve_review_options
 
 ROOT = Path(__file__).parents[1]
 spec = importlib.util.spec_from_file_location("methodology_fixtures", ROOT / "tests/test_longitudinal_methodology_review.py")

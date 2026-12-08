@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 SCRIPT = Path(__file__).parents[1] / "src/studies/graph/02_graph_representation_sensitivity.py"
-from src.studies.graph.stage02 import s02_legacy as M
+from src._internal.studies.graph.stage02 import s02_legacy as M
 
 
 def config():

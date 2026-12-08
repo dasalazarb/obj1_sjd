@@ -128,7 +128,7 @@ historical R0 can still retain their research descriptor without a Graph03
 handoff. Use the exact release path for a clinical Graph03 run.
 
 ```bash
-python -c 'import sys; from src.studies.graph.stage02.s02_contracts import validate_release; validate_release(sys.argv[1])' /path/to/release/02_graph_release_manifest.json
+python -c 'import sys; from src._internal.studies.graph.stage02.s02_contracts import validate_release; validate_release(sys.argv[1])' /path/to/release/02_graph_release_manifest.json
 python src/studies/graph/03_graph_community_characterization.py --graph02-release /path/to/release/02_graph_release_manifest.json
 python -m pytest -q tests/test_graph02_reconstruction_v2.py
 ```

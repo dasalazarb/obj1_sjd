@@ -309,7 +309,7 @@ comprueba las salidas actuales de Graph02. Los comandos de diagnóstico guardan
 su estado de preflight sin reemplazar el resumen del análisis completo.
 
 Graph01 conserva su interfaz. Las funciones históricas Graph02 viven ahora en
-`stage02/s02_legacy.py`, con exports de compatibilidad desde el script numerado.
+`src/_internal/studies/graph/stage02/s02_legacy.py`, con exports de compatibilidad desde el script numerado.
 La CLI histórica, incluidos `--config`, `--canonical-config`, `--quick-exploratory`
 y `--allow-without-lab`, sigue disponible explícitamente:
 

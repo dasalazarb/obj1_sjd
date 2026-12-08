@@ -9,12 +9,12 @@ import pytest
 from threadpoolctl import threadpool_limits
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03.dimensional.d03_decision import review_document
-from src.studies.graph.stage03.dimensional.d03_geometry import MFA, encode
-from src.studies.graph.stage03.dimensional.d03_pipeline import CONFIG, load_config, run
-from src.studies.graph.stage03.dimensional.d03_reference import BaselineRelease
-from src.studies.graph.stage03.dimensional.d03_stability import stability_plan
-from src.studies.graph.stage03.dimensional.d03_statistics import contiguous_prefix, max_test, permuted_bundle
+from src._internal.studies.graph.stage03.dimensional.d03_decision import review_document
+from src._internal.studies.graph.stage03.dimensional.d03_geometry import MFA, encode
+from src._internal.studies.graph.stage03.dimensional.d03_pipeline import CONFIG, load_config, run
+from src._internal.studies.graph.stage03.dimensional.d03_reference import BaselineRelease
+from src._internal.studies.graph.stage03.dimensional.d03_stability import stability_plan
+from src._internal.studies.graph.stage03.dimensional.d03_statistics import contiguous_prefix, max_test, permuted_bundle
 from tests.test_graph03a_geometry import graph_model
 
 cli = import_module('src.studies.graph.03_graph_dimensional_characterization')
@@ -127,7 +127,7 @@ def test_review_signature_and_stale_parent(tmp_path):
 def test_screen_stops_at_gate_then_accepts_signed_resume(tmp_path, monkeypatch):
     import os
 
-    pipeline = import_module('src.studies.graph.stage03.dimensional.d03_pipeline')
+    pipeline = import_module('src._internal.studies.graph.stage03.dimensional.d03_pipeline')
     output = tmp_path / 'runs'
     old = os.umask(0o077)
     try:
@@ -175,7 +175,7 @@ def test_screen_stops_at_gate_then_accepts_signed_resume(tmp_path, monkeypatch):
 
 def test_screen_runs_unsigned_by_default_and_keeps_null_gate(tmp_path, monkeypatch):
     import os
-    pipeline = import_module('src.studies.graph.stage03.dimensional.d03_pipeline')
+    pipeline = import_module('src._internal.studies.graph.stage03.dimensional.d03_pipeline')
     old = os.umask(0o077)
     try:
         args = cli.parse_args(['--profile', 'screen', '--output-dir', str(tmp_path)])
@@ -200,7 +200,7 @@ def test_screen_runs_unsigned_by_default_and_keeps_null_gate(tmp_path, monkeypat
 
 def test_unsigned_candidate_reaches_stability_without_auto_promotion(tmp_path, monkeypatch):
     import os
-    pipeline = import_module('src.studies.graph.stage03.dimensional.d03_pipeline')
+    pipeline = import_module('src._internal.studies.graph.stage03.dimensional.d03_pipeline')
     old = os.umask(0o077)
     try:
         args = cli.parse_args(['--profile', 'screen', '--output-dir', str(tmp_path)])

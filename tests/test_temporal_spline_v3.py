@@ -7,12 +7,12 @@ import pytest
 from scipy.special import expit
 from scipy.stats import chi2
 from temporal_spline_fixtures import fixture, evaluated, cli
-from src.block_A._internal._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig, BASIS_SPECIFICATIONS
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_design import FrozenBasis
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import characterize, function_and_gradient, model_design_and_derivative
-from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models import Fit, fit_family, tests as model_tests
+from src._internal.block_A._16_compare_secondary_trajectories.secondary_comparison_models import PATTERNS
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_config import SplineConfig, BASIS_SPECIFICATIONS
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_design import FrozenBasis
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_feasibility import evaluate
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_contrasts import characterize, function_and_gradient, model_design_and_derivative
+from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models import Fit, fit_family, tests as model_tests
 
 
 def linear_fit():
@@ -129,10 +129,10 @@ def test_bases_freeze_identical_sample_and_four_knots_default():
 
 @pytest.mark.parametrize('failure', ['covariance', 'convergence'])
 def test_C3_failure_retains_coherent_AB_without_C_inference(monkeypatch, failure):
-    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import metadata
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_results import classify, qc_summary
+    import src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_contract import metadata
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_results import classify, qc_summary
     data, groups, spec = fixture(n=14)
     cfg = SplineConfig(simulations=600)
     ev = evaluate(data, groups, spec, cfg, 'clinical_baseline', 3, 3, 'three_knots')
@@ -166,8 +166,8 @@ def test_C3_failure_retains_coherent_AB_without_C_inference(monkeypatch, failure
 
 
 def test_FDR_and_classification_never_mix_bases():
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_results import classify, TEST_MODELS
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_inference import adjust_fdr
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_results import classify, TEST_MODELS
     rows, eligibility, comparisons = [], [], []
     cfg = SplineConfig()
     for base, values in [('four_knots', [.01, .04]), ('three_knots', [.2, .8])]:
@@ -190,8 +190,8 @@ def test_FDR_and_classification_never_mix_bases():
 
 
 def test_A_only_figure_segments_and_labels(tmp_path, monkeypatch):
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_figures import render
-    from src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import TABLES
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_figures import render
+    from src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_outputs import TABLES
     import matplotlib.axes
     ev, spec, cfg = evaluated()
     support = ev['support'].copy()
@@ -234,7 +234,7 @@ def test_degenerate_basis_keeps_A_with_explicit_nonlinear_gate():
 
 def test_four_knot_numerics_match_frozen_V2_reference(monkeypatch):
     from pathlib import Path
-    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
+    import src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
     reference = json.loads((Path(__file__).parent/'fixtures/temporal_spline_v2_reference.json').read_text())
     monkeypatch.setattr(models, 'mixed_fit', lambda *a: (_ for _ in ()).throw(ValueError('frozen synthetic GEE reference')))
     data, groups, spec = fixture(n=14)
@@ -258,7 +258,7 @@ def test_four_knot_numerics_match_frozen_V2_reference(monkeypatch):
 
 
 def test_C3_full_family_fallback_after_mixed_C_failure(monkeypatch):
-    import src.block_A._internal._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
+    import src._internal.block_A._17_nonlinear_temporal_heterogeneity.temporal_spline_models as models
     data, groups, spec = fixture(n=14)
     cfg = SplineConfig(simulations=600)
     ev = evaluate(data, groups, spec, cfg, 'clinical_baseline', 3, 3, 'three_knots')

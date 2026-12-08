@@ -7,16 +7,16 @@ import pandas as pd
 import pytest
 
 from src.studies.graph._pipeline import load_pipeline
-from src.studies.graph.stage02.s02_contracts import validate_factorial_inventory
-from src.studies.graph.stage02.s02_factorial_imputation import (
+from src._internal.studies.graph.stage02.s02_contracts import validate_factorial_inventory
+from src._internal.studies.graph.stage02.s02_factorial_imputation import (
     CompletionModel, artificial_mask, complete_panel, factorial_metadata, grouped_split, validation,
 )
-from src.studies.graph.stage02.s02_factorial_study import (
+from src._internal.studies.graph.stage02.s02_factorial_study import (
     Accumulator, Factorial, comparison_registry, historical_failure_audit, item, run_factorial,
 )
-from src.studies.graph.stage02.s02_missingness_registry import NotEstimable, classify_panel, panel_metadata
-from src.studies.graph.stage02.s02_missingness_variants import classical_lens, factorial_mds, supported_mask
-from src.studies.graph.stage02.s02_representations import build_space
+from src._internal.studies.graph.stage02.s02_missingness_registry import NotEstimable, classify_panel, panel_metadata
+from src._internal.studies.graph.stage02.s02_missingness_variants import classical_lens, factorial_mds, supported_mask
+from src._internal.studies.graph.stage02.s02_representations import build_space
 
 
 @pytest.fixture

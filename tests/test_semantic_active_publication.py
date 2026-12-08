@@ -8,6 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import common
+from src._internal.semantic_harmonization import active_publication
 from src.semantic_harmonization import run_pipeline as pipeline
 from src.semantic_harmonization import study_input
 
@@ -54,8 +55,8 @@ def test_promote_existing_exports_share_from_effective(tmp_path, monkeypatch):
         "ids__subject_number", pa.array(["2440", "PATH2440"])), spine)
     cfg = {"paths": {"analytic": str(base), "output": str(qc), "integrated": str(original_path),
                      "share_spine": str(spine)}}
-    monkeypatch.setattr(pipeline, "_active_review", lambda *args: {})
-    monkeypatch.setattr(pipeline, "_write_active_html", lambda path, *args: path.write_text("fixture"))
+    monkeypatch.setattr(active_publication, "_active_review", lambda *args: {})
+    monkeypatch.setattr(active_publication, "_write_active_html", lambda path, *args: path.write_text("fixture"))
     canonical = pipeline.promote_existing(cfg, run_id)
     assert canonical == base / common._EFFECTIVE_FILENAME
     assert pq.read_table(canonical).equals(wide)
@@ -77,8 +78,8 @@ def test_promote_existing_exports_share_from_effective(tmp_path, monkeypatch):
 
 
 def test_subject_number_selection_and_share_only(tmp_path):
-    from src.semantic_harmonization.share_ids import make_subject_map
-    from src.semantic_harmonization.settings import file_hash
+    from src._internal.semantic_harmonization.share_ids import make_subject_map
+    from src._internal.semantic_harmonization.settings import file_hash
 
     spine = pd.DataFrame({"patient_id":["a","a","b","b","c","d","e"],
                           "clinical_episode_id":["1","2","1","2","1","1","1"],
@@ -109,7 +110,7 @@ def test_subject_number_selection_and_share_only(tmp_path):
 
 
 def test_compound_subject_numbers_and_unsupported_fallback():
-    from src.semantic_harmonization.share_ids import make_subject_map, subject_numbers
+    from src._internal.semantic_harmonization.share_ids import make_subject_map, subject_numbers
 
     for value in ("2440 | PATH2440", "2440;PATH2440", "2440, PATH2440",
                   "2440/PATH2440", "2440 / PATH2440", "2440\nPATH2440"):

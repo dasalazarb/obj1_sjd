@@ -4,13 +4,13 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from src.studies.graph.stage03.s03_baseline_window import (
+from src._internal.studies.graph.stage03.s03_baseline_window import (
     AFTER_BASELINE_WINDOW, BASELINE_DAY0, BASELINE_POST_DAY0_TO_6M, DATE_UNRESOLVED,
     MISMATCH, PREBASELINE, VERSION, baseline_window_end, calendar_day, calendar_windows,
     classify_measurement_day, is_eligible_baseline_measurement, policy, require_policy,
     select_calendar_rows,
 )
-from src.studies.graph.stage03.s03_longitudinal import after_characterization_window
+from src._internal.studies.graph.stage03.s03_longitudinal import after_characterization_window
 
 
 def test_calendar_months_and_mutually_exclusive_bins():

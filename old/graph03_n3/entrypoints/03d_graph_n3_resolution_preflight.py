@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.studies.graph.stage03.s03_n3_resolution import run_resolution
-from src.studies.graph.stage03.s03_run_resolution import current_dependencies
+from src._internal.studies.graph.stage03.s03_n3_resolution import run_resolution
+from src._internal.studies.graph.stage03.s03_run_resolution import current_dependencies
 
 
 def main(argv=None):

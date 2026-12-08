@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from src.studies.graph._pipeline import digest, load_pipeline
-from src.studies.graph.stage02.s02_reconstruction_data import child_seed, fingerprint, make_bundle
+from src._internal.studies.graph.stage02.s02_reconstruction_data import child_seed, fingerprint, make_bundle
 
 audit = import_module('src.studies.graph.02_graph_scaling_diagnosis')
 support = audit.frozen_support

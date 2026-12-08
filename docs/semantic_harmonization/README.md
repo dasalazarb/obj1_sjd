@@ -70,7 +70,7 @@ Archivos activos en `data/analytic/semantic_harmonization/`:
 - `10_integrated_longitudinal_clinical_episode_effective.parquet`
 - `10_integrated_longitudinal_clinical_episode_effective.csv` y su esquema JSON
 - `to_share.csv`, creado directamente a partir del Effective final con
-  `src.block_A._internal._10_build_integrated_longitudinal_dataset.step10_share.build_share_dataset`.
+  `src._internal.block_A._10_build_integrated_longitudinal_dataset.step10_share.build_share_dataset`.
 
 El export de intercambio conserva la estrategia de Step 10: identificadores ptN,
 desplazamiento de fechas por paciente, exclusión de identificadores y campos
@@ -121,7 +121,7 @@ El smoke de producción valida de forma independiente `finding`, ANA, ANA narrat
 Desde la raíz del repositorio, en el entorno Python del módulo:
 
 ```bash
-python -m src.semantic_harmonization.report_existing
+python -m src._internal.semantic_harmonization.report_existing
 ```
 
 Este comando se ejecuta por separado del launcher y verifica los manifiestos de QC y de datos analíticos. Su alcance es regenerar el reporte y sus tablas a partir de un run sellado. Lee los artefactos publicados con dependencias de CPU y genera un HTML offline junto con tablas de progreso, comparación y pendientes. Guarda la salida en `outputs/tables/qc/semantic_harmonization_reports/<report_id>/`. El directorio y sus archivos son privados. Los runs fuente conservan sus hashes.

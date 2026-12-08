@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from src.studies.graph._pipeline import digest
-from src.studies.graph.stage03.s03_n3_phasec_adjudication import (
+from src._internal.studies.graph.stage03.s03_n3_phasec_adjudication import (
     CANDIDATES, COMMON, audit_phasec_baseline_date, audit_phasec_candidate,
     audit_phasec_covariates, audit_phasec_pop_dictionary, build_phasec_tables,
     load_phasec_inputs, run_phasec, validate_phasec_config,
@@ -148,7 +148,7 @@ def test_config_disallows_automatic_approvals_and_unscoped_or_duplicate_reviews(
 
 def synthetic_bundle(tmp_path):
     """Minimal immutable frozen contract plus independent Phase A manifest."""
-    from src.studies.graph.stage02.s02_contracts import CRITICAL, SCHEMA
+    from src._internal.studies.graph.stage02.s02_contracts import CRITICAL, SCHEMA
     graph02 = tmp_path / 'SYNTHETIC_GRAPH02'
     graph02.mkdir()
     baseline = pd.DataFrame(dict(patient_id=[f'SYNTHETIC_{i}' for i in range(100)],
@@ -360,7 +360,7 @@ def test_missing_source_produces_documentary_blocker_and_no_patient_record():
 
 
 def test_reference_release_invariants_are_reconciled_and_not_applied_to_future_runs():
-    from src.studies.graph.stage03.s03_n3_phasec_adjudication import _reconcile_reference
+    from src._internal.studies.graph.stage03.s03_n3_phasec_adjudication import _reconcile_reference
     sources=list(CANDIDATES)+[f'SYNTHETIC_FIELD_{i}' for i in range(497)]
     coverage=[(86,84),(66,67),(58,55),(63,66),(42,45),(46,48),(44,37),(88,82)]
     rows=[]

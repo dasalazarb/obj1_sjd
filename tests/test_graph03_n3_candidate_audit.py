@@ -7,12 +7,12 @@ import pandas as pd
 import pytest
 
 from src.studies.graph._pipeline import load_pipeline
-from src.studies.graph.stage03.s03_construct_validation import feature_roles
-from src.studies.graph.stage03.s03_n3_candidate_audit import (
+from src._internal.studies.graph.stage03.s03_construct_validation import feature_roles
+from src._internal.studies.graph.stage03.s03_n3_candidate_audit import (
     REVIEW_FIELDS, n3_audit_tables, n3_source_inventory, values_for,
 )
-from src.studies.graph.stage03.s03_n3_validation import evidence_catalog, n3_validation_qc
-from src.studies.graph.stage03.s03_n3_incremental import n3_incremental_models
+from src._internal.studies.graph.stage03.s03_n3_validation import evidence_catalog, n3_validation_qc
+from src._internal.studies.graph.stage03.s03_n3_incremental import n3_incremental_models
 
 REFERENCE = 'tests/test_graph03_n3_candidate_audit.py:synthetic_n3'
 CATALOG = {REFERENCE: dict(verified=True, sha256='a'*64)}
@@ -246,9 +246,9 @@ def test_unparsed_continuous_units_block_reviewed_models_without_imputation():
 
 
 def test_invalid_documentary_review_cannot_bypass_new_gate_through_legacy_consumers():
-    from src.studies.graph.stage03.s03_n3_validation import enforce_n3_review_gates
-    from src.studies.graph.stage03.s03_profiles import profile_tables
-    from src.studies.graph.stage03.s03_incremental_value import incremental_models
+    from src._internal.studies.graph.stage03.s03_n3_validation import enforce_n3_review_gates
+    from src._internal.studies.graph.stage03.s03_profiles import profile_tables
+    from src._internal.studies.graph.stage03.s03_incremental_value import incremental_models
     f=synthetic_n3(approved=True)
     f[0]['characterization']['independence_reviews'][0]['source_reference']='nonexistent_reference'
     roles,tables=audit(f)

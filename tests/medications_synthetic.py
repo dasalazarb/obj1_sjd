@@ -13,7 +13,7 @@ def producer():
 
 
 def sources(tmp_path):
-    from src.block_A._internal._08_build_medications.source_inputs import SOURCES
+    from src._internal.block_A._08_build_medications.source_inputs import SOURCES
     spine=pd.DataFrame({'patient_id':pd.Series(['SYNTHETIC_A','SYNTHETIC_A','SYNTHETIC_B'],dtype='string'),
         'clinical_episode_id':pd.Series(['synthetic_e1','synthetic_e2','synthetic_e3'],dtype='string'),
         'clinical_anchor_date':pd.to_datetime(['2020-02-29','2023-04-01','2020-02-29']),
