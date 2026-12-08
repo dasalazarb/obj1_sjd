@@ -13,6 +13,13 @@
 # No scientific parameters are changed here; each producer owns its defaults.
 set -Eeuo pipefail
 umask 077
+MODE=full
+case "$#:${1:-}" in
+    0:) ;;
+    1:--check) MODE=check ;;
+    1:--help) printf "Usage: sbatch src/run_all_sjd.sbatch [--check]\n"; exit 0 ;;
+    *) echo "Usage: sbatch src/run_all_sjd.sbatch [--check]" >&2; exit 2 ;;
+esac
 OBJ1_ROOT="${SLURM_SUBMIT_DIR:-$PWD}"
 cd "$OBJ1_ROOT"
 [[ -f common.py && -f src/semantic_harmonization/run_harmonization.sbatch ]] || { echo 'Submit from obj1_sjd.' >&2; exit 2; }
@@ -36,6 +43,12 @@ mkdir -p "$LOG" "$REPORT"
 # Lock the master before replacing its logs/reports. Does not lock standalone jobs.
 exec 9>"$LOG/.lock"
 flock -n 9 || { echo 'Another master is running.' >&2; exit 3; }
+REPORT_NAME=execution_report.md
+if [[ "$MODE" == check ]]; then
+    LOG="$LOG/check"
+    REPORT_NAME=preflight_report.md
+    mkdir -p "$LOG"
+fi
 START=$(date +%s)
 START_ISO=$(date -Is)
 MARKER="$LOG/.started"
@@ -52,6 +65,7 @@ CURRENT_START=0
 
 # Explicit plan: no recursive scanning of Python files, archived code or tests.
 PLAN=(preflight eda 00_legacy_input 00_spine 01_essdai_esspri 01_pop_distribution 01_extended_clinical 01_serological_profile 06_overlap 07_comorbidities 08_medications 09_pros 10_pop_transitions 10_integrated semantic 11_baseline 12_followup 13_progression 14_risk 15_secondary_trajectories 16_secondary_comparison 17_temporal_heterogeneity 17_temporal_validation baseline_report pharma00 pharma01 pharma02 pharma03 pharma03b pharma04 pharma05 pharma_package graph_study longitudinal01 longitudinal02 longitudinal03 longitudinal04 medication_review economic)
+if [[ "$MODE" == check ]]; then PLAN=(preflight); fi
 record() {
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$TSV"
 }
@@ -100,7 +114,7 @@ finish() {
     # Counts describe touched files, not scientific validity or complete output inventories.
     {
         printf '# SjD master execution report\n\n'
-        printf '**Status: %s** | Mode: canonical production | Job: %s\n\n' "$final" "${SLURM_JOB_ID:-N/A}"
+        printf '**Status: %s** | Mode: %s | Job: %s\n\n' "$final" "$MODE" "${SLURM_JOB_ID:-N/A}"
         printf 'Start: %s  \nEnd: %s  \nWall time: %s seconds  \n' "$START_ISO" "$stamp" "$((end-START))"
         printf 'Requested CPUs: %s  \nRequested memory (MB/node): %s  \nAllocated GPUs: %s  \nMeasured GPU utilization/memory: N/A\n\n' "${SLURM_CPUS_PER_TASK:-N/A}" "${SLURM_MEM_PER_NODE:-N/A}" "${SLURM_JOB_GPUS:-N/A}"
         printf '## Stage execution\n\n| Stage | Status | Exit | Wall s | User CPU s | System CPU s | Max RSS KiB | Log / reason |\n|---|---|---:|---:|---:|---:|---:|---|\n'
@@ -108,6 +122,14 @@ finish() {
         printf '\nCPU and RSS are GNU time measurements for each invoked command and its waited-for descendants; not whole-job peak memory. A zero exit means technical completion, not clinical validation.\n'
         printf '\n## Stage counts\n\n'
         awk -F '\t' 'NR>1 {n[$2]++} END {for (s in n) printf "- %s: %d\n",s,n[s]}' "$TSV"
+        printf '\n## Preflight checks\n\n'
+        if [[ -f "$LOG/preflight.log" ]]; then
+            grep -E '^(PASS|FAILED|Status: WARNING):?' "$LOG/preflight.log" | sed 's/^/- /' || true
+            printf '\nFull diagnostic: %s/preflight.log\n' "$LOG"
+        fi
+        if [[ "$MODE" == check ]]; then
+            printf '\nNo analytical producers executed. This is an environment and input-readiness check, not scientific validation.\n'
+        else
         printf '\n## Output activity (modified files during this attempt)\n\n| Repository | Tables | Figures | QC | Reports |\n|---|---:|---:|---:|---:|\n'
         for root in "$EDA_SJD_ROOT" "$OBJ1_ROOT"; do
             printf '| %s ' "$(basename "$root")"
@@ -140,34 +162,193 @@ PY
         printf '- Semantic HTML: `%s/outputs/reports/semantic_harmonization/run_pipeline/semantic_harmonization_final.html`\n' "$OBJ1_ROOT"
         printf '- Logs / stage table: `%s`\n' "$LOG"
         printf '\nExisting files may be from previous attempts. Do not treat a FAILED report or BLOCKED stages as a complete refreshed publication. Independent producer outputs may already have been updated before a failure. Raw logs may contain restricted information; keep all outputs local.\n'
-    } > "$REPORT/.execution_report.md.tmp"
-    mv -f "$REPORT/.execution_report.md.tmp" "$REPORT/execution_report.md"
-    printf '\nFinal status: %s\nReport: %s/execution_report.md\n' "$final" "$REPORT"
+        fi
+    } > "$REPORT/.$REPORT_NAME.tmp"
+    mv -f "$REPORT/.$REPORT_NAME.tmp" "$REPORT/$REPORT_NAME"
+    printf '\nFinal status: %s\nReport: %s/%s\n' "$final" "$REPORT" "$REPORT_NAME"
     exit "$rc"
 }
 trap finish EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
-printf 'SjD master | mode: canonical | started: %s\n' "$START_ISO"
-# Validate interpreter availability and environment versions before data changes.
-run_stage preflight "$OBJ1_ROOT" bash -c '
-    set -e
-    test -f "$1/src/00_super_main.py"
-    # Some legacy producers still read the fixed HPC upstream path.
-    test "$(realpath "$1")" = "$(realpath /data/salazarda/data/eda_sjd)"
-    command -v "$2" >/dev/null
-    command -v "$3" >/dev/null
-    command -v "$4" >/dev/null
-    test -x /usr/bin/time
-    test -n "${SLURM_JOB_ID:-}"
-    test -f /data/salazarda/containers/vllm-0.11.2.sif
-    test -x /data/salazarda/sjd_container_env/bin/python
-    "$2" -c "import sys; assert sys.version_info >= (3,12), sys.version; import pandas, pyarrow, openpyxl; print(sys.version)"
-    "$3" -c "import pandas, pyarrow, numpy, scipy, statsmodels; import sys; print(sys.version)"
-    "$4" -c "import sys; print(sys.version)"
-    git -C "$1" rev-parse HEAD || true
-    git rev-parse HEAD || true
-' _ "$EDA_SJD_ROOT" "$EDA_PYTHON" "$OBJ1_PYTHON" "$GRAPH02_PYTHON"
+printf 'SjD master | mode: %s | started: %s\n' "$MODE" "$START_ISO"
+# Read-only checks except for the master's own private logs/report.
+# Reuse declared requirements and actual runtime environments; never install packages.
+preflight() {
+    set -uo pipefail
+    export PYTHONDONTWRITEBYTECODE=1
+    local eda="$1" obj="$2" ep="$3" op="$4" gp="$5"
+    local graph_path="${GRAPH02_PYTHONPATH:-$HOME/.graph02_deps}"
+    local base=/data/salazarda bad=0
+    probe() {
+        local label="$1"; shift
+        if "$@"; then printf 'PASS: %s\n' "$label"
+        else printf 'FAILED: %s\n' "$label"; bad=1; fi
+    }
+    probe 'SLURM allocation' test -n "${SLURM_JOB_ID:-}"
+    probe 'EDA canonical path (legacy importer contract)' test "$(realpath "$eda")" = "$(realpath /data/salazarda/data/eda_sjd)"
+    probe 'GNU time' test -x /usr/bin/time
+    probe 'EDA interpreter' command -v "$ep"
+    probe 'OBJ1 interpreter' command -v "$op"
+    probe 'Graph interpreter' command -v "$gp"
+    # EDA's own ordered list is authoritative. Do not invoke the producers.
+    probe 'EDA producer files and declared dependencies' bash -c 'cd "$1" && "$2" -B -' _ "$eda" "$ep" <<'PY'
+import importlib, importlib.metadata as md, pathlib, runpy, sys
+from packaging.requirements import Requirement
+assert sys.version_info[:2] == (3, 12), sys.version
+root = pathlib.Path.cwd()
+commands = runpy.run_path(str(root/'src/00_super_main.py'))['_build_pipeline_commands']()
+for command in commands:
+    assert (root/command[1]).is_file(), command[1]
+for name in ('numpy','pandas','pyarrow','openpyxl','matplotlib','scipy','seaborn','tqdm'):
+    importlib.import_module(name)
+for line in (root/'requirements.txt').read_text().splitlines():
+    line = line.strip()
+    if not line or line.startswith('#'):
+        continue
+    req = Requirement(line)
+    if req.name.lower() in ('pytest','pluggy','iniconfig','pygments'):
+        continue
+    try:
+        version = md.version(req.name)
+    except md.PackageNotFoundError:
+        print('Status: WARNING: EDA distribution missing:', req.name)
+        continue
+    print(req.name, version)
+    if not req.specifier.contains(version, prereleases=True):
+        print('Status: WARNING: EDA pin differs:', req, 'installed:', version)
+print('EDA Python:', sys.version)
+PY
+    probe 'Original EDA inputs and writable roots' "$op" -B - "$eda" "$obj" <<'PY'
+from pathlib import Path
+import os, sys, shutil
+eda, obj = map(Path, sys.argv[1:])
+raw = eda/'data_raw'
+required = [
+    (raw/'CTDB Data Download 11D.xlsx', raw/'CTDB_Data_Download_11D.xlsx'),
+    (raw/'CTDB Data Download 15D.xlsx', raw/'CTDB Data Download 15D.xslx', raw/'CTDB_Data_Download_15D.xlsx'),
+    (raw/'unique_OrderSets.csv',),
+    (eda/'btris_lab_rule_families.xlsx',),
+]
+missing = []
+for choices in required:
+    if not any(p.is_file() and os.access(p, os.R_OK) for p in choices):
+        missing.append(' / '.join(str(p) for p in choices))
+for protocol in ('11D','15D'):
+    folder = raw/'BTRIS'/protocol
+    if not folder.is_dir() or not any(p.is_file() and os.access(p,os.R_OK) for p in folder.rglob('*.csv')):
+        missing.append(str(folder)+' (readable CSV input)')
+for root in (eda,obj):
+    for relative in ('outputs','data_raw','data_intermediate','data_analytic') if root == eda else ('outputs','data','data/raw','data/intermediate','data/analytic','work'):
+        target = root/relative
+        while not target.exists():
+            target = target.parent
+        if not target.is_dir() or not os.access(target,os.W_OK|os.X_OK):
+            missing.append(str(target)+' (write permission)')
+    free = shutil.disk_usage(root).free
+    print(f'{root}: free {free/2**30:.2f} GiB')
+    if free == 0:
+        missing.append(str(root)+' (no free space)')
+if missing:
+    raise SystemExit('Missing/unreadable/unwritable: '+ '; '.join(missing))
+PY
+    probe 'OBJ1 and Pharma imports, producer files and configs' "$op" -B - "$obj" <<'PY'
+import importlib, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+print('OBJ1 Python:', sys.version)
+assert sys.version_info >= (3,10), sys.version
+for name in ('numpy','pandas','pyarrow','openpyxl','scipy','statsmodels','sklearn','matplotlib','seaborn','plotly','yaml','pydantic'):
+    mod = importlib.import_module(name)
+    print(name, getattr(mod,'__version__','N/A'))
+# Check the explicit master plan, not an automatic recursive execution.
+text = (root/'src/run_all_sjd.sbatch').read_text().split('# Keep the upstream repo')[1]
+paths = set(re.findall(r'src/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.(?:py|sh|sbatch)',text))
+paths.update(('src/reports/baseline/app.py','src/studies/pharma/config.yaml',
+              'src/studies/graph/config.yaml','src/studies/graph/requirements.txt',
+              'src/studies/longitudinal_graph/config.yaml',
+              'src/studies/longitudinal_graph/methodology_review.yaml'))
+for name in sorted(paths):
+    assert (root/name).is_file(), name
+from src._internal.semantic_harmonization.settings import load_config
+cfg = load_config()
+codebook = pathlib.Path(cfg['paths']['codebook'])
+assert codebook.is_file(), codebook
+for name in ('src/studies/pharma/config.yaml','src/studies/graph/config.yaml',
+             'src/studies/longitudinal_graph/config.yaml','src/studies/longitudinal_graph/methodology_review.yaml'):
+    import yaml
+    assert isinstance(yaml.safe_load((root/name).read_text()),dict), name
+PY
+    probe 'Graph and Longitudinal Graph production requirements' env -u PYTHONHOME PYTHONNOUSERSITE=1 PYTHONPATH="$graph_path" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - "$obj" <<'PY'
+import importlib, importlib.metadata as md, pathlib, sys
+from packaging.requirements import Requirement
+print('Graph Python:', sys.version)
+for line in (pathlib.Path(sys.argv[1])/'src/studies/graph/requirements.txt').read_text().splitlines():
+    line = line.strip()
+    if not line or line.startswith('#'):
+        continue
+    req = Requirement(line)
+    if req.name.lower() == 'pytest':
+        continue
+    version = md.version(req.name)
+    importlib.import_module({'scikit-learn':'sklearn','PyYAML':'yaml'}.get(req.name,req.name))
+    print(req.name, version)
+    if not req.specifier.contains(version,prereleases=True):
+        raise SystemExit(f'Graph requirement {req}; installed {version}')
+try:
+    import umap
+except ImportError:
+    print('Status: WARNING: Optional UMAP unavailable; producer may report NOT_ESTIMABLE')
+PY
+    # Use the existing read-only reference resolver; never seal or approve here.
+    if ! env -u PYTHONHOME PYTHONNOUSERSITE=1 PYTHONPATH="$graph_path" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - <<'PY'
+from types import SimpleNamespace
+import common
+from src._internal.studies.longitudinal_graph._review.review_cli import resolve_review_options
+from src._internal.studies.longitudinal_graph._review.reference import verify_reference
+args = SimpleNamespace(output_root=None, run_id=None, mode='candidate-qc',
+                       reference_run_id=None, reference_root=None, freeze_reference=False)
+resolved = resolve_review_options(args, common)
+seal = resolved.output_root/'references'/f'{resolved.reference_run_id}.json'
+if seal.is_file():
+    verify_reference(seal)
+    print('PASS: Longitudinal Graph historical seal and archive integrity')
+else:
+    print('Status: WARNING: Historical archive discovered; not sealed/verified by check mode')
+PY
+    then printf 'Status: WARNING: Longitudinal Graph reference missing, ambiguous or invalid; scientific review remains required\n'; fi
+    probe 'Apptainer image' test -r "$base/containers/vllm-0.11.2.sif"
+    probe 'Container Python' test -x "$base/sjd_container_env/bin/python"
+    if module load apptainer && command -v apptainer; then
+        local binds=(--bind "$base:$base")
+        if [[ "$obj" != "$base/"* ]]; then binds+=(--bind "$obj:$obj"); fi
+        export APPTAINERENV_HF_HUB_OFFLINE=1 APPTAINERENV_TRANSFORMERS_OFFLINE=1
+        export APPTAINERENV_HF_HUB_DISABLE_TELEMETRY=1 APPTAINERENV_VLLM_NO_USAGE_STATS=1
+        export APPTAINERENV_PYTHONNOUSERSITE=1 APPTAINERENV_PYTHONDONTWRITEBYTECODE=1
+        export APPTAINERENV_CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
+        export APPTAINERENV_SJD_CANONICAL_REPO="$obj"
+        probe 'Apptainer Python, vLLM extensions and CUDA (no model loading)' apptainer exec --nv --cleanenv "${binds[@]}" --pwd "$obj" "$base/containers/vllm-0.11.2.sif" "$base/sjd_container_env/bin/python" -B - <<'PY'
+import torch, vllm, vllm._C, vllm._moe_C, transformers, openai_harmony
+from src._internal.semantic_harmonization.settings import load_config, inference_mode
+assert torch.cuda.is_available(), 'CUDA unavailable inside the container'
+print('GPU:', torch.cuda.get_device_name(0), 'torch:', torch.__version__, 'vLLM:', vllm.__version__)
+cfg = load_config()
+if inference_mode(cfg) == 'auto':
+    from pathlib import Path
+    for name in ('gpt_oss','knowledge_dir'):
+        value = cfg['paths'].get(name)
+        if not value or not Path(value).exists():
+            print('Status: WARNING: Configured local inference resource unavailable:', name)
+PY
+    else
+        printf 'FAILED: Apptainer module or executable unavailable\n'; bad=1
+    fi
+    git -C "$eda" rev-parse HEAD || true
+    git -C "$obj" rev-parse HEAD || true
+    return "$bad"
+}
+export -f preflight
+run_stage preflight "$OBJ1_ROOT" bash -c 'preflight "$@"' _ "$EDA_SJD_ROOT" "$OBJ1_ROOT" "$EDA_PYTHON" "$OBJ1_PYTHON" "$GRAPH02_PYTHON"
+if [[ "$MODE" == check ]]; then exit 0; fi
 # Keep the upstream repo's own dependency order and fail-fast behavior.
 run_stage eda "$EDA_SJD_ROOT" "$EDA_PYTHON" -u src/00_super_main.py
 py() { local stage="$1"; shift; run_stage "$stage" "$OBJ1_ROOT" "$OBJ1_PYTHON" -u "$@"; }
@@ -210,7 +391,7 @@ else FAIL=1; fi
 graph_py() {
     local stage="$1"; shift
     local graph_path="${GRAPH02_PYTHONPATH:-$HOME/.graph02_deps}"
-    run_stage "$stage" "$OBJ1_ROOT" env -u PYTHONHOME PYTHONNOUSERSITE=1 PYTHONPATH="$graph_path" "$GRAPH02_PYTHON" -u "$@"
+    run_stage "$stage" "$OBJ1_ROOT" env -u PYTHONHOME PYTHONNOUSERSITE=1 PYTHONPATH="$graph_path" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$GRAPH02_PYTHON" -u "$@"
 }
 graph_py graph_study src/studies/graph/run_graph_study.py || FAIL=1
 if graph_py longitudinal01 src/studies/longitudinal_graph/01_prepare_longitudinal_data.py; then
