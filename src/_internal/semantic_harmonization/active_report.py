@@ -63,8 +63,6 @@ def classify(row, cfg):
     Actual assay comments may change routing; this is deliberately not a
     replay, not a validated decision log and not evidence of GPT-OSS use.
     """
-    if row["effective_origin"] == "manual_correction":
-        return "control"
     variable = row["variable"]
     raw = json.loads(row["raw_json"])
     if variable in REDUNDANT_LAB_TEXT:

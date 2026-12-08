@@ -2,6 +2,10 @@
 
 La V2 de `obj1_sjd` publica la tabla clínica Effective y sus sidecars tipados después de Step 10. Effective conserva el esquema Arrow, las claves, el orden y los nulos del original. Solo aplica correcciones completas, validadas y representables en el tipo de origen. En los demás casos conserva el valor literal y registra los hallazgos respaldados en las tablas tipadas.
 
+## Correcciones de datos fuente
+
+Las correcciones manuales de los Excel clínicos se realizan exclusivamente en el paso 01 de `eda_sjd`, mediante su JSON local. `obj1_sjd` no aplica un segundo JSON de correcciones sobre Effective. Después de corregir el origen, reconstruye el pipeline de `eda_sjd`, sincroniza el spine con `src/00_build_visit_spine.py`, regenera los productos de entrada de Step 10 y vuelve a ejecutar la armonización activa desde el Step 10 actualizado. El archivo local histórico de correcciones de `obj1_sjd`, si existe, permanece excluido de Git y ya no se consume. No reutilices un Effective anterior como resultado de la nueva cohorte.
+
 ## Entradas y productores
 
 | Entrada | Productor y uso |
@@ -297,32 +301,3 @@ paciente o un provisional si no hay ninguno. Los conteos de celdas
 compuestas y no reconocidas, y de pacientes provisionales por formato
 no reconocido, se guardan en la auditoría de privacidad. Revisar estos
 conteos localmente antes de compartir; no se guardan los textos rechazados.
-
-
-## Manual corrections (CPU only)
-
-Copy `src/semantic_harmonization/configs/manual_corrections.example.json` to
-`manual_corrections.local.json` in the same folder. The local JSON contains
-restricted patient-level data and is ignored by Git. Use the internal Effective
-patient_id, integer clinical_visit_number, and exact spine__interval_name
-(string or null), never the exported pseudonym or a number of months.
-Use exact existing column names (e.g. essdai__total, esspri__total,
-pro__sf36_pcs); null explicitly clears a nullable cell. No new columns or
-episodes are created. A correction to a score total recomputes pop__status
-using the existing classification. Components are not inferred; other
-dependent clinical variables require review. Age at diagnosis may be derived
-in Step 11 and is not assumed to exist in Effective.
-
-Run `src/semantic_harmonization/apply_manual_corrections.py` without
-arguments from the editor, or execute it with the repository Python environment.
-It reads the current canonical Effective, validates the complete batch, and
-regenerates the existing parquet, CSV, share candidate, QC and HTML via the
-normal publication path without inference. No-change runs leave outputs intact.
-The private manual_corrections_audit.csv (and parquet) in active QC contains
-the immediate before/after values of the last publication batch; the endpoint
-HTML is not an inference or manual-edit trace. The full semantic refresh also
-applies the local JSON after automatic transformations. Keep all active
-corrections in that JSON; removing an entry does not undo an already-published
-edit on a CPU-only run. To remove an edit, explicitly restore its verified
-value or run a full refresh from Step 10 with the revised JSON. Regenerate
-dependent Block A, Pharma, Economic and Graph artifacts as needed.

@@ -28,22 +28,12 @@ from src._internal.semantic_harmonization.settings import write_json
 from .active_cache import _active_cache_identity, _read_active_cache, _write_active_cache
 
 
-def _active_review(original, wide, cfg, manual_audit=None):
+def _active_review(original, wide, cfg):
     """Summarize the final episode table against its immutable source, not prior runs."""
     from src._internal.semantic_harmonization.effective_values import encode_value
     from src._internal.semantic_harmonization.inventory import protected, route
 
     audit, variables = [], []
-    manual = set()
-    if manual_audit is not None and len(manual_audit):
-        from .manual_corrections import _json
-        positions = {(str(row["patient_id"]), str(row["clinical_episode_id"])): i
-                     for i, row in enumerate(wide.select(["patient_id", "clinical_episode_id"]).to_pylist())}
-        for row in manual_audit.to_pylist():
-            i = positions.get((row["patient_id"], row["clinical_episode_id"]))
-            name = row["variable_to_fix"]
-            if i is not None and name in wide.column_names and _json(wide[name][i].as_py()) == row["after_json"]:
-                manual.add((i, name))
     families = defaultdict(Counter)
     measures = ("cells", "source_null", "source_nonnull", "effective_cells",
                 "effective_null", "effective_nonnull", "effective_empty",
@@ -78,8 +68,6 @@ def _active_review(original, wide, cfg, manual_audit=None):
             counts["retained_exact_cells" if same else "changed_cells"] += 1
             decision = ("original_null" if not raw.is_valid else "original_unchanged") if same else (
                 "derived_recomputed" if name.startswith("sero__") else "text_harmonized")
-            if (i, name) in manual:
-                decision = "manual_correction"
             pairs[(raw_json, effective_json, decision)] += 1
         for (raw_json, effective_json, decision), n in pairs.items():
             audit.append(dict(variable=name, family=family, source_grain="episode_variable",
@@ -153,9 +141,7 @@ def report_active(cfg: dict) -> Path:
         if not check_keys(original.select(KEYS).to_pandas(), "Step 10").equals(
                 check_keys(wide.select(KEYS).to_pandas(), "Effective")):
             raise ValueError("Effective episode keys or order differ from Step 10")
-        audit_path = qc / "manual_corrections_audit.parquet"
-        manual_audit = pq.read_table(audit_path) if audit_path.is_file() else None
-        tables = _active_review(original, wide, cfg, manual_audit)
+        tables = _active_review(original, wide, cfg)
         report.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=qc, prefix=".report-") as temp, \
              tempfile.TemporaryDirectory(dir=report, prefix=".html-") as report_tmp:
@@ -175,23 +161,18 @@ def report_active(cfg: dict) -> Path:
     return report / "semantic_harmonization_final.html"
 
 
-def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=None, manual_audit=None, normalize=True):
+def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=None):
     """Stage the canonical Effective, share candidate and current QC before replacement."""
     from src._internal.semantic_harmonization.effective_values import lowercase_lab_results
 
-    if normalize:
-        wide = lowercase_lab_results(wide)
-    if manual_audit is None:
-        from .manual_corrections import apply_corrections, corrections_path, load_corrections
-        wide, manual_audit = apply_corrections(wide, load_corrections(corrections_path(cfg)))
+    wide = lowercase_lab_results(wide)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     paths = cfg["paths"]
     qc = Path(paths["output"])
     report = Path(paths.get("report", qc))
     report.mkdir(mode=0o700, parents=True, exist_ok=True)
     qc.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tables = _active_review(original, wide, cfg, manual_audit)
-    tables["manual_corrections_audit"] = manual_audit
+    tables = _active_review(original, wide, cfg)
     from src._internal.semantic_harmonization.share_ids import build_semantic_share
 
     share, share_qc = build_semantic_share(wide.to_pandas(), cfg)
@@ -230,40 +211,6 @@ def _refresh_active_outputs(original, wide, cfg, target, *, reference_counts=Non
     print(f"Pseudonymized review-only CSV: {target.parent / 'to_share.csv'}", flush=True)
     print(f"Effective QC: {qc}", flush=True)
     print(f"Effective HTML: {report / 'semantic_harmonization_final.html'}", flush=True)
-    print(f"Manual corrections audit: {qc / 'manual_corrections_audit.csv'} | rows={len(manual_audit)}", flush=True)
-
-
-def apply_manual_active(cfg: dict) -> Path:
-    """Patch the current canonical table and reuse its locked publication path."""
-    from .manual_corrections import apply_corrections, corrections_path, load_corrections
-    from .settings import KEYS
-
-    paths = cfg["paths"]
-    target = Path(paths["analytic"]) / EFFECTIVE
-    if not target.is_file() or target.is_symlink():
-        raise FileNotFoundError("Canonical Effective is required")
-    directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fcntl.flock(directory, fcntl.LOCK_EX)
-        corrections = load_corrections(corrections_path(cfg), required=True)
-        original, current = pq.read_table(paths["integrated"]), pq.read_table(target)
-        if not original.select(KEYS).equals(current.select(KEYS), check_metadata=False):
-            raise ValueError("Effective episode keys/order differ from Step 10")
-        wide, audit = apply_corrections(current, corrections)
-        statuses = Counter(audit["status"].to_pylist())
-        print(f"Patients={len(set(current['patient_id'].to_pylist()))} | episodes={len(current)}"
-              f" | variables={current.num_columns} | requested={len(corrections)}"
-              f" | applied={statuses['APPLIED']} | recomputed={statuses['RECOMPUTED']}"
-              f" | unchanged={statuses['UNCHANGED']}", flush=True)
-        if statuses["APPLIED"] or statuses["RECOMPUTED"]:
-            _refresh_active_outputs(original, wide, cfg, target, manual_audit=audit, normalize=False)
-            print("WARNING: regenerate downstream artifacts that depend on Effective; "
-                  "review other derived variables against their clinical sources.", flush=True)
-        else:
-            print("No value changes; existing outputs and audit retained.", flush=True)
-    finally:
-        os.close(directory)
-    return target
 
 
 def share_active(cfg: dict) -> Path:
