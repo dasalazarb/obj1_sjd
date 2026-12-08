@@ -32,3 +32,4 @@ src/semantic_harmonization/configs/input_selection.local.yaml
 src/semantic_harmonization/configs/report_selection.local.yaml
 Consolidated_Codebook_all_columns.xlsx
 sjd_semantic_knowledge/
+src/semantic_harmonization/configs/manual_corrections.local.json
