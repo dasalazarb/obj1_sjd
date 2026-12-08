@@ -67,34 +67,35 @@ def test_dry_run_no_writes_and_missing_key_fails(tmp_path):
     assert not args.pseudonym_key.exists()
 
 
-def test_reuse_checks_inputs_code_key_and_rebuild_is_deterministic(tmp_path):
-    args,_=sources(tmp_path);module=producer();module.run(args)
-    original=args.output.read_bytes()
-    args.reuse_validated_inputs=True
-    assert module.run(args)['status']=='validated_reuse'
-    original_key=args.pseudonym_key.read_bytes()
-    args.pseudonym_key.write_bytes(b'changed-synthetic-key'+b'x'*32)
-    with pytest.raises(ValueError,match='key changed'):module.run(args)
-    args.pseudonym_key.write_bytes(original_key)
-    args.reuse_validated_inputs=False;args.force_rebuild=True
-    module.run(args)
-    assert args.output.read_bytes()==original  # analytic names don't expose key-dependent tokens
-
-
-def test_default_rerun_reuses_and_rebuilds_changed_inputs(tmp_path):
+def test_default_rebuild_uses_current_inputs_without_validating_old_publication(tmp_path):
     from src._internal.block_A._08_build_medications.persistence import manifest_path
     args, _ = sources(tmp_path)
     module = producer()
     assert module.run(args)['status'] == 'published'
-    assert module.run(args)['status'] == 'validated_reuse'
     before = args.output.read_bytes()
+    assert module.run(args)['status'] == 'published'
+    assert args.output.read_bytes() == before
+    # Prior corruption or an obsolete manifest must not block a new build.
+    args.output.write_bytes(b'old invalid parquet')
+    manifest_path(args.output).write_text('old invalid manifest')
     args.cohort.write_text(args.cohort.read_text() + '\n')
     assert module.run(args)['status'] == 'published'
     assert args.output.read_bytes() == before
     generations = args.audit_root / 'restricted' / 'generations'
-    assert any((p / '08_previous_episode_features.parquet').is_file()
-               for p in generations.iterdir())
+    assert not any((p / '08_previous_episode_features.parquet').exists()
+                   for p in generations.iterdir())
     assert manifest_path(args.output).exists()
+
+
+def test_rebuild_retains_protected_key_scope(tmp_path):
+    args, _ = sources(tmp_path)
+    module = producer()
+    module.run(args)
+    before = args.output.read_bytes()
+    args.pseudonym_key.write_bytes(b'changed-synthetic-key'+b'x'*32)
+    with pytest.raises(ValueError, match='key changed'):
+        module.run(args)
+    assert args.output.read_bytes() == before
 
 
 @pytest.mark.parametrize('failure',['ctdb_patient','source_collision','spine_missing','upstream_overwrite'])

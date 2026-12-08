@@ -562,9 +562,17 @@ def _interval(row):
 
 def enrich(records, legacy_rules, linkage):
     result = records.copy()
-    axes = [classify(row.drug_raw if row.name_present else '', row.ingredient_raw if row.name_present else '',
-                     row.route, legacy_rules,
-                     source_kind='CTDB' if row.source_kind == 'CTDB' else 'BTRIS')
+    # Classification is a deterministic function of these four inputs.
+    # Cache only within this invocation, with the same vocabulary and rules.
+    from functools import lru_cache
+
+    @lru_cache(maxsize=8192)
+    def classify_name(drug, ingredient, route, source_kind):
+        return classify(drug, ingredient, route, legacy_rules, source_kind=source_kind)
+
+    axes = [classify_name(row.drug_raw if row.name_present else '',
+                          row.ingredient_raw if row.name_present else '',
+                          row.route, 'CTDB' if row.source_kind == 'CTDB' else 'BTRIS')
             for row in result.itertuples()]
     # Stable schema also when every source is unavailable.
     empty = classify('', '', '', legacy_rules)

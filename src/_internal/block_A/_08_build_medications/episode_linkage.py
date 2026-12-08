@@ -20,25 +20,31 @@ def match(documents, spine, secret):
     if (episodes.episode_start_date > episodes.episode_end_date).any():
         raise ValueError('reversed Step00 episode bounds')
     episodes['token'] = episodes.patient_id.map(lambda p: pseudonym(secret, 'patient', str(p)))
-    groups = {token: rows for token, rows in episodes.groupby('token')}
+    episodes['window_start'] = episodes.episode_start_date - pd.DateOffset(years=1)
+    episodes['window_end'] = episodes.episode_end_date + pd.DateOffset(years=1)
+    groups = {token: tuple(rows.itertuples(index=False)) for token, rows in episodes.groupby('token')}
     records = []
     for doc in documents.itertuples(index=False):
         group = groups.get(doc.linked_patient_pseudonymous)
         if group is None:
             # Nonclinical original CTDB reports remain in the protected catalogue.
             continue
-        for ep in group.itertuples(index=False):
+        # Parse each document once, not once per candidate episode.
+        if doc.source_kind == 'CTDB':
+            document_refs = {'ctdb_visit': exact_day(doc.visit_documentation_date)}
+        else:
+            document_refs = {kind: exact_day(getattr(doc, kind + '_raw'))
+                             for kind in ('order_start', 'order_end', 'initial_consent')}
+        for ep in group:
             start, end = ep.episode_start_date, ep.episode_end_date
             if doc.source_kind == 'CTDB':
                 if str(doc.original_episode_id) != str(ep.clinical_episode_id):
                     continue
-                refs = {'ctdb_visit': exact_day(doc.visit_documentation_date)}
+                refs = document_refs
                 selected, relation, evidence = 'ctdb_visit', 'original_visit', 'reported_at_original_visit'
             else:
-                refs = {kind: exact_day(getattr(doc, kind + '_raw'))
-                        for kind in ('order_start', 'order_end', 'initial_consent')}
-                refs = {k: d for k, d in refs.items() if pd.notna(d) and
-                        start - pd.DateOffset(years=1) <= d <= end + pd.DateOffset(years=1)}
+                refs = {k: d for k, d in document_refs.items() if pd.notna(d) and
+                        ep.window_start <= d <= ep.window_end}
                 if not refs:
                     continue
                 selected = next(k for k in ('order_start','order_end','initial_consent') if k in refs)
