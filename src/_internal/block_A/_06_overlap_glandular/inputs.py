@@ -74,9 +74,16 @@ def validate_spine(episodes: pd.DataFrame) -> None:
     assert (
         baseline["clinical_anchor_date"].eq(baseline["clinical_baseline_date"]).all()
     ), "Baseline date mismatch"
-    assert baseline["clinical_visit_number"].eq(1).all(), (
-        "Clinical baseline is not clinical visit number 1"
+    # Visit numbers index all clinical episodes, including episodes preceding
+    # the official eligible baseline. Never redefine the upstream baseline.
+    numbers = episodes["clinical_visit_number"]
+    assert numbers.notna().all() and numbers.ge(1).all() and numbers.mod(1).eq(0).all(), (
+        "Clinical visit number must be a positive integer"
     )
+    for column in ("time_since_clinical_baseline_days", "time_since_clinical_baseline_years"):
+        assert baseline[column].eq(0).fillna(False).all(), (
+            f"Official clinical baseline must have zero elapsed time: {column}"
+        )
     for _, group in episodes.groupby("patient_id", sort=False):
         ordered = group.sort_values(
             ["clinical_visit_number", "clinical_anchor_date"], kind="stable"

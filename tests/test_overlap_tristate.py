@@ -441,3 +441,36 @@ def test_leave_one_domain_out_removes_biological_activity():
         if key != "biological"
     ]
     assert frame[remaining].sum(axis=1).eq(0).all()
+
+
+@pytest.mark.parametrize(
+    ("baseline_number", "days"), [(1, [0, 15]), (2, [-2, 0, 15]), (3, [-2, 0, 0, 15])]
+)
+def test_official_baseline_can_follow_first_clinical_visit(baseline_number, days):
+    date = pd.Timestamp("2020-01-01")
+    numbers = list(range(1, len(days) + 1))
+    spine = pd.DataFrame({
+        "patient_id": ["p"] * len(days),
+        "clinical_episode_id": [f"e{i}" for i in numbers],
+        "clinical_visit_number": pd.array(numbers, dtype="Int64"),
+        "clinical_visit": [True] * len(days),
+        "is_clinical_baseline": [i == baseline_number for i in numbers],
+        "clinical_baseline_episode_id": [f"e{baseline_number}"] * len(days),
+        "clinical_baseline_date": [date] * len(days),
+        "clinical_anchor_date": date + pd.to_timedelta(days, unit="D"),
+        "time_since_clinical_baseline_days": pd.array(days, dtype="Int64"),
+        "time_since_clinical_baseline_years": [d / 365.25 for d in days],
+    })
+    before = spine.copy(deep=True)
+    step.validate_spine(spine)
+    pd.testing.assert_frame_equal(spine, before)
+
+    for column, value in (
+        ("clinical_visit_number", pd.NA),
+        ("time_since_clinical_baseline_days", 1),
+        ("time_since_clinical_baseline_years", float("nan")),
+    ):
+        invalid = spine.copy()
+        invalid.loc[invalid.is_clinical_baseline, column] = value
+        with pytest.raises(AssertionError):
+            step.validate_spine(invalid)
