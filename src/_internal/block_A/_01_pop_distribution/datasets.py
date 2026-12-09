@@ -223,6 +223,10 @@ def build_longitudinal_pop_dataset(df: pd.DataFrame, codebook: pd.DataFrame | No
     work["baseline_pop_status"] = work["clinical_baseline_pop_status"]
     work["baseline_pop_status_display"] = work["baseline_pop_status"].map(DISPLAY)
 
+    # Refresh score references after merges reset the index.
+    e = work["essdai_total"]
+    ptotal = work["esspri_total_observed"]
+
     qc_counts.update({"n_unique_patients": int(work["patient_id"].nunique()), "n_rows_missing_essdai": int(e.isna().sum()), "n_rows_missing_esspri": int(ptotal.isna().sum()), "n_rows_negative_time": int(pd.to_numeric(work["time_since_clinical_baseline_days"], errors="coerce").lt(0).sum())})
     if qc_counts["n_rows_negative_time"]:
         warnings.append(f"QC error: {qc_counts['n_rows_negative_time']} clinical episodes have negative time since clinical baseline; rows retained.")
