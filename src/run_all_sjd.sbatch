@@ -33,6 +33,40 @@ else
     EDA_PYTHON="${EDA_PYTHON:-python3.12}"
 fi
 GRAPH02_PYTHON="${GRAPH02_PYTHON:-$OBJ1_PYTHON}"
+
+# Do not inherit a personal Python overlay or the 3.10 C++ runtime into EDA
+# or the container launcher, even when submitted from an interactive shell.
+unset PYTHONHOME PYTHONPATH PYTHONNOUSERSITE
+IFS=: read -r -a inherited_libs <<< "${LD_LIBRARY_PATH:-}"
+clean_libs=()
+for lib in "${inherited_libs[@]}"; do
+    [[ -n "$lib" && "${lib%/}" != /usr/local/Anaconda/envs/py3.10/lib ]] || continue
+    clean_libs+=("$lib")
+done
+if (( ${#clean_libs[@]} )); then
+    LD_LIBRARY_PATH="$(IFS=:; printf '%s' "${clean_libs[*]}")"
+    export LD_LIBRARY_PATH
+else
+    unset LD_LIBRARY_PATH
+fi
+unset inherited_libs clean_libs lib
+
+# Use the existing, validated 3.10 overlay for all OBJ1 consumers.
+# Limit these settings to the child command and its descendants.
+python310_runtime() {
+    local interpreter="$1" resolved bin_dir lib_dir
+    shift
+    resolved="$(command -v "$interpreter")" || return 127
+    bin_dir="$(dirname "$resolved")"
+    lib_dir="$(dirname "$bin_dir")/lib"
+    env -u PYTHONHOME \
+        PYTHONNOUSERSITE=1 \
+        PYTHONPATH="${GRAPH02_PYTHONPATH:-$HOME/.graph02_deps}" \
+        LD_LIBRARY_PATH="$lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        PATH="$bin_dir:$PATH" \
+        "$@"
+}
+export -f python310_runtime
 # An override may point to an already provisioned environment; never install packages here.
 export MPLBACKEND=Agg PYTHONHASHSEED=0 PYTHONUNBUFFERED=1
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
@@ -142,7 +176,7 @@ finish() {
         done
         printf '\n## Cohort dimensions (current published Effective only)\n\n'
         if awk -F '\t' '$1=="semantic" && ($2=="SUCCESS" || $2=="WARNING"){ok=1} END{exit !ok}' "$TSV"; then
-            "$OBJ1_PYTHON" - "$OBJ1_ROOT" <<'PY' || printf 'N/A — unable to read current cohort metadata.\n'
+            python310_runtime "$OBJ1_PYTHON" "$OBJ1_PYTHON" - "$OBJ1_ROOT" <<'PY' || printf 'N/A — unable to read current cohort metadata.\n'
 import sys
 from pathlib import Path
 import pyarrow.parquet as pq
@@ -178,7 +212,6 @@ preflight() {
     set -uo pipefail
     export PYTHONDONTWRITEBYTECODE=1
     local eda="$1" obj="$2" ep="$3" op="$4" gp="$5"
-    local graph_path="${GRAPH02_PYTHONPATH:-$HOME/.graph02_deps}"
     local base=/data/salazarda bad=0
     probe() {
         local label="$1"; shift
@@ -192,7 +225,7 @@ preflight() {
     probe 'OBJ1 interpreter' command -v "$op"
     probe 'Graph interpreter' command -v "$gp"
     # EDA's own ordered list is authoritative. Do not invoke the producers.
-    probe 'EDA producer files and declared dependencies' bash -c 'cd "$1" && "$2" -B -' _ "$eda" "$ep" <<'PY'
+    probe 'EDA producer files and declared dependencies' bash -c 'cd "$1" && PYTHONNOUSERSITE=1 "$2" -B -' _ "$eda" "$ep" <<'PY'
 import importlib, importlib.metadata as md, pathlib, runpy, sys
 from packaging.requirements import Requirement
 assert sys.version_info[:2] == (3, 12), sys.version
@@ -219,7 +252,7 @@ for line in (root/'requirements.txt').read_text().splitlines():
         print('Status: WARNING: EDA pin differs:', req, 'installed:', version)
 print('EDA Python:', sys.version)
 PY
-    probe 'Original EDA inputs and writable roots' "$op" -B - "$eda" "$obj" <<'PY'
+    probe 'Original EDA inputs and writable roots' python310_runtime "$op" "$op" -B - "$eda" "$obj" <<'PY'
 from pathlib import Path
 import os, sys, shutil
 eda, obj = map(Path, sys.argv[1:])
@@ -252,14 +285,16 @@ for root in (eda,obj):
 if missing:
     raise SystemExit('Missing/unreadable/unwritable: '+ '; '.join(missing))
 PY
-    probe 'OBJ1 and Pharma imports, producer files and configs' "$op" -B - "$obj" <<'PY'
+    probe 'OBJ1 and Pharma imports, producer files and configs' python310_runtime "$op" "$op" -B - "$obj" <<'PY'
 import importlib, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 print('OBJ1 Python:', sys.version)
 assert sys.version_info >= (3,10), sys.version
-for name in ('numpy','pandas','pyarrow','openpyxl','scipy','statsmodels','sklearn','matplotlib','seaborn','plotly','yaml','pydantic'):
+for name in ('numpy','pandas','pyarrow','openpyxl','scipy','statsmodels','sklearn','matplotlib','seaborn','plotly','yaml','pydantic','pydantic_core','numexpr','bottleneck'):
     mod = importlib.import_module(name)
-    print(name, getattr(mod,'__version__','N/A'))
+    print(name, getattr(mod,'__version__','N/A'), getattr(mod,'__file__','N/A'))
+from src.semantic_harmonization.study_input import active_study_input
+print('Semantic study input: import OK')
 # Check the explicit master plan, not an automatic recursive execution.
 text = (root/'src/run_all_sjd.sbatch').read_text().split('# Keep the upstream repo')[1]
 paths = set(re.findall(r'src/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.(?:py|sh|sbatch)',text))
@@ -278,7 +313,7 @@ for name in ('src/studies/pharma/config.yaml','src/studies/graph/config.yaml',
     import yaml
     assert isinstance(yaml.safe_load((root/name).read_text()),dict), name
 PY
-    probe 'Graph and Longitudinal Graph production requirements' env -u PYTHONHOME PYTHONNOUSERSITE=1 PYTHONPATH="$graph_path" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - "$obj" <<'PY'
+    probe 'Graph and Longitudinal Graph production requirements' python310_runtime "$gp" env OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - "$obj" <<'PY'
 import importlib, importlib.metadata as md, pathlib, sys
 from packaging.requirements import Requirement
 print('Graph Python:', sys.version)
@@ -300,7 +335,7 @@ except ImportError:
     print('Status: WARNING: Optional UMAP unavailable; producer may report NOT_ESTIMABLE')
 PY
     # Use the existing read-only reference resolver; never seal or approve here.
-    if ! env -u PYTHONHOME PYTHONNOUSERSITE=1 PYTHONPATH="$graph_path" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - <<'PY'
+    if ! python310_runtime "$gp" env OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - <<'PY'
 from types import SimpleNamespace
 import common
 from src._internal.studies.longitudinal_graph._review.review_cli import resolve_review_options
@@ -350,8 +385,8 @@ export -f preflight
 run_stage preflight "$OBJ1_ROOT" bash -c 'preflight "$@"' _ "$EDA_SJD_ROOT" "$OBJ1_ROOT" "$EDA_PYTHON" "$OBJ1_PYTHON" "$GRAPH02_PYTHON"
 if [[ "$MODE" == check ]]; then exit 0; fi
 # Keep the upstream repo's own dependency order and fail-fast behavior.
-run_stage eda "$EDA_SJD_ROOT" "$EDA_PYTHON" -u src/00_super_main.py
-py() { local stage="$1"; shift; run_stage "$stage" "$OBJ1_ROOT" "$OBJ1_PYTHON" -u "$@"; }
+run_stage eda "$EDA_SJD_ROOT" env PYTHONNOUSERSITE=1 "$EDA_PYTHON" -u src/00_super_main.py
+py() { local stage="$1"; shift; run_stage "$stage" "$OBJ1_ROOT" bash -c 'python310_runtime "$@"' _ "$OBJ1_PYTHON" "$OBJ1_PYTHON" -u "$@"; }
 py 00_legacy_input src/00_input_data.py
 py 00_spine src/00_build_visit_spine.py
 py 01_essdai_esspri src/block_A/01_essdai_esspri.py
@@ -386,12 +421,11 @@ if py pharma00 src/studies/pharma/00_profile_labs.py &&
    py pharma03b src/studies/pharma/03b_pharma_history_feasibility.py &&
    py pharma04 src/studies/pharma/04_pharma_history_aware.py &&
    py pharma05 src/studies/pharma/05_pharma_deck_evidence.py; then
-    run_stage pharma_package "$OBJ1_ROOT" bash src/studies/pharma/collect_pharma_deck.sh || FAIL=1
+    run_stage pharma_package "$OBJ1_ROOT" bash -c 'python310_runtime "$@"' _ "$OBJ1_PYTHON" bash src/studies/pharma/collect_pharma_deck.sh || FAIL=1
 else FAIL=1; fi
 graph_py() {
     local stage="$1"; shift
-    local graph_path="${GRAPH02_PYTHONPATH:-$HOME/.graph02_deps}"
-    run_stage "$stage" "$OBJ1_ROOT" env -u PYTHONHOME PYTHONNOUSERSITE=1 PYTHONPATH="$graph_path" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$GRAPH02_PYTHON" -u "$@"
+    run_stage "$stage" "$OBJ1_ROOT" bash -c 'python310_runtime "$@"' _ "$GRAPH02_PYTHON" env OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$GRAPH02_PYTHON" -u "$@"
 }
 graph_py graph_study src/studies/graph/run_graph_study.py || FAIL=1
 if graph_py longitudinal01 src/studies/longitudinal_graph/01_prepare_longitudinal_data.py; then
