@@ -10,7 +10,8 @@
 #SBATCH --open-mode=append
 
 # Submit from obj1_sjd: sbatch src/run_all_sjd.sbatch
-# No scientific parameters are changed here; each producer owns its defaults.
+# Scope: EDA -> OBJ1 Block A (through Step 10) -> Semantic Harmonization.
+# No downstream analyses are launched. Each producer owns its scientific defaults.
 set -Eeuo pipefail
 umask 077
 MODE=full
@@ -32,7 +33,6 @@ if [[ -x /usr/local/Anaconda/envs/py3.12/bin/python ]]; then
 else
     EDA_PYTHON="${EDA_PYTHON:-python3.12}"
 fi
-GRAPH02_PYTHON="${GRAPH02_PYTHON:-$OBJ1_PYTHON}"
 
 # Do not inherit a personal Python overlay or the 3.10 C++ runtime into EDA
 # or the container launcher, even when submitted from an interactive shell.
@@ -94,11 +94,10 @@ exec > >(tee -a "$MASTER") 2>&1
 printf 'stage\tstatus\texit_code\twall_seconds\tuser_cpu_seconds\tsystem_cpu_seconds\tmax_rss_kib\tlog\n' > "$TSV"
 ACTIVE=''
 WARN=0
-FAIL=0
 CURRENT_START=0
 
 # Explicit plan: no recursive scanning of Python files, archived code or tests.
-PLAN=(preflight eda 00_legacy_input 00_spine 01_essdai_esspri 01_pop_distribution 01_extended_clinical 01_serological_profile 06_overlap 07_comorbidities 08_medications 09_pros 10_pop_transitions 10_integrated semantic 11_baseline 12_followup 13_progression 14_risk 15_secondary_trajectories 16_secondary_comparison 17_temporal_heterogeneity 17_temporal_validation baseline_report pharma00 pharma01 pharma02 pharma03 pharma03b pharma04 pharma05 pharma_package graph_study longitudinal01 longitudinal02 longitudinal03 longitudinal04 medication_review economic)
+PLAN=(preflight eda 00_legacy_input 00_spine 01_essdai_esspri 01_pop_distribution 01_extended_clinical 01_serological_profile 06_overlap 07_comorbidities 08_medications 09_pros 10_pop_transitions 10_integrated semantic)
 if [[ "$MODE" == check ]]; then PLAN=(preflight); fi
 record() {
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$TSV"
@@ -113,7 +112,7 @@ run_stage() {
     (cd "$root" && /usr/bin/time -f '%U\t%S\t%M' -o "$stats" -- "$@") > "$logfile" 2>&1 || rc=$?
     if [[ "$rc" == 0 ]]; then
         # Only explicit producer status markers, never a guessed scientific verdict.
-        if grep -Eiq 'Status: WARNING|Graph study (PARTIAL|COMPLETE_WITH_LIMITATIONS)' "$logfile" ||
+        if grep -Eiq 'Status: WARNING' "$logfile" ||
            { [[ "$name" == eda && -f "$root/outputs/logs/00_super_main/execution.log" ]] &&
              grep -Eq 'Status: WARNING|completed with warnings' "$root/outputs/logs/00_super_main/execution.log"; }; then
             status=WARNING; WARN=1
@@ -128,7 +127,6 @@ run_stage() {
     printf '[%s] %s %s (exit %s)\n' "$(date -Is)" "$name" "$status" "$rc"
     return "$rc"
 }
-blocked() { WARN=1; record "$1" BLOCKED NA NA NA NA NA "$2"; }
 # The existing producer's log is authoritative for its 14 substeps.
 finish() {
     local rc=$? final=SUCCESS end stamp stage
@@ -150,7 +148,7 @@ finish() {
         printf '# SjD master execution report\n\n'
         printf '**Status: %s** | Mode: %s | Job: %s\n\n' "$final" "$MODE" "${SLURM_JOB_ID:-N/A}"
         printf 'Start: %s  \nEnd: %s  \nWall time: %s seconds  \n' "$START_ISO" "$stamp" "$((end-START))"
-        printf 'Requested CPUs: %s  \nRequested memory (MB/node): %s  \nAllocated GPUs: %s  \nMeasured GPU utilization/memory: N/A\n\n' "${SLURM_CPUS_PER_TASK:-N/A}" "${SLURM_MEM_PER_NODE:-N/A}" "${SLURM_JOB_GPUS:-N/A}"
+        printf 'Requested CPUs: %s  \nRequested memory (MB/node): %s  \nAllocated GPU IDs (SLURM_JOB_GPUS): %s  \nMeasured GPU utilization/memory: N/A\n\n' "${SLURM_CPUS_PER_TASK:-N/A}" "${SLURM_MEM_PER_NODE:-N/A}" "${SLURM_JOB_GPUS:-N/A}"
         printf '## Stage execution\n\n| Stage | Status | Exit | Wall s | User CPU s | System CPU s | Max RSS KiB | Log / reason |\n|---|---|---:|---:|---:|---:|---:|---|\n'
         awk -F '\t' 'NR>1 {printf "| %s | %s | %s | %s | %s | %s | %s | `%s` |\n",$1,$2,$3,$4,$5,$6,$7,$8}' "$TSV"
         printf '\nCPU and RSS are GNU time measurements for each invoked command and its waited-for descendants; not whole-job peak memory. A zero exit means technical completion, not clinical validation.\n'
@@ -195,7 +193,7 @@ PY
         printf '- Semantic child log (existing launcher): `%s/work/semantic_harmonization/job-%s.log`\n' "$OBJ1_ROOT" "${SLURM_JOB_ID:-N/A}"
         printf '- Semantic HTML: `%s/outputs/reports/semantic_harmonization/run_pipeline/semantic_harmonization_final.html`\n' "$OBJ1_ROOT"
         printf '- Logs / stage table: `%s`\n' "$LOG"
-        printf '\nExisting files may be from previous attempts. Do not treat a FAILED report or BLOCKED stages as a complete refreshed publication. Independent producer outputs may already have been updated before a failure. Raw logs may contain restricted information; keep all outputs local.\n'
+        printf '\nExisting files may be from previous attempts. Do not treat a FAILED report as a complete refreshed publication. Earlier producer outputs may already have been updated before a failure. Raw logs may contain restricted information; keep all outputs local.\n'
         fi
     } > "$REPORT/.$REPORT_NAME.tmp"
     mv -f "$REPORT/.$REPORT_NAME.tmp" "$REPORT/$REPORT_NAME"
@@ -211,7 +209,7 @@ printf 'SjD master | mode: %s | started: %s\n' "$MODE" "$START_ISO"
 preflight() {
     set -uo pipefail
     export PYTHONDONTWRITEBYTECODE=1
-    local eda="$1" obj="$2" ep="$3" op="$4" gp="$5"
+    local eda="$1" obj="$2" ep="$3" op="$4"
     local base=/data/salazarda bad=0
     probe() {
         local label="$1"; shift
@@ -223,7 +221,6 @@ preflight() {
     probe 'GNU time' test -x /usr/bin/time
     probe 'EDA interpreter' command -v "$ep"
     probe 'OBJ1 interpreter' command -v "$op"
-    probe 'Graph interpreter' command -v "$gp"
     # EDA's own ordered list is authoritative. Do not invoke the producers.
     probe 'EDA producer files and declared dependencies' bash -c 'cd "$1" && PYTHONNOUSERSITE=1 "$2" -B -' _ "$eda" "$ep" <<'PY'
 import importlib, importlib.metadata as md, pathlib, runpy, sys
@@ -285,7 +282,7 @@ for root in (eda,obj):
 if missing:
     raise SystemExit('Missing/unreadable/unwritable: '+ '; '.join(missing))
 PY
-    probe 'OBJ1 and Pharma imports, producer files and configs' python310_runtime "$op" "$op" -B - "$obj" <<'PY'
+    probe 'OBJ1 upstream imports, producer files and configs' python310_runtime "$op" "$op" -B - "$obj" <<'PY'
 import importlib, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 print('OBJ1 Python:', sys.version)
@@ -293,64 +290,18 @@ assert sys.version_info >= (3,10), sys.version
 for name in ('numpy','pandas','pyarrow','openpyxl','scipy','statsmodels','sklearn','matplotlib','seaborn','plotly','yaml','pydantic','pydantic_core','numexpr','bottleneck'):
     mod = importlib.import_module(name)
     print(name, getattr(mod,'__version__','N/A'), getattr(mod,'__file__','N/A'))
-from src.semantic_harmonization.study_input import active_study_input
-print('Semantic study input: import OK')
 # Check the explicit master plan, not an automatic recursive execution.
 text = (root/'src/run_all_sjd.sbatch').read_text().split('# Keep the upstream repo')[1]
 paths = set(re.findall(r'src/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.(?:py|sh|sbatch)',text))
-paths.update(('src/reports/baseline/app.py','src/studies/pharma/config.yaml',
-              'src/studies/graph/config.yaml','src/studies/graph/requirements.txt',
-              'src/studies/longitudinal_graph/config.yaml',
-              'src/studies/longitudinal_graph/methodology_review.yaml'))
+paths.update(('src/semantic_harmonization/run_pipeline.py',
+              'src/semantic_harmonization/repository_root.sh'))
 for name in sorted(paths):
     assert (root/name).is_file(), name
 from src._internal.semantic_harmonization.settings import load_config
 cfg = load_config()
 codebook = pathlib.Path(cfg['paths']['codebook'])
 assert codebook.is_file(), codebook
-for name in ('src/studies/pharma/config.yaml','src/studies/graph/config.yaml',
-             'src/studies/longitudinal_graph/config.yaml','src/studies/longitudinal_graph/methodology_review.yaml'):
-    import yaml
-    assert isinstance(yaml.safe_load((root/name).read_text()),dict), name
 PY
-    probe 'Graph and Longitudinal Graph production requirements' python310_runtime "$gp" env OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - "$obj" <<'PY'
-import importlib, importlib.metadata as md, pathlib, sys
-from packaging.requirements import Requirement
-print('Graph Python:', sys.version)
-for line in (pathlib.Path(sys.argv[1])/'src/studies/graph/requirements.txt').read_text().splitlines():
-    line = line.strip()
-    if not line or line.startswith('#'):
-        continue
-    req = Requirement(line)
-    if req.name.lower() == 'pytest':
-        continue
-    version = md.version(req.name)
-    importlib.import_module({'scikit-learn':'sklearn','PyYAML':'yaml'}.get(req.name,req.name))
-    print(req.name, version)
-    if not req.specifier.contains(version,prereleases=True):
-        raise SystemExit(f'Graph requirement {req}; installed {version}')
-try:
-    import umap
-except ImportError:
-    print('Status: WARNING: Optional UMAP unavailable; producer may report NOT_ESTIMABLE')
-PY
-    # Use the existing read-only reference resolver; never seal or approve here.
-    if ! python310_runtime "$gp" env OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$gp" -B - <<'PY'
-from types import SimpleNamespace
-import common
-from src._internal.studies.longitudinal_graph._review.review_cli import resolve_review_options
-from src._internal.studies.longitudinal_graph._review.reference import verify_reference
-args = SimpleNamespace(output_root=None, run_id=None, mode='candidate-qc',
-                       reference_run_id=None, reference_root=None, freeze_reference=False)
-resolved = resolve_review_options(args, common)
-seal = resolved.output_root/'references'/f'{resolved.reference_run_id}.json'
-if seal.is_file():
-    verify_reference(seal)
-    print('PASS: Longitudinal Graph historical seal and archive integrity')
-else:
-    print('Status: WARNING: Historical archive discovered; not sealed/verified by check mode')
-PY
-    then printf 'Status: WARNING: Longitudinal Graph reference missing, ambiguous or invalid; scientific review remains required\n'; fi
     probe 'Apptainer image' test -r "$base/containers/vllm-0.11.2.sif"
     probe 'Container Python' test -x "$base/sjd_container_env/bin/python"
     if module load apptainer && command -v apptainer; then
@@ -382,7 +333,7 @@ PY
     return "$bad"
 }
 export -f preflight
-run_stage preflight "$OBJ1_ROOT" bash -c 'preflight "$@"' _ "$EDA_SJD_ROOT" "$OBJ1_ROOT" "$EDA_PYTHON" "$OBJ1_PYTHON" "$GRAPH02_PYTHON"
+run_stage preflight "$OBJ1_ROOT" bash -c 'preflight "$@"' _ "$EDA_SJD_ROOT" "$OBJ1_ROOT" "$EDA_PYTHON" "$OBJ1_PYTHON"
 if [[ "$MODE" == check ]]; then exit 0; fi
 # Keep the upstream repo's own dependency order and fail-fast behavior.
 run_stage eda "$EDA_SJD_ROOT" env PYTHONNOUSERSITE=1 "$EDA_PYTHON" -u src/00_super_main.py
@@ -401,40 +352,6 @@ py 10_pop_transitions src/block_A/10_pop_transitions.py
 py 10_integrated src/block_A/10_build_integrated_longitudinal_dataset.py
 # Reuse the existing GPU launcher synchronously INSIDE this allocation, not sbatch again.
 run_stage semantic "$OBJ1_ROOT" bash src/semantic_harmonization/run_harmonization.sbatch
-py 11_baseline src/block_A/11_integrated_baseline_characterization.py
-py 12_followup src/block_A/12_followup_characterization.py
-py 13_progression src/block_A/13_disease_activity_progression.py
-py 14_risk src/block_A/14_risk_factors_progression.py
-# The existing producers explicitly require backups on replacement; keep their contract.
-py 15_secondary_trajectories src/block_A/15_secondary_trajectories_by_essdai_pattern.py --overwrite --backup-root "$OBJ1_ROOT/outputs/backups/15_secondary_trajectories_by_essdai_pattern" || FAIL=1
-py 16_secondary_comparison src/block_A/16_compare_secondary_trajectories.py --overwrite --backup-root "$OBJ1_ROOT/outputs/backups/16_compare_secondary_trajectories" || FAIL=1
-if py 17_temporal_heterogeneity src/block_A/17_nonlinear_temporal_heterogeneity.py --overwrite --backup-root "$OBJ1_ROOT/outputs/backups/17_nonlinear_temporal_heterogeneity"; then
-    py 17_temporal_validation src/block_A/17_validate_temporal_heterogeneity.py || FAIL=1
-else FAIL=1; fi
-# Independent branches may continue if another analytical branch fails.
-# Validate the existing local explorer. Never start a blocking web server in batch.
-py baseline_report -m src.reports.baseline.app --validate-only || FAIL=1
-if py pharma00 src/studies/pharma/00_profile_labs.py &&
-   py pharma01 src/studies/pharma/01_run_pharma_main.py &&
-   py pharma02 src/studies/pharma/02_pharma_sensitivity.py &&
-   py pharma03 src/studies/pharma/03_pharma_multistate_biomarkers.py &&
-   py pharma03b src/studies/pharma/03b_pharma_history_feasibility.py &&
-   py pharma04 src/studies/pharma/04_pharma_history_aware.py &&
-   py pharma05 src/studies/pharma/05_pharma_deck_evidence.py; then
-    run_stage pharma_package "$OBJ1_ROOT" bash -c 'python310_runtime "$@"' _ "$OBJ1_PYTHON" bash src/studies/pharma/collect_pharma_deck.sh || FAIL=1
-else FAIL=1; fi
-graph_py() {
-    local stage="$1"; shift
-    run_stage "$stage" "$OBJ1_ROOT" bash -c 'python310_runtime "$@"' _ "$GRAPH02_PYTHON" env OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$GRAPH02_PYTHON" -u "$@"
-}
-graph_py graph_study src/studies/graph/run_graph_study.py || FAIL=1
-if graph_py longitudinal01 src/studies/longitudinal_graph/01_prepare_longitudinal_data.py; then
-    # Candidate QC may be blocked by the historical reference contract; never autoapprove.
-    graph_py longitudinal02 src/studies/longitudinal_graph/02_run_longitudinal_mapper.py || FAIL=1
-else FAIL=1; fi
-blocked longitudinal03 'Requires exact reviewed candidate and scientific approval'
-blocked longitudinal04 'Depends on scientifically approved temporal analysis'
-blocked medication_review 'Optional restricted individual review; requires separate authorized publication'
-blocked economic 'No executable producer in main (only __init__.py)'
 
-exit "$FAIL"
+# The canonical harmonized publication is the terminal product of this master.
+exit 0
