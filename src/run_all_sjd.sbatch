@@ -10,8 +10,8 @@
 #SBATCH --open-mode=append
 
 # Submit from obj1_sjd: sbatch src/run_all_sjd.sbatch
-# Scope: EDA -> OBJ1 Block A (through Step 10) -> Semantic Harmonization.
-# No downstream analyses are launched. Each producer owns its scientific defaults.
+# Scope: EDA -> Block A (through Step 10) -> Semantic Harmonization -> Block A (11-17).
+# No independent study pipelines are launched. Each producer owns its scientific defaults.
 set -Eeuo pipefail
 umask 077
 MODE=full
@@ -94,10 +94,11 @@ exec > >(tee -a "$MASTER") 2>&1
 printf 'stage\tstatus\texit_code\twall_seconds\tuser_cpu_seconds\tsystem_cpu_seconds\tmax_rss_kib\tlog\n' > "$TSV"
 ACTIVE=''
 WARN=0
+FAIL=0
 CURRENT_START=0
 
 # Explicit plan: no recursive scanning of Python files, archived code or tests.
-PLAN=(preflight eda 00_legacy_input 00_spine 01_essdai_esspri 01_pop_distribution 01_extended_clinical 01_serological_profile 06_overlap 07_comorbidities 08_medications 09_pros 10_pop_transitions 10_integrated semantic)
+PLAN=(preflight eda 00_legacy_input 00_spine 01_essdai_esspri 01_pop_distribution 01_extended_clinical 01_serological_profile 06_overlap 07_comorbidities 08_medications 09_pros 10_pop_transitions 10_integrated semantic 11_baseline 12_followup 13_progression 14_risk 15_secondary_trajectories 16_secondary_comparison 17_temporal_heterogeneity 17_temporal_validation)
 if [[ "$MODE" == check ]]; then PLAN=(preflight); fi
 record() {
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$TSV"
@@ -282,7 +283,7 @@ for root in (eda,obj):
 if missing:
     raise SystemExit('Missing/unreadable/unwritable: '+ '; '.join(missing))
 PY
-    probe 'OBJ1 upstream imports, producer files and configs' python310_runtime "$op" "$op" -B - "$obj" <<'PY'
+    probe 'OBJ1 Block A imports, producer files and configs' python310_runtime "$op" "$op" -B - "$obj" <<'PY'
 import importlib, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 print('OBJ1 Python:', sys.version)
@@ -353,5 +354,17 @@ py 10_integrated src/block_A/10_build_integrated_longitudinal_dataset.py
 # Reuse the existing GPU launcher synchronously INSIDE this allocation, not sbatch again.
 run_stage semantic "$OBJ1_ROOT" bash src/semantic_harmonization/run_harmonization.sbatch
 
-# The canonical harmonized publication is the terminal product of this master.
-exit 0
+# Complete Block A using the refreshed canonical inputs. Preserve producer defaults
+# and explicit backup contracts. No independent study pipelines follow.
+py 11_baseline src/block_A/11_integrated_baseline_characterization.py
+py 12_followup src/block_A/12_followup_characterization.py
+py 13_progression src/block_A/13_disease_activity_progression.py
+py 14_risk src/block_A/14_risk_factors_progression.py
+# The existing producers explicitly require backups on replacement; keep their contract.
+py 15_secondary_trajectories src/block_A/15_secondary_trajectories_by_essdai_pattern.py --overwrite --backup-root "$OBJ1_ROOT/outputs/backups/15_secondary_trajectories_by_essdai_pattern" || FAIL=1
+py 16_secondary_comparison src/block_A/16_compare_secondary_trajectories.py --overwrite --backup-root "$OBJ1_ROOT/outputs/backups/16_compare_secondary_trajectories" || FAIL=1
+if py 17_temporal_heterogeneity src/block_A/17_nonlinear_temporal_heterogeneity.py --overwrite --backup-root "$OBJ1_ROOT/outputs/backups/17_nonlinear_temporal_heterogeneity"; then
+    py 17_temporal_validation src/block_A/17_validate_temporal_heterogeneity.py || FAIL=1
+else FAIL=1; fi
+
+exit "$FAIL"
