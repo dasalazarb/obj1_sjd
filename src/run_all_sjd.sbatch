@@ -14,12 +14,33 @@
 # No independent study pipelines are launched. Each producer owns its scientific defaults.
 set -Eeuo pipefail
 umask 077
+PLAN=(preflight eda 00_legacy_input 00_spine 01_essdai_esspri 01_pop_distribution 01_extended_clinical 01_serological_profile 06_overlap 07_comorbidities 08_medications 09_pros 10_pop_transitions 10_integrated semantic 11_baseline 12_followup 13_progression 14_risk 15_secondary_trajectories 16_secondary_comparison 17_temporal_heterogeneity 17_temporal_validation)
 MODE=full
+RESUME_FROM=''
+declare -A SKIPPED=()
+usage() {
+    printf 'Usage: sbatch src/run_all_sjd.sbatch [--check | --resume-from STAGE]\n'
+    printf 'Resume reuses existing upstream outputs; preflight always runs.\n'
+    printf 'Stages (in order):\n'
+    printf '  %s\n' "${PLAN[@]:1}"
+}
 case "$#:${1:-}" in
     0:) ;;
-    1:--check) MODE=check ;;
-    1:--help) printf "Usage: sbatch src/run_all_sjd.sbatch [--check]\n"; exit 0 ;;
-    *) echo "Usage: sbatch src/run_all_sjd.sbatch [--check]" >&2; exit 2 ;;
+    1:--check) MODE=check; PLAN=(preflight) ;;
+    1:--help) usage; exit 0 ;;
+    2:--resume-from)
+        MODE=resume; RESUME_FROM="$2"
+        found=0
+        for stage in "${PLAN[@]:1}"; do
+            if [[ "$stage" == "$RESUME_FROM" ]]; then found=1; break; fi
+            SKIPPED["$stage"]=1
+        done
+        if (( ! found )); then
+            printf 'Unknown resume stage: %s\n' "$RESUME_FROM" >&2
+            usage >&2; exit 2
+        fi
+        ;;
+    *) usage >&2; exit 2 ;;
 esac
 OBJ1_ROOT="${SLURM_SUBMIT_DIR:-$PWD}"
 cd "$OBJ1_ROOT"
@@ -97,14 +118,16 @@ WARN=0
 FAIL=0
 CURRENT_START=0
 
-# Explicit plan: no recursive scanning of Python files, archived code or tests.
-PLAN=(preflight eda 00_legacy_input 00_spine 01_essdai_esspri 01_pop_distribution 01_extended_clinical 01_serological_profile 06_overlap 07_comorbidities 08_medications 09_pros 10_pop_transitions 10_integrated semantic 11_baseline 12_followup 13_progression 14_risk 15_secondary_trajectories 16_secondary_comparison 17_temporal_heterogeneity 17_temporal_validation)
-if [[ "$MODE" == check ]]; then PLAN=(preflight); fi
 record() {
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$TSV"
 }
 run_stage() {
     local name="$1" root="$2"; shift 2
+    if [[ "${SKIPPED[$name]:-0}" == 1 ]]; then
+        record "$name" SKIPPED NA NA NA NA NA "Existing outputs reused; not rerun or verified"
+        printf '[%s] %s SKIPPED (resume from %s)\n' "$(date -Is)" "$name" "$RESUME_FROM"
+        return 0
+    fi
     local rc=0 status=SUCCESS user=NA sys=NA rss=NA
     local logfile="$LOG/$name.log" stats="$LOG/.time"
     ACTIVE="$name"; CURRENT_START=$(date +%s)
@@ -148,6 +171,9 @@ finish() {
     {
         printf '# SjD master execution report\n\n'
         printf '**Status: %s** | Mode: %s | Job: %s\n\n' "$final" "$MODE" "${SLURM_JOB_ID:-N/A}"
+        if [[ "$MODE" == resume ]]; then
+            printf 'Resume from: `%s`  \nEarlier producer outputs are reused by explicit request. Skipped stages are not validated or counted as successful in this attempt.\n\n' "$RESUME_FROM"
+        fi
         printf 'Start: %s  \nEnd: %s  \nWall time: %s seconds  \n' "$START_ISO" "$stamp" "$((end-START))"
         printf 'Requested CPUs: %s  \nRequested memory (MB/node): %s  \nAllocated GPU IDs (SLURM_JOB_GPUS): %s  \nMeasured GPU utilization/memory: N/A\n\n' "${SLURM_CPUS_PER_TASK:-N/A}" "${SLURM_MEM_PER_NODE:-N/A}" "${SLURM_JOB_GPUS:-N/A}"
         printf '## Stage execution\n\n| Stage | Status | Exit | Wall s | User CPU s | System CPU s | Max RSS KiB | Log / reason |\n|---|---|---:|---:|---:|---:|---:|---|\n'
@@ -205,6 +231,9 @@ trap finish EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 printf 'SjD master | mode: %s | started: %s\n' "$MODE" "$START_ISO"
+if [[ "$MODE" == resume ]]; then
+    printf 'Resume from %s | earlier outputs reused without regeneration; verify upstream consistency.\n' "$RESUME_FROM"
+fi
 # Read-only checks except for the master's own private logs/report.
 # Reuse declared requirements and actual runtime environments; never install packages.
 preflight() {
