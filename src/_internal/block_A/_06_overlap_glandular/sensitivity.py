@@ -301,7 +301,15 @@ def completeness_baseline_comparison(baseline: pd.DataFrame) -> pd.DataFrame:
     for column, label in continuous:
         complete = pd.to_numeric(baseline.loc[group, column], errors="coerce").dropna()
         incomplete = pd.to_numeric(baseline.loc[~group, column], errors="coerce").dropna()
-        p_value = mannwhitneyu(complete, incomplete, alternative="two-sided").pvalue if len(complete) and len(incomplete) else np.nan
+        # Nullable pandas arrays can become object arrays in SciPy.
+        p_value = (
+            mannwhitneyu(
+                complete.to_numpy(dtype=np.float64),
+                incomplete.to_numpy(dtype=np.float64),
+                alternative="two-sided",
+            ).pvalue
+            if len(complete) and len(incomplete) else np.nan
+        )
         rows.append({
             "variable": label,
             "group_complete_n": len(complete),

@@ -190,10 +190,10 @@ print(f'- Effective: `{p}`')
 PY
         else printf 'N/A — Effective not republished successfully in this attempt.\n'; fi
         printf '\n## Existing reports and provenance\n\n'
-        printf '- EDA producer details: `%s/outputs/logs/00_super_main/execution.log`\n' "$EDA_SJD_ROOT"
-        printf '- Semantic child log (existing launcher): `%s/work/semantic_harmonization/job-%s.log`\n' "$OBJ1_ROOT" "${SLURM_JOB_ID:-N/A}"
-        printf '- Semantic HTML: `%s/outputs/reports/semantic_harmonization/run_pipeline/semantic_harmonization_final.html`\n' "$OBJ1_ROOT"
-        printf '- Logs / stage table: `%s`\n' "$LOG"
+        printf -- '- EDA producer details: `%s/outputs/logs/00_super_main/execution.log`\n' "$EDA_SJD_ROOT"
+        printf -- '- Semantic child log (existing launcher): `%s/work/semantic_harmonization/job-%s.log`\n' "$OBJ1_ROOT" "${SLURM_JOB_ID:-N/A}"
+        printf -- '- Semantic HTML: `%s/outputs/reports/semantic_harmonization/run_pipeline/semantic_harmonization_final.html`\n' "$OBJ1_ROOT"
+        printf -- '- Logs / stage table: `%s`\n' "$LOG"
         printf '\nExisting files may be from previous attempts. Do not treat a FAILED report as a complete refreshed publication. Earlier producer outputs may already have been updated before a failure. Raw logs may contain restricted information; keep all outputs local.\n'
         fi
     } > "$REPORT/.$REPORT_NAME.tmp"

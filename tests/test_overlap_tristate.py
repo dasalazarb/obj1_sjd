@@ -474,3 +474,23 @@ def test_official_baseline_can_follow_first_clinical_visit(baseline_number, days
         invalid.loc[invalid.is_clinical_baseline, column] = value
         with pytest.raises(AssertionError):
             step.validate_spine(invalid)
+
+
+@pytest.mark.parametrize("dtype", ["Int64", "Float64"])
+def test_completeness_baseline_mannwhitney_nullable_numeric(dtype):
+    from scipy.stats import mannwhitneyu
+    from src._internal.block_A._06_overlap_glandular.sensitivity import completeness_baseline_comparison
+    frame = pd.DataFrame({
+        "glandular_phenotype_complete": [True, True, True, False, False, False],
+        "n_extraglandular_domains_active": pd.Series([0, 2, pd.NA, 1, 4, pd.NA], dtype=dtype),
+    })
+    before = frame.copy(deep=True)
+    row = completeness_baseline_comparison(frame).iloc[0]
+    assert row.group_complete_n == row.group_incomplete_n == 2
+    assert row.p_value == pytest.approx(mannwhitneyu([0., 2.], [1., 4.], alternative="two-sided").pvalue)
+    assert row.effect_value == "-1.5; -1.5"
+    pd.testing.assert_frame_equal(frame, before)
+    frame.loc[~frame.glandular_phenotype_complete, "n_extraglandular_domains_active"] = pd.NA
+    row = completeness_baseline_comparison(frame).iloc[0]
+    assert row.group_incomplete_n == 0
+    assert pd.isna(row.p_value)
