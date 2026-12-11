@@ -692,3 +692,23 @@ def test_prior_result_regression_checks_hashes_counts_and_declared_tolerance(tmp
     (dirs["tables"]/(inc.PREFIX+products[0]+".csv")).write_text("changed bytes")
     with pytest.raises(ValueError, match="bytes changed"):
         runner._primary_regression(tmp_path, results, before, hashes)
+
+
+def test_historical_protection_excludes_live_logs_but_rejects_changed_products(tmp_path):
+    log = tmp_path/"outputs/logs/run_all_sjd/14_risk.log"
+    table = tmp_path/"outputs/tables/block_A/13_disease_activity_progression/13_historical.csv"
+    analytic = tmp_path/"data/analytic/blockA/14_risk_factors_progression/14_historical.parquet"
+    for path in (log, table, analytic):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"original")
+    before = runner.historical_product_hashes(tmp_path)
+    assert set(before) == {str(table.relative_to(tmp_path)), str(analytic.relative_to(tmp_path))}
+    log.write_bytes(b"original plus runtime warnings")
+    runner.verify_historical_products(tmp_path, before)
+    table.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="13_historical.csv"):
+        runner.verify_historical_products(tmp_path, before)
+    table.write_bytes(b"original")
+    analytic.unlink()
+    with pytest.raises(ValueError, match="14_historical.parquet"):
+        runner.verify_historical_products(tmp_path, before)

@@ -28,13 +28,28 @@ def directories(root):
         **{area: Path(root)/"outputs"/area/"block_A"/stem for area in ("tables", "qc", "figures")}}
 
 
+def historical_product_hashes(root):
+    """Protect scientific products, not mutable execution logs."""
+    root = Path(root)
+    return {str(p.relative_to(root)): core.sha256(p)
+        for top in (root/"data/analytic/blockA", root/"outputs") if top.exists()
+        for p in top.rglob("*") if p.is_file() and p.name.startswith(("13_", "14_"))
+        and not p.name.startswith(PREFIX) and "backups" not in p.parts
+        and p.relative_to(root).parts[:2] != ("outputs", "logs")}
+
+
+def verify_historical_products(root, before):
+    """Identify any modified or missing protected product without exposing rows."""
+    changed = [rel for rel, digest in before.items()
+        if not (Path(root)/rel).is_file() or core.sha256(Path(root)/rel) != digest]
+    if changed:
+        raise ValueError("historical output changed during inclusive run: " + "; ".join(sorted(changed)))
+
+
 def snapshot(root, paths, step14, compare_prior=True):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=step14.ROOT, text=True).strip()
-    historical = {str(p.relative_to(root)): core.sha256(p)
-        for top in (Path(root)/"data/analytic/blockA", Path(root)/"outputs") if compare_prior and top.exists()
-        for p in top.rglob("*") if p.is_file() and p.name.startswith(("13_", "14_"))
-        and not p.name.startswith(PREFIX) and "backups" not in p.parts}
+    historical = historical_product_hashes(root) if compare_prior else {}
     return dict(branch=git("branch", "--show-current"), code_commit=git("rev-parse", "HEAD"),
         scientific_diff=git("diff", "--stat", "--", "src", "config.py", "common.py"),
         working_tree_status=git("status", "--porcelain"),
@@ -351,9 +366,7 @@ def run_inclusive(args, step14):
                 raise ValueError("marker QC failure; no bundle installed")
             _write_csv(markers, sd["qc"], "marker_qc")
         # Historical bytes are checked before any installation.
-        for rel, digest in before["historical_products_before"].items():
-            if not (root/rel).is_file() or core.sha256(root/rel) != digest:
-                raise ValueError("historical output changed during inclusive run")
+        verify_historical_products(root, before["historical_products_before"])
         (sd["qc"]/(PREFIX+"prechange_snapshot.json")).write_text(json.dumps(before, indent=2))
         (sd["qc"]/(PREFIX+"closure_summary.md")).write_text(_closure(manifest))
         manifest["artifacts"] = [{"path": str(p.relative_to(stage)), "sha256": core.sha256(p)}
