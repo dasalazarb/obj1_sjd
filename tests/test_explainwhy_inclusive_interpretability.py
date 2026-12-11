@@ -48,9 +48,7 @@ def test_pns_cluster_support_no_refit_or_identifiers(exposed, missing, expected,
 
 def test_no_prior_access_bundle_current_hashes_and_internal_qc(bundle, monkeypatch):
     args, paths = bundle
-    args.no_prior_result_comparison = True
     args.overwrite = False
-    monkeypatch.setattr(runner, "_primary_regression", lambda *a: pytest.fail("prior results accessed"))
     real_hash = inc.sha256
     def guarded_hash(path):
         if "DO_NOT_READ" in str(path):
@@ -65,17 +63,16 @@ def test_no_prior_access_bundle_current_hashes_and_internal_qc(bundle, monkeypat
         if s.primary_role == "adjustment" or s.name in {"domain_pns", "domain_biological"}])
     args.dry_run = True
     checks = runner.run_inclusive(args, step14)
-    assert "temporal_leakage_qc" in checks and "legacy_bridge_qc" in checks
+    assert "temporal_leakage_qc" in checks and "legacy_bridge_qc" not in checks
     assert not runner.directories(args.output_root)["qc"].exists()
     args.dry_run = False
     manifest = runner.run_inclusive(args, step14)
-    assert manifest["prior_result_comparison"] == "NOT_REQUESTED_BY_INVESTIGATOR"
+    assert "prior_result_comparison" not in manifest
     assert manifest["composition_provenance"]["status"] == "UNVERIFIED"
-    assert manifest["snapshot"]["historical_products_before"] == {}
-    assert manifest["snapshot"]["inclusive_products_before"] == {}
+    assert "historical_products_before" not in manifest["snapshot"]
+    assert "inclusive_products_before" not in manifest["snapshot"]
     qc = runner.directories(args.output_root)["qc"]
-    result = pd.read_csv(qc/(inc.PREFIX+"primary_result_regression_qc.csv"))
-    assert result.status.eq("NOT_REQUESTED_BY_INVESTIGATOR").all()
+    assert not (qc/(inc.PREFIX+"primary_result_regression_qc.csv")).exists()
     domain = pd.read_csv(qc/(inc.PREFIX+"domain_interpretability_qc.csv"))
     assert domain.interpretation_label.eq("OTHER_DOMAINS_NOT_ESTIMABLE").all()
     for artifact in manifest["artifacts"]:
@@ -87,14 +84,13 @@ def test_no_prior_access_bundle_current_hashes_and_internal_qc(bundle, monkeypat
         runner.run_inclusive(args, step14)
 
 
-def test_flag_is_inclusive_only():
+def test_obsolete_comparison_flag_is_removed():
     with pytest.raises(SystemExit):
-        step14.parse_args(["--no-prior-result-comparison"])
-    assert step14.parse_args(["--explainwhy-inclusive-main", "--no-prior-result-comparison"]).no_prior_result_comparison
+        step14.parse_args(["--explainwhy-inclusive-main", "--no-prior-result-comparison"])
 
 
 def test_missing_inputs_dryrun_fail_closed(tmp_path):
-    args = step14.parse_args(["--explainwhy-inclusive-main", "--no-prior-result-comparison",
+    args = step14.parse_args(["--explainwhy-inclusive-main",
         "--integrated", str(tmp_path/"missing.parquet"), "--output-root", str(tmp_path/"new"), "--dry-run"])
     with pytest.raises(SystemExit, match="required canonical inputs unavailable"):
         runner.run_inclusive(args, step14)

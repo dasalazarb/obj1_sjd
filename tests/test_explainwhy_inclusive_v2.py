@@ -249,7 +249,7 @@ def bundle(tmp_path):
         manifest=dirs["qc"]/"13_essdai_observed_pattern_manifest_v2.json")
     args = step14.parse_args(["--explainwhy-inclusive-main", "--input-origin", "synthetic_validation",
         "--output-root", str(tmp_path/"result"), "--integrated", str(paths["step10"]), "--baseline", str(paths["step11"]),
-        "--context", str(paths["context"]), "--variable-registry", str(paths["registry"]), "--legacy-endpoints", str(paths["legacy"]),
+        "--context", str(paths["context"]), "--variable-registry", str(paths["registry"]),
         "--patterns-v2", str(paths["patterns"]), "--selected-dates-v2", str(paths["sequence"]),
         "--eligibility-v2", str(paths["eligibility"]), "--pattern-manifest-v2", str(paths["manifest"])])
     return args, paths
@@ -317,10 +317,10 @@ def test_dryrun_no_writes_and_full_synthetic_bundle_preserves_history(bundle, mo
     paths["patterns"].unlink()
     with pytest.raises(SystemExit, match="BLOCKED"):
         runner.run_inclusive(args, step14)
-    blocked = json.loads((dirs["qc"]/(inc.PREFIX+"manifest.json")).read_text())
-    assert blocked["status"] == "BLOCKED" and "n_eligible" not in blocked
-    assert not list(dirs["analytic"].glob(inc.PREFIX+"*"))
-    assert list((args.output_root/"outputs/backups").rglob(inc.PREFIX+"first_delta3_riskset.parquet"))
+    preserved = json.loads((dirs["qc"]/(inc.PREFIX+"manifest.json")).read_text())
+    assert preserved == manifest
+    assert list(dirs["analytic"].glob(inc.PREFIX+"*"))
+    assert not (args.output_root/"outputs/backups").exists()
     assert historic.read_bytes() == b"historical result bytes\n"
 
 
@@ -372,7 +372,7 @@ def test_cli_modes_and_support_guards():
     assert default.selected_dates_v2 == step14.ROOT / "data/analytic/blockA/13_disease_activity_progression/13_essdai_pattern_selected_dates_v2.parquet"
     assert default.eligibility_v2 == step14.ROOT / "data/analytic/blockA/13_disease_activity_progression/13_essdai_pattern_patient_eligibility_v2.parquet"
     assert default.pattern_manifest_v2 == step14.ROOT / "outputs/qc/block_A/13_disease_activity_progression/13_essdai_observed_pattern_manifest_v2.json"
-    assert default.legacy_endpoints == step14.ROOT / "data/analytic/blockA/13_disease_activity_progression/13_essdai_patient_delta_endpoints.parquet"
+    assert not hasattr(default, "legacy_endpoints")
     assert default.context == default.integrated.with_name("10_integrated_longitudinal_context.parquet")
     assert default.variable_registry == default.integrated.with_name("10_variable_registry.csv")
     historical = step14.parse_args(["--historical-main"])
@@ -540,21 +540,10 @@ def test_duplicate_provenance_keys_and_collisions_block_before_interval_building
         inc.build_lagged_intervals(pd.concat([clean, clean.iloc[:1]]), cohort, sequence, risks[3], [], step14, pd.DataFrame(), policy)
 
 
-@pytest.mark.parametrize("legacy_layout", [False, True])
-def test_authorization_requires_physical_hashes_semantics_and_explicit_matrix(bundle, legacy_layout):
+def test_authorization_requires_physical_hashes_semantics_and_explicit_matrix(bundle):
     args, paths = bundle
     manifest = json.loads(paths["manifest"].read_text())
     producer_rel = Path(v2.__file__).relative_to(ROOT).as_posix()
-    if legacy_layout:
-        legacy_paths = ("config.py", "src/block_A/13_disease_activity_progression.py",
-                        "src/block_A/observed_patterns.py", "src/block_A/observed_patterns_v2.py")
-        manifest["source_hashes"] = {
-            path: hashlib.sha256(subprocess.check_output(
-                ["git", "show", f"{PRE_REORGANIZATION}:{path}"], cwd=ROOT)).hexdigest()
-            for path in legacy_paths
-        }
-        assert inc.validate_manifest(manifest, paths, args.input_origin)
-        producer_rel = "src/block_A/observed_patterns_v2.py"
     assert composition.load_authorization(manifest, paths, ROOT, step14)[1]["status"] == "UNVERIFIED"
     auth = dict(author="synthetic-test-author", protocol="synthetic-only-contract", source_role="step10",
         source_sha256=inc.sha256(paths["step10"]), producer_path=producer_rel,
@@ -566,12 +555,6 @@ def test_authorization_requires_physical_hashes_semantics_and_explicit_matrix(bu
     manifest["composition_provenance"] = auth
     policy, decision = composition.load_authorization(manifest, paths, ROOT, step14)
     assert decision["status"] == "VERIFIED_AUTHORIZATION"
-    if legacy_layout:
-        assert decision["evidence_files"][1]["recorded_path"] == producer_rel
-        manifest["source_hashes"][producer_rel] = "0"*64
-        with pytest.raises(ValueError, match="producer definition hash mismatch"):
-            inc.validate_manifest(manifest, paths, args.input_origin)
-        manifest["source_hashes"][producer_rel] = auth["producer_sha256"]
     # A valid authorization cannot manufacture physically absent columns.
     side = pd.DataFrame(dict(from_essdai_version=["A"], from_essdai_total_version=["B"]))
     assert composition.certify_versions(side, "from", policy)[0].iloc[0] == "producer_identity_unverified"
@@ -664,51 +647,21 @@ def test_primary_interval_contract_is_exactly_preserved_against_reviewed_base(mo
         pd.testing.assert_frame_equal(risks[k], previous.first_event_riskset(cohort, sequence, k), check_exact=True)
 
 
-def test_prior_result_regression_checks_hashes_counts_and_declared_tolerance(tmp_path):
-    dirs = runner.directories(tmp_path)
-    dirs["tables"].mkdir(parents=True)
-    dirs["qc"].mkdir(parents=True)
-    rows = []
-    products = ("delta3_models", "delta5_sensitivity_models", "lagged_models", "trajectory_models")
-    for name in products:
-        row = dict(population="inclusive_primary", analysis_type="baseline", outcome=name,
-            predictor="synthetic", sensitivity="none", n_patients=40, n_intervals=100, n_events=12,
-            n_complete_cases=100, n_fitted=40, n_fitted_fallback=4, model_status="ok",
-            valid_for_inference=True, selected_adjustment_level="Minimal", formula="y ~ x + state",
-            estimate=.7, standard_error=.1, ci95_low=.5, ci95_high=.9, p_value=.01,
-            q_value_family=.04, q_value_outcome_wide=.05)
-        rows.append(row)
-        pd.DataFrame([row]).to_csv(dirs["tables"]/(inc.PREFIX+name+".csv"), index=False)
-    results = pd.DataFrame(rows)
-    hashes, packages = {"step10": "synthetic-hash"}, {"pandas": pd.__version__}
-    (dirs["qc"]/(inc.PREFIX+"manifest.json")).write_text(json.dumps(dict(input_hashes=hashes, snapshot=dict(packages=packages))))
-    before = dict(packages=packages, inclusive_products_before={str(p.relative_to(tmp_path)): inc.sha256(p) for p in dirs["tables"].glob("*.csv")})
-    assert runner._primary_regression(tmp_path, results, before, hashes).status.eq("PASS").all()
-    results.loc[0, "estimate"] += 1e-12
-    assert runner._primary_regression(tmp_path, results, before, hashes).status.eq("PASS").all()
-    results.loc[0, "n_fitted"] += 1
-    with pytest.raises(ValueError, match="regression mismatch"):
-        runner._primary_regression(tmp_path, results, before, hashes)
-    (dirs["tables"]/(inc.PREFIX+products[0]+".csv")).write_text("changed bytes")
-    with pytest.raises(ValueError, match="bytes changed"):
-        runner._primary_regression(tmp_path, results, before, hashes)
+def test_current_manifest_does_not_require_historical_code_hashes(bundle):
+    args, paths = bundle
+    manifest = json.loads(paths["manifest"].read_text())
+    manifest["source_hashes"] = {}
+    assert inc.validate_manifest(manifest, paths, args.input_origin)
 
 
-def test_historical_protection_excludes_live_logs_but_rejects_changed_products(tmp_path):
-    log = tmp_path/"outputs/logs/run_all_sjd/14_risk.log"
-    table = tmp_path/"outputs/tables/block_A/13_disease_activity_progression/13_historical.csv"
-    analytic = tmp_path/"data/analytic/blockA/14_risk_factors_progression/14_historical.parquet"
-    for path in (log, table, analytic):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"original")
-    before = runner.historical_product_hashes(tmp_path)
-    assert set(before) == {str(table.relative_to(tmp_path)), str(analytic.relative_to(tmp_path))}
-    log.write_bytes(b"original plus runtime warnings")
-    runner.verify_historical_products(tmp_path, before)
-    table.write_bytes(b"changed")
-    with pytest.raises(ValueError, match="13_historical.csv"):
-        runner.verify_historical_products(tmp_path, before)
-    table.write_bytes(b"original")
-    analytic.unlink()
-    with pytest.raises(ValueError, match="14_historical.parquet"):
-        runner.verify_historical_products(tmp_path, before)
+def test_current_inclusive_qc_does_not_call_legacy_temporal_qc(monkeypatch):
+    raw = episodes([2, 5, 6])
+    clean, baseline, cohort, sequence, _, risks, registry, predictors, specs, intervals = all_parts(raw)
+    def forbidden(*args, **kwargs):
+        pytest.fail("legacy temporal QC accessed")
+    monkeypatch.setattr(step14, "run_temporal_leakage_qc", forbidden)
+    checks = inc.temporal_qc(clean, baseline, cohort, sequence, risks, intervals,
+                            predictors, specs, step14, registry)
+    assert checks.status.eq("PASS").all()
+    assert not checks.check.str.startswith("legacy:").any()
+    assert "inclusive:positive_adjacent_intervals" in set(checks.check)

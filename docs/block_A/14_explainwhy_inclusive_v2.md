@@ -7,9 +7,7 @@ The 2026-10-20 inclusive specification supersedes the earlier official-only
 policy **for this new extension**. Both Step 13 v2 index routes enter the primary
 ESSDAI cohort when longitudinally eligible. Cohort size is reconstructed, never
 forced to the investigator's reference counts. Official-only is a robustness
-comparison. Inclusive v2 is the no-flags default; historical Step 14 remains
-available with `--historical-main`, preserving its scientific functions,
-thresholds, estimators, formulas, FDR and outputs.
+comparison. Inclusive v2 is the no-flags default. It runs independently of prior result bundles.
 
 **IMPLEMENTED / TESTED_SYNTHETIC; canonical execution BLOCKED.** Canonical Step
 10/11, context/registry and Step 13 v2 clinical products were not present in the
@@ -17,13 +15,9 @@ implementation environment. No real-cohort N, event count, HR, beta, feasibility
 or clinical validation is claimed. Institutional clinical/privacy review remains
 pending even when software QC passes.
 
-Implementation base: live `main` `dc56d303a2c9379e8b3193accb615fd9ae8f91ee`,
-verified using connected GitHub, including its Git tree. Prechange scientific
-source hashes and clean branch/status were captured in ignored scratch storage.
-There were no historical clinical outputs to physically compare in this
-workspace. Each future run records available physical inputs, old products,
-branch, commit, working-tree status, scientific diff, code fingerprint and
-package versions in its own prechange snapshot.
+The current runner records input hashes, code commit and dependency versions as
+metadata, without comparing previous results or requiring historical source
+snapshots. No legacy endpoint file is required.
 
 ## One-command clinical run (new default)
 
@@ -41,8 +35,6 @@ silently changing the cohort. The script writes the
 `14_explainwhy_inclusive_v2_*` output family under the normal Step 14
 outputs directories.
 
-For the original historical Step 14 models, use
-`python src/block_A/14_risk_factors_progression.py --historical-main`.
 The `--explainwhy-audit-only` and `--explainwhy-inclusive-main` entrypoints
 remain available for reproducibility and custom explicit paths. The simple
 command does **not** imply clinical or institutional review is complete.
@@ -66,15 +58,14 @@ python src/block_A/14_risk_factors_progression.py \
   --selected-dates-v2 data/analytic/blockA/13_disease_activity_progression/13_essdai_pattern_selected_dates_v2.parquet \
   --eligibility-v2 data/analytic/blockA/13_disease_activity_progression/13_essdai_pattern_patient_eligibility_v2.parquet \
   --pattern-manifest-v2 outputs/qc/block_A/13_disease_activity_progression/13_essdai_observed_pattern_manifest_v2.json \
-  --legacy-endpoints data/analytic/blockA/13_disease_activity_progression/13_essdai_patient_delta_endpoints.parquet \
   --output-root /authorized/research/run --no-overwrite
 ```
 
 Use the same command with `--dry-run` first: validates hashes, exact canonical
-reconstruction, the legacy bridge and temporal QC, with **no fits or writes**.
-`--overwrite` makes a timestamped backup of this family only. The historical
-script's overwrite default is retained; `--no-overwrite` is recommended for new
-runs. `--explainwhy-audit-only` and `--explainwhy-inclusive-main` are mutually
+reconstruction and current temporal QC, with **no fits or writes**.
+The default overwrite publishes the canonical output bundle after success. A
+failed run preserves existing results; temporary rollback files are removed
+on completion. No timestamped backups are created. `--explainwhy-audit-only` and `--explainwhy-inclusive-main` are mutually
 exclusive. `--input-origin synthetic_validation` labels fixtures; it cannot
 consume a canonical manifest, or certify canonical execution.
 
@@ -88,9 +79,9 @@ No window is enabled by default. Lagged labs keep the strict FROM-date rule.
 
 Before any join, validate the physical Step 10/11 hashes against producer input
 roles, the three physical v2 artifact hashes, definition version, thresholds,
-selected-date policy, producer commit, origin and QC PASS. Current config/v2/v1/
-Step 13 definition hashes must match the producer manifest. A declaration in a
-manifest without the actual bytes does not pass.
+selected-date policy, producer identity, origin and QC PASS. Historical code
+hash equality is not a publication gate. The current physical input and artifact
+hashes still must match, and canonical reconstruction must pass.
 
 Use the upstream v2 builder to independently reconcile **all columns and keys**
 of eligibility, eligible patterns and selected dates against Step 10/11. This
@@ -107,12 +98,6 @@ the last evaluable ESSDAI date. Store both detection and the preceding known
 non-event date, including index. Detection is not exact biological onset.
 Missing-score episodes do not extend censoring. No pre-index interval is assumed
 event free. An alternative index is not disease onset or diagnosis.
-
-The original all-episode endpoint Parquet is exactly reconciled to the original
-Step 13 endpoint builder. Every official-route event/date disagreement must
-have its earliest all-episode crossing on a genuinely discordant date; an
-unexplained disagreement blocks the bundle. Aggregate disagreement counts and
-separate v1 all-episode sensitivity models preserve the definition difference.
 
 ## Predictors, model support and comparisons
 
@@ -149,9 +134,9 @@ to be selected v2 dates and evaluable for total-score association. First-event
 risk stops on the first selected observed event independently of missing FROM
 or predictor data; later intervals cannot rescue it. Predictor-specific
 `event_not_modelable_due_to_missing_from_or_predictor` counts are exported.
-The original temporal QC runs on its unchanged official-baseline estimand;
-additional QC reconstructs the new index predictors, event risk sets and
-adjacent intervals without weakening the original checks.
+Current temporal QC reconstructs the index predictors, event risk sets and
+adjacent intervals and checks timing and leakage for the inclusive estimand.
+It does not run the historical official-baseline analysis.
 
 Official-only comparisons use the same selected-date outcomes, estimator,
 index clock, inclusive standardization mean/SD and **frozen inclusive adjustment
@@ -168,15 +153,14 @@ domain event. Recorded total ESSDAI is never reconstructed or replaced.
 
 Each new family has its own BH-FDR; canonical primary hypotheses additionally
 receive new outcome-wide BH. Official-only, +5, excluded-date, lab-window,
-legacy-policy and composition analyses are labeled sensitivities. Historical
-q-values are never consumed or replaced. No p-value controls model selection.
+and composition analyses are labeled sensitivities. Prior q-values are not consumed. No p-value controls model selection.
 
 ## Sensitivities and outputs
 
 S1: matched-definition official-only; S2: +5 under the same v2 index; S3: upstream
 whole-discordant-date exclusion (with fallback reselection and eligibility
-recalculation); S4: 3+/4+ dates; S5: <2 / 2–<5 / ≥5 observed years; S6: official
-v1 all-episodes bridge/models; S7: source-specific counts/delay distribution;
+recalculation); S4: 3+/4+ dates; S5: <2 / 2–<5 / ≥5 observed years;
+S7: source-specific counts/delay distribution;
 S8: strict labs plus explicitly configured age-window sensitivities. S4/S5 are
 descriptive observation strata, not comparable incidence or causal estimates.
 
@@ -186,7 +170,7 @@ All products use `14_explainwhy_inclusive_v2_` under the existing Step 14 stem:
 | --- | --- |
 | Protected Parquet | `index_cohort`, `first_delta3_riskset`, `first_delta5_riskset`, `lagged_intervals`, `index_predictors` |
 | Aggregate CSV | `cohort_flow`, `first_event_summary`, `index_source_comparison`, `predictor_availability`, `domain_index_support`, `model_feasibility`, `delta3_models`, `delta5_sensitivity_models`, `lagged_models`, `trajectory_models`, `index_state_domain_models`, `official_only_comparison`, `pattern_characterization`, `observation_sensitivities` |
-| QC | `index_reconciliation_qc`, `legacy_bridge_qc`, `temporal_leakage_qc`, `attrition_qc`, `model_attempts_qc`, `fdr_qc`, `domain_composition_qc`, `marker_qc`, `prechange_snapshot.json`, `closure_summary.md`, `manifest.json` |
+| QC | `index_reconciliation_qc`, `temporal_leakage_qc`, `attrition_qc`, `model_attempts_qc`, `fdr_qc`, `domain_composition_qc`, `marker_qc`, `closure_summary.md`, `manifest.json` |
 | Controlled PDFs | `essdai_spaghetti_index_markers`, `essdai_clinical_clock_entry`, `patient_change_scatter`, `first_event_comparison`, `delta3_forest`, `pattern_by_index_source` |
 
 Individual spaghetti marks **only the index** of each alternative-index subject
@@ -201,9 +185,9 @@ All individual Parquets and PDFs remain controlled. Relative-time trajectories,
 rare subgroups and unsuppressed aggregate cells require institutional disclosure
 review; × is not anonymization. No clinical product is committed or uploaded to
 GitHub. The writer stages after QC, hashes all artifacts, installs the manifest
-last and rolls back installation exceptions. A blocked overwrite backs up the
-old inclusive bundle and removes stale estimates, preserving historical outputs.
-This is exception rollback, not filesystem-wide crash atomicity.
+last and rolls back installation exceptions. A blocked run leaves the last
+successful bundle untouched. Temporary rollback files are not persistent
+versions. This is exception rollback, not filesystem-wide crash atomicity.
 
 A canonical result is labeled `EXECUTED_CANONICAL` only with canonical inputs
 and a clean identifiable commit; dirty runs remain conditional. Technical PASS
@@ -211,7 +195,7 @@ never grants institutional closure. Remaining limitations include delayed entry,
 unequal follow-up/opportunity to observe changes, interval-censored onset,
 regression to the mean, domain/biomarker composition and unmeasured treatment.
 
-## Software validation record
+## Previous software validation record (before current-run simplification)
 
 The required regression suite plus the new inclusive tests passed: **336 tests**,
 including **28 synthetic inclusive cases**. The latter cover fallback entry,
@@ -236,15 +220,11 @@ not establish clinical validation.
 
 ### Interpretability QC and current-run-only execution
 
-Use `--explainwhy-inclusive-main --no-prior-result-comparison` with a new,
-protected `--output-root` and `--no-overwrite`. The opt-out skips prior bundle
-manifests, result tables and prior-product hashing in the analytical snapshot.
-`primary_result_regression_qc.status` and the manifest's
-`prior_result_comparison` are `NOT_REQUESTED_BY_INVESTIGATOR`. Empty historical
-snapshot dictionaries record the absence of that operation. Canonical current
-input hashes, Step 13 reconciliation/legacy bridge, temporal checks, current
-FDR, output hashes, and transactional installation/rollback remain active.
-`--dry-run` validates current contracts without fitting or publishing.
+The current-run-only behavior is the default. The obsolete prior-comparison and
+legacy-endpoint options have been removed. Current input checks, index
+reconciliation, temporal QC, FDR and transactional publication remain active.
+Use `--explainwhy-inclusive-main --dry-run` for current-contract checks without
+fitting or publishing.
 
 Two additional CSVs live under the existing protected V2 QC directory:
 
@@ -281,7 +261,7 @@ versions and the recorded total, hash-bound through the Step 13 V2 manifest.
 requires the physical canonical inputs; synthetic tests establish software
 behavior only and do not close clinical or institutional review.
 
-Implementation validation (2026-11-02): all 24 new interpretability tests passed
+Previous implementation validation (2026-11-02; not validation of the current change): all 24 new interpretability tests passed
 with synthetic inputs. A structural AST check against the starting code commit
 (`9179cee`) confirms every Step 14 scientific function and constant is unchanged;
 only its CLI parser changed. The requested four-file suite finished with 181

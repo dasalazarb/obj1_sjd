@@ -199,15 +199,12 @@ def parse_args(argv=None):
                         help="Write isolated explain-why availability/feasibility QC; never fit models")
     parser.add_argument("--explainwhy-inclusive-main", action="store_true",
                         help="Inclusive ESSDAI-index v2 family (also the no-arguments default)")
-    parser.add_argument("--no-prior-result-comparison", action="store_true",
-                        help="Inclusive V2 only: omit prior-result reads and snapshots")
     parser.add_argument("--historical-main", action="store_true",
                         help="Run the original Step 14 analysis instead of the no-arguments inclusive default")
     parser.add_argument("--patterns-v2", type=Path, help="Explicit v2 eligible patient Parquet")
     parser.add_argument("--selected-dates-v2", type=Path, help="Explicit v2 selected-date Parquet")
     parser.add_argument("--eligibility-v2", type=Path, help="Explicit complete v2 eligibility Parquet")
     parser.add_argument("--pattern-manifest-v2", type=Path, help="Explicit v2 producer manifest")
-    parser.add_argument("--legacy-endpoints", type=Path, help="Step 13 original patient delta endpoints for bridge QC")
     parser.add_argument("--lab-max-age-days", type=int, nargs="*", default=[],
                         help="Prespecified nonnegative index-lab age windows for sensitivity only; primary is same-date")
     args = parser.parse_args(argv)
@@ -216,8 +213,6 @@ def parse_args(argv=None):
     if sum(bool(x) for x in (args.explainwhy_inclusive_main, args.explainwhy_audit_only,
                              args.historical_main)) > 1:
         parser.error("inclusive-main, audit-only, and historical-main are mutually exclusive")
-    if args.no_prior_result_comparison and not args.explainwhy_inclusive_main:
-        parser.error("--no-prior-result-comparison requires --explainwhy-inclusive-main")
     if args.explainwhy_inclusive_main:
         # Resolve the Step 10 sidecars and v2 producer artifacts. These
         # defaults only apply to the inclusive mode; historical CLI behavior
@@ -233,7 +228,6 @@ def parse_args(argv=None):
             ("selected_dates_v2", step13_v2_dir / "13_essdai_pattern_selected_dates_v2.parquet"),
             ("eligibility_v2", step13_v2_dir / "13_essdai_pattern_patient_eligibility_v2.parquet"),
             ("pattern_manifest_v2", step13_v2_qc / "13_essdai_observed_pattern_manifest_v2.json"),
-            ("legacy_endpoints", step13_v2_dir / "13_essdai_patient_delta_endpoints.parquet"),
         ):
             if getattr(args, name) is None:
                 setattr(args, name, default)

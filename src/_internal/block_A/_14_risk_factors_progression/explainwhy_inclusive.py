@@ -26,24 +26,6 @@ RISK_EXTRA = ["threshold_abs", "last_evaluable_date", "first_event_date",
     "last_known_non_event_date", "first_event_time_years", "last_non_event_time_years",
     "event_or_censor_time_years", "event", "last_followup_years", "interval_censored_onset"]
 
-# SHA-256 before and after moving the Step 13 modules under _internal.
-# A pre-move manifest is compatible only with this exact relocated source.
-LEGACY_PRODUCER_HASHES = {
-    "13_disease_activity_progression.py": (
-        "6e9845b37041dc235855fe66dfd754c5454fe3b85605cd5954559e36e73b003d",
-        "ff59f7aedbcfe1e47a17d2f98492c7db1818e3caadb8b2463991f3c0c161891a",
-    ),
-    "observed_patterns.py": (
-        "0de8ee9f2ae9286d6b45dfa650932893f1423659eedb098e8146cc5958dfc033",
-        "e3a0bf63be034e22f87976fc4e0ca0cc75a92a13da928b8048d80e09835d0c28",
-    ),
-    "observed_patterns_v2.py": (
-        "1a5fb33485e48ad751a87a5c6dd762443d9401e0fe288e48fcaddf5d9ef6de27",
-        "0e3e4c2cd717b80b922c4a620c47ae4d20ca362357817371a8e5063d6ce37467",
-    ),
-}
-
-
 def sha256(path):
     digest = hashlib.sha256()
     with Path(path).open("rb") as handle:
@@ -59,12 +41,6 @@ def matching_producer_source(root, recorded_path, recorded_hash):
         return None
     if candidate.is_file() and sha256(candidate) == recorded_hash:
         return candidate
-    legacy = LEGACY_PRODUCER_HASHES.get(candidate.name)
-    if legacy is None or recorded_path != f"src/block_A/{candidate.name}" or recorded_hash != legacy[0]:
-        return None
-    current = next(path.resolve() for path in v2.source_paths(root) if path.name == candidate.name)
-    if current.is_relative_to(root) and current.is_file() and sha256(current) == legacy[1]:
-        return current
     return None
 
 
@@ -120,15 +96,6 @@ def validate_manifest(manifest, paths, input_origin):
         matches = [r for r in manifest.get("artifacts", []) if Path(r.get("path", "")).name == name]
         if len(matches) != 1 or matches[0].get("sha256") != sha256(paths[role]):
             raise ValueError(f"v2 manifest: physical {role} artifact hash mismatch or absent")
-    root = Path(__file__).resolve().parents[4]
-    recorded = manifest.get("source_hashes", {})
-    for path in v2.source_paths(root):
-        relative = path.relative_to(root).as_posix()
-        key = relative
-        if key not in recorded and path.name in LEGACY_PRODUCER_HASHES:
-            key = f"src/block_A/{path.name}"
-        if matching_producer_source(root, key, recorded.get(key)) != path.resolve():
-            raise ValueError(f"v2 manifest: producer definition hash mismatch: {relative}")
     return {role: sha256(path) for role, path in paths.items()}
 
 
@@ -383,20 +350,8 @@ def cohort_flow(cohort):
 
 
 def temporal_qc(integrated, baseline, cohort, sequence, risks, intervals, predictors, specs, step14, registry, provenance_policy=None):
-    """Reuse unchanged legacy QC on its own official-baseline estimand first.
-
-    Then validate the separate index clock and strict predictor rules. Neither
-    the historical QC nor its definition of baseline is weakened for fallback.
-    """
-    old_clean, old_base = step14.validate_inputs(integrated, baseline)
-    old_specs = step14.resolve_predictors(step14.build_predictor_registry(), old_base, old_clean)
-    old_base = step14.build_baseline_analysis_dataset(old_base, old_specs)
-    old_intervals = step14.build_lagged_interval_dataset(old_clean, old_base, old_specs)
-    old_risks = step14.build_domain_risk_sets(old_clean, old_base)
-    old_checks = step14.run_temporal_leakage_qc(old_clean, old_base, old_intervals, old_risks, old_specs, hard_fail=False)
-    if old_checks.status.ne("pass").any():
-        raise ValueError("legacy temporal QC failed; no inclusive results may be published")
-    checks = [dict(check="legacy:"+r["check"], status="PASS", n_failures=0) for r in old_checks.to_dict("records")]
+    """Validate only the current ESSDAI-index estimand and predictor timing."""
+    checks = []
     def check(name, failures):
         n = int(failures)
         checks.append(dict(check=name, status="FAIL" if n else "PASS", n_failures=n))

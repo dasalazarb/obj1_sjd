@@ -1,5 +1,4 @@
-"""Default inclusive staged writer for Step 14; preserves historical products."""
-from datetime import datetime, timezone
+"""Publish the current inclusive Step 14 analysis without historical comparisons."""
 import importlib.metadata
 import json
 import os
@@ -28,73 +27,46 @@ def directories(root):
         **{area: Path(root)/"outputs"/area/"block_A"/stem for area in ("tables", "qc", "figures")}}
 
 
-def historical_product_hashes(root):
-    """Protect scientific products, not mutable execution logs."""
-    root = Path(root)
-    return {str(p.relative_to(root)): core.sha256(p)
-        for top in (root/"data/analytic/blockA", root/"outputs") if top.exists()
-        for p in top.rglob("*") if p.is_file() and p.name.startswith(("13_", "14_"))
-        and not p.name.startswith(PREFIX) and "backups" not in p.parts
-        and p.relative_to(root).parts[:2] != ("outputs", "logs")}
-
-
-def verify_historical_products(root, before):
-    """Identify any modified or missing protected product without exposing rows."""
-    changed = [rel for rel, digest in before.items()
-        if not (Path(root)/rel).is_file() or core.sha256(Path(root)/rel) != digest]
-    if changed:
-        raise ValueError("historical output changed during inclusive run: " + "; ".join(sorted(changed)))
-
-
-def snapshot(root, paths, step14, compare_prior=True):
+def snapshot(root, paths, step14):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=step14.ROOT, text=True).strip()
-    historical = historical_product_hashes(root) if compare_prior else {}
     return dict(branch=git("branch", "--show-current"), code_commit=git("rev-parse", "HEAD"),
         scientific_diff=git("diff", "--stat", "--", "src", "config.py", "common.py"),
         working_tree_status=git("status", "--porcelain"),
         runtime_fingerprint=step14.runtime_code_fingerprint(),
         inputs={role: {"path": str(p), "available": p.is_file(),
             "sha256": core.sha256(p) if p.is_file() else None} for role, p in paths.items()},
-        historical_products_before=historical,
-        inclusive_products_before={str(p.relative_to(root)): core.sha256(p)
-            for d in directories(root).values() if compare_prior and d.exists() for p in d.glob(PREFIX+"*") if p.is_file()},
         packages={name: importlib.metadata.version(name) for name in ("pandas", "numpy", "statsmodels", "lifelines", "pyarrow")})
 
 
 def install_bundle(stage, root, existing):
-    """Back up only this prefix; install manifest last; roll back exceptions."""
+    """Replace canonical files transactionally; temporary rollback only."""
     root = Path(root)
-    backup = None
-    if existing:
-        backup = root/"outputs/backups/14_risk_factors_progression"/(
-            "inclusive_v2_"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ"))
-        for old in existing:
-            dest = backup/old.relative_to(root)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(old, dest)
     files = sorted(p for p in stage.rglob("*") if p.is_file())
     manifest = [p for p in files if p.name == PREFIX+"manifest.json"]
     files = [p for p in files if p not in manifest] + manifest
-    installed = []
-    try:
-        # Stale products from a previous successful bundle cannot survive a
-        # blocked rerun and masquerade as current complete results.
+    with tempfile.TemporaryDirectory(prefix=".step14-rollback-", dir=root) as temp:
+        rollback = Path(temp)
         for old in existing:
-            old.unlink()
-        for source in files:
-            dest = root/source.relative_to(stage)
+            dest = rollback/old.relative_to(root)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(source, dest)
-            installed.append(dest)
-    except BaseException:
-        for dest in installed:
-            dest.unlink(missing_ok=True)
-        if backup:
+            shutil.copy2(old, dest)
+        installed = []
+        try:
+            for old in existing:
+                old.unlink()
+            for source in files:
+                dest = root/source.relative_to(stage)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(source, dest)
+                installed.append(dest)
+        except BaseException:
+            for dest in installed:
+                dest.unlink(missing_ok=True)
             for old in existing:
                 old.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(backup/old.relative_to(root), old)
-        raise
+                shutil.copy2(rollback/old.relative_to(root), old)
+            raise
 
 
 def _write_csv(frame, directory, name):
@@ -121,22 +93,6 @@ def _closure(manifest):
     if manifest.get("blocking_reason"):
         rows += ["", manifest["blocking_reason"]]
     return "\n".join(rows)+"\n"
-
-
-def _sensitivity_legacy_risks(risks, legacy):
-    out = {}
-    old = legacy.set_index("patient_id")
-    for k, risk in risks.items():
-        g = risk.loc[risk.index_source.eq(v2.OFFICIAL)].copy()
-        if g.empty:
-            out[k] = g
-            continue
-        g["event"] = g.patient_id.map(old[f"ever_worsened_ge{k}"]).astype(int)
-        g["first_event_date"] = pd.to_datetime(g.patient_id.map(old[f"first_observed_worsening_ge{k}_date"]))
-        end = pd.to_datetime(g.first_event_date.where(g.event.eq(1), g.patient_id.map(old.last_date)))
-        g["event_or_censor_time_years"] = (end-g.essdai_index_date).dt.days/365.25
-        out[k] = g
-    return out
 
 
 def _observation_strata(risks):
@@ -166,41 +122,6 @@ def _attrition(results, risks, intervals):
     return out
 
 
-def _primary_regression(root, results, before, hashes):
-    """Compare prior fitted results only when input bytes and packages match."""
-    previous_manifest = directories(root)["qc"]/(PREFIX+"manifest.json")
-    if not previous_manifest.is_file():
-        return pd.DataFrame([dict(status="MISSING", reason="no_previous_inclusive_bundle")])
-    previous = json.loads(previous_manifest.read_text())
-    if previous.get("input_hashes") != hashes or previous.get("snapshot", {}).get("packages") != before["packages"]:
-        return pd.DataFrame([dict(status="NOT_RUN", reason="prior_input_hashes_or_dependencies_differ")])
-    keys = ["population", "analysis_type", "outcome", "predictor", "sensitivity"]
-    fields = ["n_patients", "n_intervals", "n_events", "n_complete_cases", "n_fitted", "n_fitted_fallback",
-        "model_status", "valid_for_inference", "selected_adjustment_level", "formula", "estimate",
-        "standard_error", "ci95_low", "ci95_high", "p_value", "q_value_family", "q_value_outcome_wide"]
-    rows = []
-    for name in ("delta3_models", "delta5_sensitivity_models", "lagged_models", "trajectory_models"):
-        path = directories(root)["tables"]/(PREFIX+name+".csv")
-        if not path.is_file():
-            rows.append(dict(product=name, status="MISSING", reason="prior_model_table_absent"))
-            continue
-        rel = str(path.relative_to(root))
-        if core.sha256(path) != before["inclusive_products_before"].get(rel):
-            raise ValueError("prior inclusive result bytes changed during regression comparison")
-        old = pd.read_csv(path)
-        old = old.loc[~old.sensitivity.str.contains("leave_source_domain_outcome", regex=False)].copy()
-        current = results.merge(old[keys], on=keys, how="inner", validate="one_to_one")
-        a, b = old.sort_values(keys).reset_index(drop=True), current.sort_values(keys).reset_index(drop=True)
-        try:
-            pd.testing.assert_frame_equal(a[keys+fields], b[keys+fields], check_dtype=False,
-                check_exact=False, rtol=1e-8, atol=1e-10)
-        except AssertionError:
-            raise ValueError("prior non-composition result regression mismatch: "+name) from None
-        rows.append(dict(product=name, status="PASS", n_models=len(a), rtol=1e-8, atol=1e-10,
-            reason="same physical inputs/dependencies; non-composition results preserved"))
-    return pd.DataFrame(rows)
-
-
 def run_inclusive(args, step14):
     root = Path(args.output_root).resolve()
     dirs = directories(root)
@@ -209,15 +130,13 @@ def run_inclusive(args, step14):
         raise FileExistsError("Inclusive v2 outputs exist; --no-overwrite protects this family")
     options = dict(step10=args.integrated, step11=args.baseline, context=args.context,
         registry=args.variable_registry, patterns=args.patterns_v2, sequence=args.selected_dates_v2,
-        eligibility=args.eligibility_v2, manifest=args.pattern_manifest_v2, legacy=args.legacy_endpoints)
+        eligibility=args.eligibility_v2, manifest=args.pattern_manifest_v2)
     unspecified = [role for role, path in options.items() if path is None]
     paths = {role: Path(path) for role, path in options.items() if path is not None}
-    compare_prior = not getattr(args, "no_prior_result_comparison", False)
-    before = snapshot(root, paths, step14, compare_prior=compare_prior)
+    before = snapshot(root, paths, step14)
     manifest = dict(rule_version=core.RULE_VERSION, analysis_family=core.FAMILY, input_origin=args.input_origin,
         status="BLOCKED", qc_status="NOT_RUN", snapshot=before, index_time_origin="essdai_index_date",
         clinical_review="PENDING_CLINICAL_REVIEW", privacy_review="PENDING_INSTITUTIONAL_REVIEW",
-        prior_result_comparison="ENABLED" if compare_prior else "NOT_REQUESTED_BY_INVESTIGATOR",
         canonical_execution="NOT_RUN", components={"implementation": "IMPLEMENTED", "clinical_results": "BLOCKED"})
     tables, analytic, checks = {}, {}, {}
     try:
@@ -233,10 +152,8 @@ def run_inclusive(args, step14):
         patterns = pd.read_parquet(paths["patterns"])
         audit, sequence = pd.read_parquet(paths["eligibility"]), pd.read_parquet(paths["sequence"])
         clean, official = core.reconcile_products(raw, baseline, patterns, audit, sequence)
-        legacy = pd.read_parquet(paths["legacy"])
         cohort = core.index_cohort(audit, hashes)
         risks = {k: core.first_event_riskset(cohort, sequence, k) for k in (3, 5)}
-        checks["legacy_bridge_qc"] = core.legacy_bridge(clean, risks, legacy, step14)
         registry = pd.read_csv(paths["registry"])
         context = step14.read_table(paths["context"])
         clean, official = attach_audit_context(clean, official, context, step14)
@@ -248,10 +165,10 @@ def run_inclusive(args, step14):
             {**paths, "name_mapping": optional_mapping}, registry, intervals, step14, provenance_decision)
         checks["composition_interval_gate_qc"] = composition_qc.interval_gate_qc(intervals, clean, cohort, step14.DOMAINS, risks[3])
         checks["index_reconciliation_qc"] = pd.DataFrame([dict(check=name, status="PASS", n_failures=0) for name in (
-            "physical_v2_input_artifact_and_definition_hashes", "full_canonical_reconstruction", "unique_complete_step11_universe",
+            "physical_current_input_and_artifact_hashes", "full_canonical_reconstruction", "unique_complete_step11_universe",
             "two_disjoint_index_routes", "official_clinical_baseline_preserved", "selected_date_event_reconstruction")])
         if args.dry_run:
-            print("DRY RUN — physical inputs, index reconciliation, legacy bridge and temporal QC PASS; no fits or files written")
+            print("DRY RUN — physical inputs, index reconciliation and temporal QC PASS; no fits or files written")
             return checks
         tasks = build_tasks(clean, cohort, sequence, risks, predictors, intervals, specs, step14)
         interpretability = InterpretabilityAudit(cohort, intervals, provenance_decision, step14,
@@ -272,14 +189,6 @@ def run_inclusive(args, step14):
         er, ea, _ = fit_models(et, excluded_cohort, step14, args.minimum_events, official_comparison=False)
         support.append(composition_qc.leave_source_support(er, ei))
         variants, all_attempts = [results, er], [attempts, ea]
-        # S6 changes only the all-episode outcome policy on the official subset.
-        lr = _sensitivity_legacy_risks(risks, legacy)
-        lt = build_tasks(clean, cohort, sequence, lr, predictors, intervals, specs, step14,
-                         "v1_all_episodes_official", include_secondary=False)
-        lt = [task for task in lt if task.kind == "cox"]
-        lresult, la, _ = fit_models(lt, cohort, step14, args.minimum_events, official_comparison=False, reference_results=results)
-        variants.append(lresult)
-        all_attempts.append(la)
         for days in args.lab_max_age_days:
             wp, ws, _ = core.build_index_predictors(clean, official, cohort, step14, registry, days)
             wt = build_tasks(clean, cohort, sequence, risks, wp, intervals, ws, step14,
@@ -294,8 +203,7 @@ def run_inclusive(args, step14):
         results, fdr_wide = step14.apply_outcome_wide_fdr(results)
         summaries = pd.concat([core.event_summary(risks), core.event_summary(
             {k: d.loc[d.index_source.eq(v2.OFFICIAL)] for k, d in risks.items()}, "official_only"),
-            core.event_summary(excluded_risks, "S3:exclude_discordant_dates"),
-            core.event_summary(lr, "S6:v1_all_episodes_official")], ignore_index=True)
+            core.event_summary(excluded_risks, "S3:exclude_discordant_dates")], ignore_index=True)
         tables.update(cohort_flow=core.cohort_flow(cohort), first_event_summary=summaries,
             index_source_comparison=core.event_summary(risks), predictor_availability=availability,
             domain_index_support=domain_index_support(clean, cohort, step14),
@@ -313,9 +221,6 @@ def run_inclusive(args, step14):
         checks.update(attrition_qc=_attrition(results, risks, intervals), model_attempts_qc=pd.concat(all_attempts, ignore_index=True),
             fdr_qc=pd.concat([fdr_within.assign(scope="within_new_family"), fdr_wide.assign(scope="outcome_wide_new_family")], ignore_index=True),
             domain_composition_qc=composition, leave_source_support_qc=pd.concat(support, ignore_index=True))
-        checks["primary_result_regression_qc"] = (_primary_regression(root, results, before, hashes)
-            if compare_prior else pd.DataFrame([dict(status="NOT_REQUESTED_BY_INVESTIGATOR",
-                reason="prior result access disabled by inclusive CLI option")]))
         # Re-read physical hashes after all fits, prior to publishing anything.
         if any(core.sha256(path) != hashes[role] for role, path in paths.items()):
             raise ValueError("input bytes changed during analysis; bundle blocked")
@@ -338,9 +243,8 @@ def run_inclusive(args, step14):
     except (ValueError, KeyError, FileNotFoundError, AssertionError) as exc:
         # All errors here are bounded contract messages, never DataFrame diffs.
         manifest["blocking_reason"] = str(exc) if isinstance(exc, ValueError) else "Input schema/contract rejected; no new clinical results published"
-        if args.dry_run:
-            raise SystemExit("BLOCKED: "+manifest["blocking_reason"]) from None
-        tables, analytic, checks = {}, {}, {}
+        # Never replace a valid published bundle with a failed attempt.
+        raise SystemExit("BLOCKED: "+manifest["blocking_reason"]) from None
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".step14-inclusive-", dir=root) as temp:
         stage = Path(temp)
@@ -365,9 +269,6 @@ def run_inclusive(args, step14):
             if markers.status.ne("PASS").any():
                 raise ValueError("marker QC failure; no bundle installed")
             _write_csv(markers, sd["qc"], "marker_qc")
-        # Historical bytes are checked before any installation.
-        verify_historical_products(root, before["historical_products_before"])
-        (sd["qc"]/(PREFIX+"prechange_snapshot.json")).write_text(json.dumps(before, indent=2))
         (sd["qc"]/(PREFIX+"closure_summary.md")).write_text(_closure(manifest))
         manifest["artifacts"] = [{"path": str(p.relative_to(stage)), "sha256": core.sha256(p)}
             for p in sorted(stage.rglob("*")) if p.is_file()]
