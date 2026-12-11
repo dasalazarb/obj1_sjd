@@ -46,6 +46,15 @@ def load(eda_root, cohort_path, spine, all_spine, secret):
     linkage = d.validate_serology_style_linkage(frames, ctdb_ids, eligible)
     if linkage['status'] != 'validated':
         raise ValueError('patient linkage validation failed: ' + linkage['reason'])
+    return build_catalog(frames, visits, row_map, all_spine, eligible, linkage, secret)
+
+
+def build_catalog(frames, visits, row_map, all_spine, eligible, linkage, secret):
+    """Normalize selected sources with the same documentary rules as Step 08."""
+    patient_col = next((c for c in ['patient_id', d.CTDB_PATIENT_ID, 'patient_record_number']
+                        if c in visits), None)
+    if patient_col is None:
+        raise ValueError('CTDB patient field missing')
     records=[]
     selected_counts={}
     parsing={kind:{} for kind in DATE_FIELDS}

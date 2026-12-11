@@ -114,11 +114,13 @@ def _episode_history(spine, all_spine, labs, serology):
     return {name: history.get(name, pd.Series(pd.NA, index=indexed.index)) for name in HISTORY_COLUMNS}
 
 
-def recalculate_serology(wide, text, *, eda_root, eda_spine_path, all_spine_path):
+def recalculate_serology(wide, text, *, eda_root, eda_spine_path, all_spine_path, labs_path=None, strict=False):
     """Replace only the existing Step 01 serology and Step 20b baseline columns."""
     serology = import_module("src.block_A.01_serological_profile")
-    labs_path = eda_root / "data_analytic" / "BTRIS" / serology.DEFAULT_LABS.name
+    labs_path = labs_path or eda_root / "data_analytic" / "BTRIS" / serology.DEFAULT_LABS.name
     if not labs_path.is_file():
+        if strict:
+            raise FileNotFoundError(str(labs_path))
         LOG.warning("Se conservaron las 36 derivadas existentes. Falta la fuente %s", labs_path)
         return wide
 
@@ -133,9 +135,13 @@ def recalculate_serology(wide, text, *, eda_root, eda_spine_path, all_spine_path
         patient_spine = producer.build_patient_baseline_frame(pd.read_parquet(eda_spine_path))
         patient_spine = patient_spine.loc[patient_spine["patient_id"].isin(patients)]
     except FileNotFoundError as error:
+        if strict:
+            raise
         LOG.warning("Se conservaron las 7 derivadas de baseline. Falta %s", error.filename or error)
         producer = None
     if producer is not None and (missing := producer.REQUIRED_LAB_COLUMNS.difference(labs.columns)):
+        if strict:
+            raise ValueError(f"Step 20 is missing mandatory columns: {sorted(missing)}")
         LOG.warning("Se conservaron las 7 derivadas de baseline. Faltan columnas en Step 20 %s", sorted(missing))
         producer = None
 
@@ -153,6 +159,8 @@ def recalculate_serology(wide, text, *, eda_root, eda_spine_path, all_spine_path
         all_spine = pd.read_parquet(all_spine_path, columns=serology.KEY)
         updates = _episode_history(spine, all_spine, labs.loc[history_labs[eligible]], serology)
     else:
+        if strict:
+            raise FileNotFoundError(str(all_spine_path))
         LOG.warning("Se conservaron las 29 derivadas de historia y HLA. Falta %s", all_spine_path)
         updates = {}
 

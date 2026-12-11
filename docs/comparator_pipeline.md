@@ -1,30 +1,47 @@
 # Pipeline de comparadores
 
-Desde el checkout de OBJ1 que contiene el entrypoint, ejecuta este comando en el entorno autorizado de Biowulf.
+Ejecuta el comando desde OBJ1 en un entorno autorizado de Biowulf. Los dos checkouts deben tener la versión de seis fases de `feat/comparator-pipeline`.
 
 ```bash
 /usr/local/Anaconda/envs/py3.10/bin/python src/build_comparators.py
 ```
 
-También puedes abrir `src/build_comparators.py` en el editor y usar Run con el mismo intérprete. Los dos checkouts deben contener la implementación de la rama `feat/comparator-pipeline`. OBJ1 utiliza el `EDA_SJD_ROOT` canónico de `common.py` y admite su override de entorno. Fuera de Biowulf, si la ruta canónica no existe, busca el checkout `eda_sjd` junto a OBJ1. El proceso EDA usa el mismo intérprete con el que iniciaste el comando.
+También puedes abrir `src/build_comparators.py` y usar Run con el mismo intérprete. OBJ1 resuelve `EDA_SJD_ROOT` mediante `common.py`. Cuando la ruta canónica no existe y el entorno carece de un override, busca el checkout `eda_sjd` junto a OBJ1. Ambos procesos usan el mismo intérprete.
 
-## Alcance ejecutable
+## Entradas y salida de cada fase
 
-1. **Registro.** Step 12 conserva sus rutas en EDA. Se reutiliza cuando coinciden los hashes de los insumos, el código y los productos, y las versiones del entorno. Cuando la validación anterior no tiene los hashes requeridos, se reconstruye con sus insumos congelados.
-2. **EHR y laboratorios.** EDA filtra por MRN documentado en los comparadores admitidos y ejecuta 19, 20c, 20 y 20b en un espacio temporal privado. La vista temporal de episodios presenta el baseline de referencia bajo el contrato de los productores de laboratorios. La publicación del lote ocurre tras verificar la cobertura, las claves y los hashes. Los pacientes sin filas EHR siguen presentes en las tablas basales. Las dos rutas de extractos deben tener sus archivos `Lab*.csv` originales autorizados bajo `data_raw/BTRIS/{11D,15D}/`; catálogos y referencia usan las rutas canónicas de EDA.
+| Fase | Entradas y validaciones | Publicación |
+| --- | --- | --- |
+| 1. Registro | Selección Step 12, decisiones de criterios documentadas y comparación con la cohorte SjD publicada. | EDA `data_intermediate/12_build_comparator_cohort_registry/` y QC de Step 12. |
+| 2. EHR y laboratorio | Extractos originales autorizados de 11D y 15D, catálogos vigentes y mismo registro Step 12. | EDA `data_intermediate/BTRIS/comparators/`, `data_analytic/BTRIS/comparators/` y `outputs/qc/build_comparators/ehr_labs/`. |
+| 3. Características clínicas | Spine y clasificación Step 12, Step 20/20b, CSV de medicamentos comparadores, visitas CTDB y mapa original de filas. | OBJ1 `data/intermediate/build_comparators/clinical_features/` y QC de modalidad. |
+| 4. Integración | Step 10, adjudicación de medicamentos Step 08, comparación de esquema y auditoría de unidades de la publicación SjD. | OBJ1 `data/analytic/10_build_integrated_longitudinal_dataset/comparators/`. |
+| 5. Armonización semántica | Configuración de armonización vigente, recursos autorizados preparados localmente, Step 10 comparador y números autorizados de compartición. | OBJ1 `data/analytic/semantic_harmonization/comparators/` con Effective y `to_share.csv`, más QC agregado. |
+| 6. Validación | Claves, granularidad, dtypes, baselines, compartición y hashes de los productos SjD anteriores y posteriores. | OBJ1 `outputs/qc/build_comparators/downstream_validation/validation.json`. |
 
-El comando devuelve 0 con estado global `WARNING` cuando terminan estas dos fases. Devuelve 2 si faltan insumos o falla una fase. Para proseguir con Fases 3–6 se necesita revisar la cobertura EHR real y cerrar el contrato de variables comparables, el POP no aplicable y la publicación semántica autorizada. El resumen registra esas fases como `NOT_IMPLEMENTED`. Se conservan los defaults de Block A, Graph, Pharma y Economic.
+La integración contiene `10_integrated_longitudinal_clinical_episode.parquet`, `10_integrated_longitudinal_context.parquet`, el registro de variables, el mapa de nombres y `10_comparator_membership.parquet`. El registro incluye a todos los admitidos, incluso cuando carecen de EHR, laboratorios o episodios clínicos fechados. Los episodios fuera de la vista Step 10 siguen en la vista completa de fase 3.
 
-## Rutas y verificación
+El baseline de referencia conserva la definición de Step 12. Los campos `clinical_baseline_*` de la vista de compatibilidad representan esa referencia para los productores compartidos. El contexto guarda la procedencia y el baseline original del spine fuente. ESSDAI y ESSPRI requieren evidencia observada. POP permanece nulo y su aplicabilidad es falsa. El contrato vigente de Step 10 consume laboratorios, actividad observada, overlap, PRO, fenotipo extendido y medicamentos. Los análisis de comorbilidades de Step 07 tienen sus propios consumidores.
 
-| Raíz | Producto |
-| --- | --- |
-| EDA | Productos existentes de Step 12 bajo su nombre lógico `12_build_comparator_cohort_registry` |
-| EDA | Extractos comparadores bajo `data_intermediate/BTRIS/comparators/` |
-| EDA | Parquet longitudinal 20 y Parquet basales 20b bajo `data_analytic/BTRIS/comparators/` |
-| EDA | Cobertura y manifiesto bajo `outputs/qc/build_comparators/ehr_labs/` |
-| OBJ1 | `outputs/qc/build_comparators/validation.json` |
-| OBJ1 | `outputs/reports/build_comparators/comparator_inventory.html` |
-| OBJ1 | `outputs/logs/build_comparators/execution.log` |
+Step 20 informa los pares originales distintos observados y la auditoría de candidatos cuyo analito canónico está ausente o cuyo `semantic_mapping_status` es `unexpected_unmapped`. El orquestador cuenta por separado las filas con `mapping_status == "unexpected_unmapped"`. El denominador de ambos conteos de filas son todos los registros de Step 20. El denominador de pares son los pares originales observados. Un ID de episodio vinculado puede referirse a un episodio fuera de la vista clínica. La cobertura mide disponibilidad. Step 20b distingue selección, rescate, conflicto y discordancia.
 
-Consulta primero el estado en `validation.json`. Los productos de una ejecución anterior pueden seguir en disco si se bloquea el flujo. Su manifiesto EHR identifica la publicación de Step 12 y los insumos de la corrida que los produjo. El informe funciona sin red y muestra la cobertura agregada más la historia clínica con alias locales y fechas relativas.
+El cálculo semántico requiere un manifiesto verificado de recursos, el codebook, el registro de conceptos y, cuando la evidencia activa inferencia, pesos y dependencias locales con CUDA compatible. El modo y las semillas se heredan de la configuración vigente. La caché se vincula a los insumos y al contexto comparadores. La exportación obtiene el número de estudio con la lógica canónica, comprueba colisiones con el spine y la exportación SjD y retiene fuera de la compartición a quienes carecen de número autorizado.
+
+## Estado y consumo
+
+Consulta `outputs/qc/build_comparators/validation.json`, `outputs/logs/build_comparators/execution.log` y el HTML offline `outputs/reports/build_comparators/comparator_inventory.html`. El reporte local contiene agregados y el historial de inventario con alias y fechas relativas. Las salidas con datos de participantes quedan fuera de Git.
+
+El código devuelve 0 cuando las seis fases terminan con estado global `SUCCESS` o `WARNING`. Devuelve 2 si alguna fase queda bloqueada o falla. Cada publicación puede reutilizarse cuando coinciden los hashes de los insumos, código y salidas y las versiones relevantes. Si una fase se detiene, pueden quedar publicaciones previas en disco. El resumen vigente identifica el punto de detención y el estado de cada fase.
+
+Lee el Effective de comparadores explícitamente cuando el resumen vigente confirma `semantic_harmonization` y `downstream_validation` como `EXECUTED` o `REUSED`.
+
+```python
+import pandas as pd
+
+comparators = pd.read_parquet(
+    "data/analytic/semantic_harmonization/comparators/"
+    "10_integrated_longitudinal_clinical_episode_effective.parquet"
+)
+```
+
+Las poblaciones se publican por separado. Graph, Pharma y Economic conservan sus entradas vigentes. La comparación de unidades de analitos compartidos queda en `outputs/qc/build_comparators/integration/10_shared_lab_units.csv`.

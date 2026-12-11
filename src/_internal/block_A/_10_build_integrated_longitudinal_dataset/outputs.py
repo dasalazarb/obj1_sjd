@@ -84,8 +84,15 @@ def _integrate_medication_context(build: CuratedBuild, *, medication_input: Path
                                   clinical_spine_path: Path) -> tuple[CuratedBuild, dict]:
     """Merge the sole validated episode-name contract into both published products."""
     from src._internal.block_A._10_build_integrated_longitudinal_dataset.step10_medications import load_contract
-    from src._internal.block_A._08_build_medications.contracts import COLUMNS, key_set
     features, qc = load_contract(medication_input, build.analytic, clinical_spine_path)
+    return _merge_medication_features(build, features, qc)
+
+
+def _merge_medication_features(build: CuratedBuild, features: pd.DataFrame, qc: dict) -> tuple[CuratedBuild, dict]:
+    """Merge episode-name features validated against the current clinical spine."""
+    from src._internal.block_A._08_build_medications.contracts import COLUMNS, key_set, validate
+
+    validate(features, build.analytic)
     if key_set(build.context) != key_set(build.analytic):
         raise CurationContractError("Medication master/context episode keys differ")
     for frame in (build.analytic, build.context):
