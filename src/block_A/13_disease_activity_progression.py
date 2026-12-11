@@ -175,7 +175,7 @@ def main(args=None):
         handlers=[logging.FileHandler(logs/f"{STEM}.log"), logging.StreamHandler()], force=True)
     LOG.info("Inputs integrated=%s baseline=%s", args.integrated, args.baseline)
     baseline = read_table(args.baseline)
-    df = validate_inputs(read_table(args.integrated), baseline)
+    df = validate_inputs(read_table(args.integrated), baseline).reset_index(drop=True)
     resolved = resolve_domains(df)
     domain_qc = domain_contract_qc(df, resolved)
     domain_qc.to_csv(qc/"13_progression_domain_contract_qc.csv", index=False)
@@ -191,6 +191,14 @@ def main(args=None):
         df[col] = values
     df["essdai_activity_state"] = classify_essdai_series(df[ESSDAI])
     df["essdai_activity_rank"] = df.essdai_activity_state.map({**STATE_RANK, "Missing": np.nan}).astype("Float64")
+    # Preserve the complete canonical episode product for downstream key checks.
+    # Progression inference starts at the official baseline, not earlier episodes.
+    episode_df = df
+    prebaseline = episode_df[TIME].lt(0).fillna(False)
+    n_prebaseline = int(prebaseline.sum())
+    df = episode_df.loc[~prebaseline].copy()
+    if n_prebaseline:
+        LOG.warning("Excluded %d pre-baseline episodes from progression analyses; retained in episode product", n_prebaseline)
     df["previous_essdai"] = df.groupby("patient_id")[ESSDAI].shift()
     df["delta_essdai_from_previous"] = df[ESSDAI] - df.previous_essdai
     df["previous_essdai_state"] = df.groupby("patient_id").essdai_activity_state.shift()
@@ -343,7 +351,9 @@ def main(args=None):
     pd.DataFrame(clinical_change, columns=["patient_id", "outcome", "evaluable", "met"]).to_csv(tables/"13_clinical_change_sensitivity.csv", index=False)
     keep = REQUIRED + [ESSDAI, *ESSPRI.values(), *resolved.values(), "essdai_activity_state",
         "essdai_activity_rank", "previous_essdai", "delta_essdai_from_previous", "previous_essdai_state", "state_change_from_previous"]
-    df[[c for c in dict.fromkeys(keep) if c in df]].rename(columns={ESSDAI: "essdai_total",
+    for col in ("previous_essdai", "delta_essdai_from_previous", "previous_essdai_state", "state_change_from_previous"):
+        episode_df[col] = df[col].reindex(episode_df.index)
+    episode_df[[c for c in dict.fromkeys(keep) if c in episode_df]].rename(columns={ESSDAI: "essdai_total",
         **{v: f"esspri_{k}" for k, v in ESSPRI.items()}}).to_parquet(analytic/"13_progression_episode_level.parquet", index=False)
     model_qc = pd.DataFrame(attempts)
     model_qc["warning_category"] = np.select(
@@ -361,7 +371,9 @@ def main(args=None):
     pd.DataFrame([{"check": "structural_validation", "status": "pass", "n_patients": df.patient_id.nunique(),
         "n_domains_expected": 12, "n_domains_resolved": len(resolved), "missing_domains": "",
         "n_duplicate_episode_keys": int(df.duplicated(KEYS).sum()),
-        "n_negative_times": int(df[TIME].lt(0).sum()), "n_invalid_times": int(df[TIME].isna().sum()),
+        "n_negative_times": n_prebaseline, "n_prebaseline_episodes_excluded_from_analysis": n_prebaseline,
+        "n_canonical_episode_rows": len(episode_df), "n_analysis_episode_rows": len(df),
+        "n_invalid_times": int(episode_df[TIME].isna().sum()),
         "n_official_baselines": len(base_rows), "baseline_essdai_available": int(base_rows[ESSDAI].notna().sum()),
         "baseline_essdai_missing": int(base_rows[ESSDAI].isna().sum()), **pop_checks}]).to_csv(qc/"13_progression_qc.csv", index=False)
     if not getattr(args, "legacy_only", False):

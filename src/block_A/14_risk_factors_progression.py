@@ -332,6 +332,13 @@ def _run_analysis(args, dirs, destinations, reference):
         except (ValueError, KeyError) as exc:
             _write_csv(pd.DataFrame([{"check": "input_contract", "status": "fail", "detail": str(exc)}]), dirs["qc"]/"14_structural_qc.csv")
             raise
+        # Full canonical keys were validated above, including the Step 13 product.
+        # Risk sets and lagged intervals must begin at the official baseline.
+        n_prebaseline = int(df[TIME].lt(0).sum())
+        df = df.loc[~df[TIME].lt(0).fillna(False)].copy()
+        metadata["n_prebaseline_episodes_excluded_from_risk_analysis"] = n_prebaseline
+        if n_prebaseline:
+            LOG.warning("Excluded %d pre-baseline episodes from risk analysis only", n_prebaseline)
         LOG.info("Input rows=%s patients=%s baseline rows=%s", len(df), df.patient_id.nunique(), len(baseline))
         registry = resolve_predictors(build_predictor_registry(), baseline, df)
         if explicit_registry and not variable_registry_path.exists():

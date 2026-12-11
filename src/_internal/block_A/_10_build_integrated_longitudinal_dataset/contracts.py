@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Iterable
 import pandas as pd
+from src._internal.block_A.baseline_time import validate_signed_baseline_time
 
 
 KEYS = ["patient_id", "clinical_episode_id"]
@@ -90,8 +91,12 @@ def validate_spine(spine: pd.DataFrame) -> pd.DataFrame:
         raise AssertionError("clinical baseline episode identity is inconsistent")
     if _different(spine.loc[baseline, "clinical_anchor_date"], spine.loc[baseline, "clinical_baseline_date"]).any():
         raise AssertionError("clinical baseline date is inconsistent")
-    if spine.loc[spine["clinical_baseline_episode_id"].notna(), "time_since_clinical_baseline_days"].dropna().lt(0).any():
-        raise AssertionError("negative time since clinical baseline")
+    # The first eligible clinical baseline need not be the first clinical episode.
+    # Preserve every upstream key; only inconsistent elapsed times are invalid.
+    try:
+        validate_signed_baseline_time(spine)
+    except ValueError as exc:
+        raise AssertionError(str(exc)) from exc
     return spine
 
 

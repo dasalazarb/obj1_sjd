@@ -190,7 +190,7 @@ def test_unknown_evaluability_is_missing_not_negative():
     (lambda d: pd.concat([d, d.iloc[[0]]]), "duplicate"),
     (lambda d: d.assign(**{mod.ESSDAI: 124}), "range"),
     (lambda d: d.assign(essdai__pulmonary_ordinal_score=4), "outside"),
-    (lambda d: d.assign(**{mod.TIME: -1}), "negative"),
+    (lambda d: d.assign(**{mod.TIME: -1}), "Elapsed years conflict"),
 ])
 def test_input_contract_hard_failures(change, reason):
     df = change(episodes())

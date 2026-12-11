@@ -115,7 +115,11 @@ def longitudinal_tables(df: pd.DataFrame) -> tuple[pd.DataFrame,pd.DataFrame,dic
     rows=[]; models=[]; eligible_counts={}; all_models=[]; all_slopes=[]
     for inst, measure in measures():
         if measure not in df: continue
-        valid=df.loc[df[measure].notna() & df.clinical_anchor_date.notna()].copy()
+        time = pd.to_numeric(df.time_since_clinical_baseline_years, errors="coerce")
+        # Pre-baseline observations remain in the episode product and descriptive
+        # visit tables, but cannot contribute to baseline-relative follow-up.
+        valid=df.loc[df[measure].notna() & df.clinical_anchor_date.notna() & time.ge(0)].copy()
+        n_prebaseline_available = int((df[measure].notna() & time.lt(0)).sum())
         eligible_ids=[]
         for pid,g in valid.groupby("patient_id"):
             if len(g)>=2 and g.clinical_anchor_date.nunique()>=2: eligible_ids.append(pid)
@@ -127,6 +131,7 @@ def longitudinal_tables(df: pd.DataFrame) -> tuple[pd.DataFrame,pd.DataFrame,dic
         spans=eligible.groupby("patient_id").time_since_clinical_baseline_years.agg(lambda x:x.max()-x.min()) if len(eligible) else pd.Series(dtype=float)
         counts=eligible.groupby("patient_id").size() if len(eligible) else pd.Series(dtype=float)
         row={"instrument":inst,"measure":measure,"n_patients_longitudinal":len(eligible_ids),"n_observations":len(eligible),
+             "n_prebaseline_available_excluded":n_prebaseline_available,
              "n_missing":int(df[measure].isna().sum()),"median_observed_pro_span_years":spans.median(),"median_measurements_per_patient":counts.median(),
              "first_available_mean":first[measure].mean() if len(first) else np.nan,"last_available_mean":last[measure].mean() if len(last) else np.nan,
              "mean_first_to_last_change":changes.mean(),**crude}
@@ -139,6 +144,7 @@ def longitudinal_tables(df: pd.DataFrame) -> tuple[pd.DataFrame,pd.DataFrame,dic
         for specification,result,audit in (("crude",crude,crude_audit),("adjusted",adjusted,adjusted_audit)):
             metadata={"instrument":inst,"measure":measure,"model":specification,"effect":"time",
                       "n_patients":audit["n_patients"],"n_observations":audit["n_observations"],
+                      "n_prebaseline_available_excluded":n_prebaseline_available,
                       "reference_pop":"Pop3" if specification == "adjusted" else pd.NA,
                       "overlap_definition":OVERLAP_DEFINITION if specification == "adjusted" else pd.NA,
                       "covariates":(f"baseline_pop (reference=Pop3); overlap_baseline; age_baseline; sex (reference={audit['sex_reference']}); time*baseline_pop" if specification == "adjusted" else "none")}

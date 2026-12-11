@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 from config import ESSDAI_HIGH_CUTOFF, ESSDAI_MAX_VALID, ESSDAI_MODERATE_OR_HIGH_CUTOFF
 from .contracts import ESSDAI, ESSPRI, KEYS, REQUIRED, STATE_ORDER, TIME
+from src._internal.block_A.baseline_time import validate_signed_baseline_time
 
 
 def read_table(path: Path) -> pd.DataFrame:
@@ -36,7 +37,7 @@ def validate_inputs(df: pd.DataFrame, baseline: pd.DataFrame) -> pd.DataFrame:
         x[col] = pd.to_datetime(x[col], errors="coerce")
     x["time_since_clinical_baseline_years"] = pd.to_numeric(x.time_since_clinical_baseline_years, errors="coerce")
     x[ESSDAI] = pd.to_numeric(x[ESSDAI], errors="coerce")
-    if x.time_since_clinical_baseline_years.dropna().lt(0).any(): raise ValueError("negative time since baseline")
+    validate_signed_baseline_time(x)
     bases = x.loc[x.is_clinical_baseline.eq(True)]
     if bases.patient_id.duplicated().any(): raise ValueError("multiple clinical baselines per patient")
     if set(bases.patient_id) != set(x.patient_id):
