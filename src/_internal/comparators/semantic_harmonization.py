@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from importlib.metadata import DistributionFinder, MetadataPathFinder
 from pathlib import Path
+import re
+import sys
 
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from src._internal.block_A._10_build_integrated_longitudinal_dataset.step10_share import build_share_dataset
-from src._internal.semantic_harmonization.active_cache import _active_cache_identity, _write_active_cache
+from src._internal.semantic_harmonization.active_cache import _write_active_cache
+from src._internal.semantic_harmonization.run_identity import build_identity
 from src._internal.semantic_harmonization.active_publication import _active_review, calculate_active
 from src._internal.semantic_harmonization.effective_values import EFFECTIVE, lowercase_lab_results
 from src._internal.semantic_harmonization.inference import InferenceUnavailable
@@ -49,13 +53,64 @@ def comparator_config(ctx: PhaseContext) -> dict:
     return cfg
 
 
-def semantic_identity(ctx: PhaseContext, cfg: dict) -> tuple[dict, str]:
-    """Confirm local resources and fingerprint the isolated semantic contract."""
+# Capture the configured interpreter search roots before lazy model imports.
+# Model libraries may add transient search paths or distribution finders.
+_RUNTIME_PATHS = tuple(dict.fromkeys(str(Path(entry or ".").resolve())
+                                    for entry in sys.path if isinstance(entry, str)))
+
+
+def _distribution_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _runtime_inventory() -> tuple[list[tuple[str, str]], dict[str, str]]:
+    """Rescan installed metadata in the initial environment, not live finders."""
+    found = MetadataPathFinder.find_distributions(
+        context=DistributionFinder.Context(path=_RUNTIME_PATHS))
+    selected = {}
+    inventory = set()
+    for item in found:
+        name = item.metadata["Name"]
+        version = item.version
+        if name and version is not None:
+            name = _distribution_name(name)
+            inventory.add((name, version))
+            selected.setdefault(name, version)
+    return sorted(inventory), selected
+
+
+def semantic_identity(ctx: PhaseContext, cfg: dict) -> tuple[dict, dict]:
+    """Verify resources and return inspectable, stable identity components."""
     try:
         resources = verify(cfg, require_inference=False)
     except (FileNotFoundError, ValueError, RuntimeError) as error:
         raise Blocked(f"Local semantic resources are unavailable or unverified: {error}") from None
-    return resources, _active_cache_identity(cfg, resources)
+
+    # Keep the canonical code, rules, model, resource and container identity.
+    # Only the package inventory uses fixed search roots; it is rescanned after
+    # calculation so actual package changes still invalidate the publication.
+    identity = build_identity(cfg, resources, {})
+    inventory, selected = _runtime_inventory()
+    identity["dependencies"] = {
+        name: selected.get(_distribution_name(name)) for name in identity["dependencies"]
+    }
+    identity["execution_environment"]["runtime_sha256"] = digest(inventory)
+    return resources, identity
+
+
+def changed_identity_components(before: dict, after: dict) -> list[str]:
+    """Report changed component names only, never config values or clinical text."""
+    changed = []
+    for key in sorted(before.keys() | after.keys()):
+        left, right = before.get(key), after.get(key)
+        if left == right:
+            continue
+        if isinstance(left, dict) and isinstance(right, dict):
+            changed.extend(f"{key}.{name}" for name in sorted(left.keys() | right.keys())
+                           if left.get(name) != right.get(name))
+        else:
+            changed.append(key)
+    return changed
 
 
 def authorized_share_ids(ctx: PhaseContext, effective: pd.DataFrame):

@@ -100,7 +100,8 @@ def run(ctx: PhaseContext) -> dict:
     args = ()
     if ctx.phase == "semantic_harmonization":
         cfg = module.comparator_config(ctx)
-        resources, semantic = module.semantic_identity(ctx, cfg)
+        resources, semantic_components = module.semantic_identity(ctx, cfg)
+        semantic = module.digest(semantic_components)
         identity["semantic_sha256"] = semantic
         args = cfg, resources, module.cache_identity(ctx, semantic, dependency_hashes)
     if ctx.phase == "downstream_validation":
@@ -125,8 +126,11 @@ def run(ctx: PhaseContext) -> dict:
     details, files = module.run(ctx, *args)
     if fingerprint(data) != dependency_hashes or fingerprint(code) != identity["producer_sha256"]:
         raise ValueError("A phase input or shared producer changed while the comparator artifacts were staged")
-    if ctx.phase == "semantic_harmonization" and module.semantic_identity(ctx, args[0])[1] != identity["semantic_sha256"]:
-        raise ValueError("Local semantic resources changed during comparator calculation")
+    if ctx.phase == "semantic_harmonization":
+        _, after = module.semantic_identity(ctx, args[0])
+        if module.digest(after) != identity["semantic_sha256"]:
+            changed = module.changed_identity_components(semantic_components, after)
+            raise ValueError("Semantic identity changed during comparator calculation: " + ", ".join(changed))
     products = fingerprint({str(path): ctx.work / path for path in files})
     if not all(products.values()):
         raise ValueError("Comparator producer returned an incomplete publication")
@@ -163,7 +167,10 @@ def main(request: Path, response: Path) -> None:
             locations = " > ".join(f"{Path(frame.filename).name}:{frame.lineno} ({frame.name})"
                                    for frame in traceback.extract_tb(error.__traceback__))
             result = {"status": "FAILED", "reason": f"{type(error).__name__}: {locations}"}
-            if type(error) is ValueError and str(error).startswith(("Incompatible shared", "unclassified upstream variables")):
+            if type(error) is ValueError and str(error).startswith((
+                "Incompatible shared", "unclassified upstream variables",
+                "Semantic identity changed during comparator calculation:",
+            )):
                 result["reason"] += f" ({error})"
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     result["resources"] = dict(duration_seconds=round(perf_counter()-started, 3),

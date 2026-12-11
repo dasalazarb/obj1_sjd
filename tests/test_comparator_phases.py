@@ -133,3 +133,60 @@ def test_stage_reuse_compares_content_and_only_its_dependencies(tmp_path, monkey
     (obj1 / relative).write_bytes(b"tampered")
     data.write_text("version one")
     assert pipeline.run(ctx)["status"] == "EXECUTED"
+
+
+def test_semantic_runtime_identity_ignores_lazy_finders_but_detects_package_changes(tmp_path, monkeypatch):
+    import sys
+    from src._internal.comparators import semantic_harmonization as semantic
+
+    site = tmp_path / "site"
+    metadata = site / "synthetic_package-1.0.dist-info" / "METADATA"
+    metadata.parent.mkdir(parents=True)
+    metadata.write_text("Name: synthetic-package\nVersion: 1.0\n")
+    monkeypatch.setattr(semantic, "_RUNTIME_PATHS", (str(site),))
+    monkeypatch.setattr(semantic, "verify", lambda *a, **k: {"resources": {}})
+    monkeypatch.setattr(semantic, "build_identity", lambda *a: {
+        "source": "source-hash", "config": "config-hash",
+        "resources": {"model": {"sha256": "model-hash"}},
+        "dependencies": {"synthetic-package": "dynamic"},
+        "execution_environment": {"container_sha256": "container-hash",
+                                  "runtime_sha256": str(sys.path)},
+    })
+    _, before = semantic.semantic_identity(None, {})
+    assert before["dependencies"]["synthetic-package"] == "1.0"
+
+    # Lazy imports may add search paths, including duplicate paths.
+    monkeypatch.setattr(sys, "path", [str(site), *sys.path, str(site)])
+    _, after = semantic.semantic_identity(None, {})
+    assert before == after
+    assert semantic.digest(before) == semantic.digest(after)
+
+    metadata.write_text("Name: synthetic-package\nVersion: 2.0\n")
+    _, changed = semantic.semantic_identity(None, {})
+    assert semantic.digest(before) != semantic.digest(changed)
+    assert semantic.changed_identity_components(before, changed) == [
+        "dependencies.synthetic-package", "execution_environment.runtime_sha256"]
+
+
+def test_semantic_resource_change_blocks_staged_publication(tmp_path, monkeypatch):
+    from src._internal.comparators import semantic_harmonization as semantic
+
+    ctx = PhaseContext(tmp_path / "obj1", tmp_path / "eda", tmp_path / "work",
+                       "semantic_harmonization", {}, {})
+    source = tmp_path / "input"
+    source.write_text("unchanged input")
+    monkeypatch.setattr(pipeline, "_inputs", lambda _: ({"source": source}, {}))
+    monkeypatch.setattr(semantic, "comparator_config", lambda _: {})
+    identities = iter([{"resources": {"model": "before"}}, {"resources": {"model": "after"}}])
+    monkeypatch.setattr(semantic, "semantic_identity", lambda *a: ({}, next(identities)))
+    relative = INTEGRATION / "test.parquet"
+
+    def build(context, *args):
+        context.staged(relative).write_bytes(b"staged result")
+        return {}, [relative]
+
+    monkeypatch.setattr(semantic, "run", build)
+    with pytest.raises(ValueError, match=r"Semantic identity changed.*resources\.model"):
+        pipeline.run(ctx)
+    assert not (ctx.root / relative).exists()
+    assert not (ctx.work / ctx.manifest).exists()
