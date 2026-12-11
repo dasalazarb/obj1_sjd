@@ -169,6 +169,16 @@ def classify_lab_column(name: str, frame: pd.DataFrame) -> dict | None:
 
 def classify_spine_column(name: str) -> dict | None:
     if name in {
+        "original_clinical_baseline_episode_id",
+        "original_clinical_baseline_date",
+        "clinical_baseline_selection_reason",
+        "is_pre_clinical_baseline",
+    }:
+        return _decision(
+            "CONTEXT", "baseline_selection_context", "spine.baseline_selection_context",
+            "Upstream clinical baseline selection and pre-baseline history; not a clinical feature",
+        )
+    if name in {
         "n_raw_rows_in_episode",
         "n_collection_dates_in_episode",
         "intervals_involved",

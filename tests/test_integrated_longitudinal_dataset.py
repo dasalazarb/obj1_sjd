@@ -277,3 +277,35 @@ def test_registry_has_exactly_one_role_for_every_source_column():
     assert set(result.registry.role) <= builder.ROLES
     assert not result.registry.role.eq("UNCLASSIFIED").any()
     assert len(result.registry) == sum(len(frame.columns) for frame in inputs)
+
+
+def test_baseline_selection_metadata_is_context_only():
+    inputs = list(frames())
+    spine = inputs[0]
+    values = {
+        "original_clinical_baseline_episode_id": ["a1", "a1", "b1"],
+        "original_clinical_baseline_date": ["2020-01-01", "2020-01-01", "2020-06-01"],
+        "clinical_baseline_selection_reason": ["eligible", "eligible", "eligible"],
+        "is_pre_clinical_baseline": [True, False, False],
+    }
+    for name, value in values.items():
+        spine[name] = value
+    # a1 is observed before the first eligible clinical baseline a2.
+    spine.loc[spine.patient_id.eq("a"), "clinical_baseline_episode_id"] = "a2"
+    spine.loc[spine.patient_id.eq("a"), "clinical_baseline_date"] = pd.Timestamp("2021-01-01")
+    spine.loc[0:1, "is_clinical_baseline"] = [False, True]
+    spine.loc[0:1, "time_since_clinical_baseline_days"] = [-366, 0]
+    spine.loc[0:1, "time_since_clinical_baseline_years"] = [-366 / 365.25, 0.]
+    result = builder.build_curated(*inputs)
+    assert len(result.analytic) == len(result.context) == 3
+    assert result.analytic.time_since_clinical_baseline_days.tolist() == [-366, 0, 0]
+    registry = result.registry.query("source == 'clinical_spine'").set_index("original_variable")
+    for name, value in values.items():
+        public = "spine__" + name
+        assert registry.loc[name, "role"] == "CONTEXT"
+        assert registry.loc[name, "destination"] == "context"
+        assert registry.loc[name, "public_variable"] == public
+        assert not registry.loc[name, "included_in_analytic"]
+        assert public not in result.analytic and name not in result.analytic
+        assert result.context[public].tolist() == value
+    assert not result.registry.role.eq("UNCLASSIFIED").any()
