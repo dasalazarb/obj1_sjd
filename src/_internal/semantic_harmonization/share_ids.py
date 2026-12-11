@@ -62,7 +62,7 @@ def subject_numbers(value):
     return tuple(dict.fromkeys(candidates)), "compound" if compound else "single"
 
 
-def make_subject_map(analytic, spine):
+def make_subject_map(analytic, spine, *, withhold_missing=False):
     """Select longest nonempty subject ID per patient; fail closed on collisions."""
     check_keys(analytic, "Effective")
     check_keys(spine, "Clinical visit spine")
@@ -106,7 +106,8 @@ def make_subject_map(analytic, spine):
             raise ValueError("Selected subject number is shared by distinct patients; review Step 00")
         mapping[patient] = chosen
     next_id = 1
-    for patient in sorted(patients - set(mapping)):
+    without_id = patients - set(mapping)
+    for patient in sorted(without_id) if not withhold_missing else ():
         while f"provisional{next_id}" in reserved:
             next_id += 1
         chosen = f"PROVISIONAL{next_id}"
@@ -114,10 +115,11 @@ def make_subject_map(analytic, spine):
         reserved.add(chosen.casefold())
         n_provisional += 1
         next_id += 1
-    if len({v.casefold() for v in mapping.values()}) != len(patients):
+    if len({v.casefold() for v in mapping.values()}) != len(mapping):
         raise ValueError("Share identifier collision")
     return mapping, {
-        "n_patients_with_subject_number": len(patients) - n_provisional,
+        "n_patients_with_subject_number": len(patients) - len(without_id),
+        **({"n_patients_withheld": len(without_id)} if withhold_missing else {}),
         "n_patients_with_multiple_subject_numbers": n_alias,
         "n_patients_with_equal_length_ties": n_ties,
         "n_patients_with_provisional_id": n_provisional,

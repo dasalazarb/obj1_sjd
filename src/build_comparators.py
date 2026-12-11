@@ -17,13 +17,14 @@ import common
 
 
 def main() -> int:
-    """Resolve canonical roots and launch the EDA phases with this interpreter."""
+    """Run all six phases, preserving the two repository import contexts."""
     eda = common.EDA_SJD_ROOT.expanduser().resolve()
     if "EDA_SJD_ROOT" not in os.environ and not eda.is_dir():
         eda = ROOT.with_name("eda_sjd")
     worker = eda / "src/_internal/comparators/pipeline.py"
-    if not worker.is_file():
-        print(f"FAILED: Comparator EDA modules not found at {worker}. Check EDA_SJD_ROOT and the EDA checkout.", file=sys.stderr)
+    if not worker.is_file() or not worker.with_name("continuation.py").is_file():
+        print(f"FAILED: Six-phase comparator workers are required under {worker.parent}. "
+              "Check EDA_SJD_ROOT and the EDA checkout.", file=sys.stderr)
         return 2
     return subprocess.run(
         [sys.executable, "-m", "_internal.comparators.pipeline", "--obj1-root", str(ROOT)],

@@ -18,6 +18,8 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+from typing import NamedTuple
+
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -157,25 +159,42 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
-    args = parse_args(argv)
-    started = perf_counter()
-    LOG.info("01_serological_profile | started=%s | mode=%s",
-             datetime.now().astimezone().isoformat(),
-             "full" if args.make_longitudinal_plots else "skip-longitudinal-plots")
-    for directory in (
-        common.BLOCKA_TABLES_DIR / "01_serological_profile",
-        common.BLOCKA_QC_DIR / "01_serological_profile",
-    ):
-        directory.mkdir(parents=True, exist_ok=True)
+class EpisodeFeatures(NamedTuple):
+    """Computed serology products and the evidence used by the existing QC."""
+    wide: pd.DataFrame
+    selected_all: pd.DataFrame
+    all_spine: pd.DataFrame
+    clinical_spine: pd.DataFrame
+    labs: pd.DataFrame
+    baseline: pd.DataFrame
+    usable_all: pd.DataFrame
+    usable_clinical: pd.DataFrame
+    identifiable_usable: pd.DataFrame
+    selected_clinical: pd.DataFrame
+    patient_crosswalk: pd.DataFrame
+    crosswalk_qc: pd.DataFrame
+    obj1_by_normalized: pd.Series
+    mapped: pd.Series
+    matched: pd.Series
+    ambiguous: pd.Series
+    eligible: pd.Series
+    normalization_collisions: int
+    n_lab_rows_excluded_outside_authoritative_cohort: int
+    rows_resolved_by_normalization: int
+    unresolved_lab_rows: int
+    missing_keys: pd.MultiIndex
+    extra_keys: pd.MultiIndex
+    future_violations: int
+    conflict_record_ids: set[int]
+
+
+def compute_episode_features(
+    all_spine: pd.DataFrame, clinical_spine: pd.DataFrame, labs: pd.DataFrame, baseline: pd.DataFrame,
+) -> EpisodeFeatures:
+    """Derive the Step 10 inputs without writing any files."""
     all_spine, clinical_spine, labs, baseline = (
-        pd.read_parquet(args.all_spine),
-        pd.read_parquet(args.spine),
-        pd.read_parquet(args.labs_long),
-        pd.read_parquet(args.baseline_labs),
+        frame.copy() for frame in (all_spine, clinical_spine, labs, baseline)
     )
-    labs = labs.copy()
     labs = _add_lab_id(labs)
     labs["_lab_record_id"] = pd.RangeIndex(start=0, stop=len(labs), step=1)
     if labs["_lab_record_id"].duplicated().any():
@@ -298,9 +317,6 @@ def main(argv: list[str] | None = None) -> None:
             "n_matched_episodes",
         ]
     )
-    crosswalk_qc.to_csv(
-        common.BLOCKA_QC_DIR / "01_serological_profile" / "01_labs_patient_id_crosswalk_qc.csv", index=False
-    )
 
     # Episode metadata belongs to the authoritative spine.  Refuse collisions
     # rather than silently replacing similarly named lab-source columns.
@@ -415,6 +431,83 @@ def main(argv: list[str] | None = None) -> None:
                 f"{name} contains ambiguous object columns: "
                 + ", ".join(object_columns[:50])
             )
+
+    return EpisodeFeatures(
+        wide=wide,
+        selected_all=selected_all,
+        all_spine=all_spine,
+        clinical_spine=clinical_spine,
+        labs=labs,
+        baseline=baseline,
+        usable_all=usable_all,
+        usable_clinical=usable_clinical,
+        identifiable_usable=identifiable_usable,
+        selected_clinical=selected_clinical,
+        patient_crosswalk=patient_crosswalk,
+        crosswalk_qc=crosswalk_qc,
+        obj1_by_normalized=obj1_by_normalized,
+        mapped=mapped,
+        matched=matched,
+        ambiguous=ambiguous,
+        eligible=eligible,
+        normalization_collisions=normalization_collisions,
+        n_lab_rows_excluded_outside_authoritative_cohort=n_lab_rows_excluded_outside_authoritative_cohort,
+        rows_resolved_by_normalization=rows_resolved_by_normalization,
+        unresolved_lab_rows=unresolved_lab_rows,
+        missing_keys=missing_keys,
+        extra_keys=extra_keys,
+        future_violations=future_violations,
+        conflict_record_ids=conflict_record_ids,
+    )
+
+
+def main(argv: list[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
+    args = parse_args(argv)
+    started = perf_counter()
+    LOG.info("01_serological_profile | started=%s | mode=%s",
+             datetime.now().astimezone().isoformat(),
+             "full" if args.make_longitudinal_plots else "skip-longitudinal-plots")
+    for directory in (
+        common.BLOCKA_TABLES_DIR / "01_serological_profile",
+        common.BLOCKA_QC_DIR / "01_serological_profile",
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
+    all_spine, clinical_spine, labs, baseline = (
+        pd.read_parquet(args.all_spine),
+        pd.read_parquet(args.spine),
+        pd.read_parquet(args.labs_long),
+        pd.read_parquet(args.baseline_labs),
+    )
+    features = compute_episode_features(all_spine, clinical_spine, labs, baseline)
+    wide = features.wide
+    selected_all = features.selected_all
+    all_spine = features.all_spine
+    clinical_spine = features.clinical_spine
+    labs = features.labs
+    baseline = features.baseline
+    usable_all = features.usable_all
+    usable_clinical = features.usable_clinical
+    identifiable_usable = features.identifiable_usable
+    selected_clinical = features.selected_clinical
+    patient_crosswalk = features.patient_crosswalk
+    obj1_by_normalized = features.obj1_by_normalized
+    mapped = features.mapped
+    matched = features.matched
+    ambiguous = features.ambiguous
+    eligible = features.eligible
+    normalization_collisions = features.normalization_collisions
+    n_lab_rows_excluded_outside_authoritative_cohort = features.n_lab_rows_excluded_outside_authoritative_cohort
+    rows_resolved_by_normalization = features.rows_resolved_by_normalization
+    unresolved_lab_rows = features.unresolved_lab_rows
+    missing_keys = features.missing_keys
+    extra_keys = features.extra_keys
+    future_violations = features.future_violations
+    conflict_record_ids = features.conflict_record_ids
+
+    crosswalk_qc.to_csv(
+        common.BLOCKA_QC_DIR / "01_serological_profile" / "01_labs_patient_id_crosswalk_qc.csv", index=False
+    )
 
     write_episode_artifacts(args, selected_all, wide, clinical_spine)
 

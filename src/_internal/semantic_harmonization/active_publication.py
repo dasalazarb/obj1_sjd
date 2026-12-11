@@ -22,7 +22,6 @@ from src._internal.semantic_harmonization.effective_values import (
     update_effective,
 )
 from src._internal.semantic_harmonization.inference import force_offline, LocalModel
-from src._internal.semantic_harmonization.rag import documents, KnowledgeIndex
 from src._internal.semantic_harmonization.resources import verify, vocabularies
 from src._internal.semantic_harmonization.settings import write_json
 from .active_cache import _active_cache_identity, _read_active_cache, _write_active_cache
@@ -275,58 +274,66 @@ def promote_existing(cfg: dict, run_id: str) -> Path:
     return target
 
 
-def refresh_active(cfg: dict) -> Path:
-    """Refresh only the canonical parquet used by downstream consumers."""
+def calculate_active(cfg: dict, cache_path: Path, *, serology_paths=None, index_path=None,
+                     resources=None, identity=None):
+    """Run the canonical Effective calculation without replacing any products."""
     paths = cfg["paths"]
-    root = Path(paths["obj1_root"])
-    target = Path(paths["analytic"]) / EFFECTIVE
-    if target.is_symlink():
-        raise ValueError("Canonical Effective cannot be a symlink")
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-
     force_offline()
     model = index = ipd = None
 
     def extract(rows):
         nonlocal model, index, ipd
         if model is None:
+            from src._internal.semantic_harmonization.rag import documents, KnowledgeIndex
+
             resources = verify(cfg)
             ipd = vocabularies(resources)["ipd"]
             corpus = documents(cfg, resources)
-            index = KnowledgeIndex(cfg, resources, corpus, Path(paths["knowledge_dir"]) / "knowledge_index")
+            index = KnowledgeIndex(cfg, resources, corpus, index_path or Path(paths["knowledge_dir"]) / "knowledge_index")
             model = LocalModel(cfg)
         return model.extract_compact(rows, index, ipd)
+
+    original = pq.read_table(paths["integrated"])
+    context_path = paths.get("context")
+    context = pd.read_parquet(context_path) if context_path and Path(context_path).is_file() else None
+    from src._internal.semantic_harmonization.note_recovery import load_selected_notes
+
+    source_path = (Path(paths["source_events"]) if paths.get("source_events") else
+                   common.EDA_SJD_ROOT / "data_analytic" / "BTRIS" / "20_btris_lab_records_long.parquet")
+    notes = load_selected_notes(source_path)
+    reference_audit = []
+    # Cache identity is verified before accepting any previous inference.
+    resources = verify(cfg, require_inference=False) if resources is None else resources
+    identity = _active_cache_identity(cfg, resources) if identity is None else identity
+    cache = _read_active_cache(cache_path, identity)
+    text = EffectiveText(cfg, extract, inference_cache=cache)
+    wide = update_effective(original, None, context, text,
+                            selected_notes=notes, reference_audit=reference_audit)
+    reference_counts = Counter(
+        (name, status, "no_result" if text.values[request] in (None, "") else "nonempty_result")
+        for name, status, request in reference_audit
+    )
+    serology_paths = serology_paths or dict(eda_root=common.EDA_SJD_ROOT,
+        eda_spine_path=common.EDA_SJD_CLINICAL_EPISODE_SPINE,
+        all_spine_path=Path(paths["obj1_root"]) / common.EPISODE_SPINE_PARQUET.relative_to(common.PROJECT_ROOT))
+    wide = recalculate_serology(wide, text, **serology_paths)
+    return original, wide, reference_counts, text, identity
+
+
+def refresh_active(cfg: dict) -> Path:
+    """Refresh only the canonical parquet used by downstream consumers."""
+    paths = cfg["paths"]
+    target = Path(paths["analytic"]) / EFFECTIVE
+    if target.is_symlink():
+        raise ValueError("Canonical Effective cannot be a symlink")
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
-        original = pq.read_table(paths["integrated"])
-        context_path = paths.get("context")
-        context = pd.read_parquet(context_path) if context_path and Path(context_path).is_file() else None
-        from src._internal.semantic_harmonization.note_recovery import load_selected_notes
-
-        source_path = (Path(paths["source_events"]) if paths.get("source_events") else
-                       common.EDA_SJD_ROOT / "data_analytic" / "BTRIS" / "20_btris_lab_records_long.parquet")
-        notes = load_selected_notes(source_path)
-        reference_audit = []
-        # Cache identity is verified before accepting any previous inference.
-        resources = verify(cfg, require_inference=False)
-        identity = _active_cache_identity(cfg, resources)
         cache_path = Path(paths.get("historical_output", paths["output"])) / "effective_inference_cache.private.json"
         cache_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        cache = _read_active_cache(cache_path, identity)
-        text = EffectiveText(cfg, extract, inference_cache=cache)
-        wide = update_effective(original, None, context, text,
-                                selected_notes=notes, reference_audit=reference_audit)
-        reference_counts = Counter(
-            (name, status, "no_result" if text.values[request] in (None, "") else "nonempty_result")
-            for name, status, request in reference_audit
-        )
-        wide = recalculate_serology(
-            wide, text, eda_root=common.EDA_SJD_ROOT,
-            eda_spine_path=common.EDA_SJD_CLINICAL_EPISODE_SPINE,
-            all_spine_path=root / common.EPISODE_SPINE_PARQUET.relative_to(common.PROJECT_ROOT),
-        )
+        original, wide, reference_counts, text, identity = calculate_active(cfg, cache_path)
         _refresh_active_outputs(original, wide, cfg, target, reference_counts=reference_counts)
         _write_active_cache(cache_path, identity, text.inference_cache)
         print(f"Exact semantic inference cache: reused={text.cache_hits}, new={text.cache_new}", flush=True)
