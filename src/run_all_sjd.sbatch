@@ -313,13 +313,18 @@ if missing:
     raise SystemExit('Missing/unreadable/unwritable: '+ '; '.join(missing))
 PY
     probe 'OBJ1 Block A imports, producer files and configs' python310_runtime "$op" "$op" -B - "$obj" <<'PY'
-import importlib, pathlib, re, sys
+import importlib, importlib.metadata, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 print('OBJ1 Python:', sys.version)
 assert sys.version_info >= (3,10), sys.version
-for name in ('numpy','pandas','pyarrow','openpyxl','scipy','statsmodels','sklearn','matplotlib','seaborn','plotly','yaml','pydantic','pydantic_core','numexpr','bottleneck'):
+for name in ('numpy','pandas','pyarrow','openpyxl','scipy','statsmodels','sklearn','matplotlib','seaborn','plotly','yaml','pydantic','pydantic_core','numexpr','bottleneck','lifelines'):
     mod = importlib.import_module(name)
     print(name, getattr(mod,'__version__','N/A'), getattr(mod,'__file__','N/A'))
+# Step 14 imports these lazily and records the installed distribution version.
+from lifelines import CoxPHFitter
+from lifelines.statistics import proportional_hazard_test
+from lifelines.exceptions import ConvergenceError, ConvergenceWarning
+print('lifelines distribution:', importlib.metadata.version('lifelines'))
 # Check the explicit master plan, not an automatic recursive execution.
 text = (root/'src/run_all_sjd.sbatch').read_text().split('# Keep the upstream repo')[1]
 paths = set(re.findall(r'src/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.(?:py|sh|sbatch)',text))
