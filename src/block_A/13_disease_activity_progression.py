@@ -378,8 +378,9 @@ def main(args=None):
         "baseline_essdai_missing": int(base_rows[ESSDAI].isna().sum()), **pop_checks}]).to_csv(qc/"13_progression_qc.csv", index=False)
     if not getattr(args, "legacy_only", False):
         from src._internal.block_A._13_disease_activity_progression.observed_patterns_v2 import write_observed_pattern_outputs_v2
+        # V2 audits all canonical episodes and selects its own post-baseline sequence.
         write_observed_pattern_outputs_v2(
-            df, baseline, build_patient_absolute_change_endpoints(df), args.output_root,
+            episode_df, baseline, build_patient_absolute_change_endpoints(df), args.output_root,
             input_origin=getattr(args, "input_origin", "canonical"),
             input_paths={"step10": args.integrated, "step11": args.baseline},
             overwrite=args.overwrite, dry_run=False)

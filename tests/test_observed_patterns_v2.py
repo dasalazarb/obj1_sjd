@@ -382,3 +382,44 @@ def test_empty_cohort_and_non_longitudinal_bundle(tmp_path):
     dirs = v2.output_directories(tmp_path)
     assert pd.read_parquet(dirs["analytic"]/"13_essdai_patient_observed_patterns_v2.parquet").empty
     assert v2.pattern_summary_v2(build([123, 118])[2], "index_state").loc[lambda g: g.stratum.eq("High"), "n_eligible_extended"].eq(1).all()
+
+
+def test_signed_prebaseline_history_is_audited_but_not_selected_or_rejected_by_report(tmp_path, monkeypatch):
+    from src._internal.block_A._13_disease_activity_progression import interactive_report as report
+    df = episodes([2, 5, 6], [0, 365, 730])
+    base = df.loc[df.is_clinical_baseline].copy()
+    pre = base.assign(clinical_episode_id="pre", is_clinical_baseline=False,
+        clinical_anchor_date=pd.Timestamp("2019-12-22"),
+        time_since_clinical_baseline_days=-10,
+        time_since_clinical_baseline_years=-10/365.25,
+        **{"essdai__total": 20})
+    df = pd.concat([pre, df], ignore_index=True)
+    df["clinical_visit_number"] = range(1, len(df)+1)
+    base = df.loc[df.is_clinical_baseline].copy()
+    audit, seq = v2.build_observed_patterns_v2(df, base)
+    assert audit.n_prebaseline_essdai_episodes.eq(1).all()
+    assert seq.clinical_episode_id.tolist() == ["e000", "e001", "e002"]
+    assert seq.time_since_essdai_index_years.ge(0).all()
+    clean_audit, clean_seq = v2.build_observed_patterns_v2(df.iloc[1:], base)
+    pd.testing.assert_frame_equal(seq, clean_seq)
+    pd.testing.assert_series_equal(audit.observed_pattern, clean_audit.observed_pattern)
+    for col in ("time_since_clinical_baseline_days", "time_since_clinical_baseline_years"):
+        bad = df.copy()
+        bad.loc[0, col] = 0
+        with pytest.raises(ValueError, match="conflicts with real dates"):
+            v2.validate_pattern_inputs(bad, base)
+    # Exercise the actual report's independent read/validation path with a
+    # lightweight renderer stub; the full episode set must reach context joining.
+    integrated, baseline = tmp_path/"integrated.parquet", tmp_path/"baseline.parquet"
+    df.to_parquet(integrated, index=False)
+    base.to_parquet(baseline, index=False)
+    def payload(full, actual_audit, actual_seq, **kwargs):
+        assert full.clinical_episode_id.tolist() == ["pre", "e000", "e001", "e002"]
+        pd.testing.assert_frame_equal(actual_audit, audit)
+        pd.testing.assert_frame_equal(actual_seq, seq)
+        return {"synthetic": True}
+    monkeypatch.setattr(report, "make_payload", payload)
+    report.write_interactive_report(df.iloc[1:], audit, seq, tmp_path,
+        input_paths={"step10": integrated, "step11": baseline}, origin="synthetic_validation")
+    assert (tmp_path/report.HTML_NAME).is_file()
+    assert (tmp_path/report.DATA_NAME).is_file()

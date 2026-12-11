@@ -100,11 +100,15 @@ def validate_pattern_inputs(df, baseline):
                              ("time_since_clinical_baseline_days", 1.)):
             if col not in x:
                 continue
-            times = pd.to_numeric(x[col], errors="coerce")
-            if (x[col].notna() & times.isna()).any() or times.dropna().lt(0).any():
-                raise ValueError(f"{name}: invalid or negative clinical interval")
+            times = pd.to_numeric(x[col], errors="coerce").astype(float)
+            if (x[col].notna() & times.isna()).any() or not np.isfinite(times.dropna()).all():
+                raise ValueError(f"{name}: invalid clinical interval")
             actual = (x[DATE] - x.clinical_baseline_date).dt.days / divisor
             known = actual.notna()
+            # Signed pre-baseline history is valid only when supported by real dates.
+            # Selection of post-baseline ESSDAI observations remains unchanged.
+            if (times.lt(0) & ~known).any():
+                raise ValueError(f"{name}: negative clinical interval without reliable dates")
             if (known & (times.isna() | ~np.isclose(times, actual, atol=1e-7, rtol=1e-7))).any():
                 raise ValueError(f"{name}: clinical interval conflicts with real dates")
             x[col] = times
