@@ -459,5 +459,15 @@ def test_parallel_benchmark_matches_serial(mixed, protocol):
         serial = benchmark(mixed,settings,123,workers=1)
         parallel = benchmark(mixed,settings,123,workers=2)
     for a,b in zip(serial,parallel):
-        pd.testing.assert_frame_equal(pd.DataFrame(a),pd.DataFrame(b),check_exact=False,
+        left, right = pd.DataFrame(a), pd.DataFrame(b)
+        # Wall-clock fit duration is telemetry, not a reproducible model output.
+        # Its presence and validity must agree; its measured value need not.
+        if 'seconds' in left or 'seconds' in right:
+            assert 'seconds' in left and 'seconds' in right
+            pd.testing.assert_series_equal(left['seconds'].isna(), right['seconds'].isna())
+            for frame in (left, right):
+                durations = frame['seconds'].dropna()
+                assert np.isfinite(durations).all() and durations.ge(0).all()
+            left, right = left.drop(columns='seconds'), right.drop(columns='seconds')
+        pd.testing.assert_frame_equal(left,right,check_exact=False,
                                      rtol=1e-9,atol=1e-10)
