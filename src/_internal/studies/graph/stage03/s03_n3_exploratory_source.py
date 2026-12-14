@@ -386,10 +386,15 @@ def _outcome(candidates, source, policy, *, audit=None):
         bad_unit = pd.Series(False, index=rows.index)
     missing_definition = (rows.order_name_original.isna() |
                           rows[['cluster_name_original', 'observation_name_original']].isna().all(axis=1))
+    exclusion_masks = [
+        ~rows.identity_status.isin(LINKED), rows.date_evidence.isin(DATE_FAILURES),
+        rows.stratum.eq(UNRESOLVED), ~rows.mapping_candidate, censored, admin,
+        bad_value, ~rows.eda_result_valid, missing_definition, bad_unit,
+    ]
+    # Pandas nullable booleans otherwise reach NumPy as object arrays. These
+    # are exclusion predicates: unknown evidence must not admit a result.
     rows['first_reason'] = np.select(
-        [~rows.identity_status.isin(LINKED), rows.date_evidence.isin(DATE_FAILURES),
-         rows.stratum.eq(UNRESOLVED), ~rows.mapping_candidate, censored, admin,
-         bad_value, ~rows.eda_result_valid, missing_definition, bad_unit],
+        [mask.to_numpy(dtype=bool, na_value=True) for mask in exclusion_masks],
         [rows.identity_status, rows.date_evidence, 'DATE_MISSING',
          'ANALYTE_MAPPING_UNVERIFIED', 'CENSORED_RESULT', 'ADMINISTRATIVE_RESULT',
          'NOT_EXACT_NUMERIC_RESULT' if numeric else 'UNKNOWN_RESULT_TOKEN',

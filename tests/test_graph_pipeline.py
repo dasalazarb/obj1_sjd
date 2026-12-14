@@ -649,3 +649,49 @@ def test_publication_rolls_back_replacements_and_prunes_only_owned_files(tmp_pat
     assert not obsolete.exists() and not (stage / failure[1]).exists()
     assert unrelated.read_text() == 'unrelated' and historical.read_text() == 'historical'
     assert set(tmp_path.iterdir()) == {stage, figures}
+
+
+def test_graph03_outcome_nullable_exclusion_masks_fail_closed():
+    """StringDtype/BooleanDtype masks must work on NumPy 1.x and preserve exclusions."""
+    import pandas as pd
+    from src._internal.studies.graph.stage03 import s03_n3_exploratory_source as source
+
+    n = 6
+    rows = pd.DataFrame({
+        'canonical_analyte': source.LAB_SOURCES[source.RF_VALUE],
+        'patient_id': [f'fixture_{i}' for i in range(n)],
+        'source_episode_id': [f'episode_{i}' for i in range(n)],
+        'order_identifier': [f'order_{i}' for i in range(n)],
+        'observation_identifier': [f'observation_{i}' for i in range(n)],
+        'order_name_original': 'fixture_order',
+        'cluster_name_original': 'fixture_cluster',
+        'observation_name_original': 'fixture_test',
+        'assay': 'fixture_assay',
+        'unit': 'IU/mL',
+        'identity_status': source.EXACT,
+        'date_evidence': 'RAW_AND_EDA_AGREE',
+        'provenance': source.ORIGINAL,
+        'collection_calendar_day': pd.Timestamp('2020-01-01'),
+        'baseline_offset_days': 0,
+        'result_raw': '12',
+        'result_text': '12',
+        'result_numeric_exact': 12.,
+        'result_operator': '=',
+        'result_numeric_bound': pd.NA,
+        'reported_interpretation': pd.NA,
+        'result_status': pd.NA,
+        'stratum': pd.Series([
+            source.PRIMARY, source.UNRESOLVED, pd.NA,
+            source.PRIMARY, source.PRIMARY, source.PRIMARY,
+        ], dtype='string'),
+        'mapping_candidate': pd.Series(
+            [True, True, True, pd.NA, False, True], dtype='boolean'),
+        'eda_result_valid': pd.Series(
+            [True, True, True, True, True, pd.NA], dtype='boolean'),
+    })
+    result = source._outcome(rows, source.RF_VALUE, {'rf_numeric_units': ['IU/mL']})
+    assert result.inventory.first_reason.tolist() == [
+        '', 'DATE_MISSING', 'DATE_MISSING', 'ANALYTE_MAPPING_UNVERIFIED',
+        'ANALYTE_MAPPING_UNVERIFIED', 'INVALID_RESULT',
+    ]
+    assert result.selected.patient_id.tolist() == ['fixture_0']
