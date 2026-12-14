@@ -1,8 +1,7 @@
-"""Refit-local weighted low-rank reconstruction, not missMDA::imputeMFA.
+"""Refit-local masked NMF with a historical SVD benchmark.
 
-Minimize a hierarchy-weighted observed squared residual with a nuclear-norm
-penalty. Soft singular-value thresholding alternates with restoration of observed
-cells. The rank cap is selected by artificial masking on held-out patients.
+The active solver penalizes nonnegative factors on a training-only scale.
+The SVD benchmark uses singular-value thresholding and a nuclear penalty. The rank cap is selected by artificial masking on held-out patients.
 Nominal sources use a separate chained ridge/logistic estimator, never ordinal codes.
 """
 from dataclasses import dataclass
@@ -10,6 +9,7 @@ import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
 from .s02_missingness_registry import NotEstimable
+from .s02_nmf import MaskedNMF
 
 
 @dataclass
@@ -76,6 +76,32 @@ def hierarchy_weights(meta,reference,matrix):
     if not np.isfinite(weights).all() or np.any(weights<=0):
         raise NotEstimable('INVALID_TRAINING_HIERARCHY_WEIGHTS')
     return weights
+
+
+class NMFImputer(MaskedNMF):
+    """Adapter for fixed numeric panels. Discrete encodings retain legal modes."""
+
+    def __init__(self, rank, policy, reference, seed):
+        super().__init__(rank, policy, seed)
+        self.reference = reference
+
+    def fit(self, raw, meta):
+        _numeric(raw, meta)
+        columns = [col for _, cols, kind in source_groups(meta) if kind == 'continuous' for col in cols]
+        x = raw[columns]
+        self.modes = raw.drop(columns=columns).mode().iloc[:1]
+        scaled = ((x - x.min()) / (x.max() - x.min())).fillna(0).to_numpy(float)
+        weights = hierarchy_weights(meta.loc[columns], self.reference, scaled)
+        return super().fit(x, weights**2)
+
+    def transform(self, raw):
+        result = super().transform(raw)
+        if len(self.modes):
+            result = result.fillna(self.modes.iloc[0]).where(raw.notna().any(axis=1), axis=0)
+        return result
+
+    def fit_transform(self, raw, meta):
+        return self.fit(raw, meta).transform(raw)
 
 
 class LowRankImputer:
@@ -340,7 +366,7 @@ def reconstruction_validation(raw,meta,seed,policy,reference,evaluation_data=Non
         train,_=_mask_blocks(train,meta,rng,float(policy.get('training_mask_fraction',0.)),grouping)
         for rank in ranks:
             status='COMPLETE'; reason=''; prediction=None
-            model=MixedIterativeImputer(policy,seed+repeat) if mixed else LowRankImputer(rank,policy,reference)
+            model=MixedIterativeImputer(policy,seed+repeat) if mixed else NMFImputer(rank,policy,reference,seed+repeat)
             try:
                 model.fit(train,meta)
                 prediction=model.transform(masked)
@@ -352,7 +378,11 @@ def reconstruction_validation(raw,meta,seed,policy,reference,evaluation_data=Non
                 count=int(ids.sum()); error=baseline=accuracy=balanced=baseline_accuracy=baseline_balanced=np.nan
                 row_status=status if count else 'NOT_ESTIMABLE'
                 row_reason=reason if count else 'NO_HIDDEN_EVALUABLE_CELLS'
-                if prediction is not None and count:
+                valid = ids & prediction[columns].notna().all(axis=1).to_numpy() if prediction is not None else np.zeros(len(test),bool)
+                if prediction is not None and count and not valid.any():
+                    row_status, row_reason = 'NOT_ESTIMABLE', 'NO_SUPPORTED_PROJECTIONS'
+                if valid.any():
+                    ids = valid
                     actual=test.loc[ids,columns].to_numpy(); predicted=prediction.loc[ids,columns].to_numpy()
                     if kind in {'nominal','binary'}:
                         actual=actual.argmax(axis=1) if kind=='nominal' else actual[:,0]
@@ -376,7 +406,7 @@ def reconstruction_validation(raw,meta,seed,policy,reference,evaluation_data=Non
                 rows.append(dict(reference_id=reference,repeat=repeat,rank=int(rank),feature='|'.join(columns),source_column=source,
                     clinical_domain=meta.loc[columns[0]].get('clinical_domain','UNKNOWN'),variable_type=kind,
                     split=grouping+'_mask_patient_holdout',n_train=len(train),n_test=len(test),
-                    n_train_patients=len(train),n_validation_patients=len(test),n_hidden=count,
+                    n_train_patients=len(train),n_validation_patients=len(test),n_hidden=count,n_predicted=int(valid.sum()),
                     n_observed_per_feature=json_counts(train[columns]),
                     normalized_mae=error,baseline_mae=baseline,accuracy=accuracy,balanced_accuracy=balanced,
                     baseline_accuracy=baseline_accuracy,baseline_balanced_accuracy=baseline_balanced,class_support=json_counts(test.loc[ids,columns],kind),
@@ -410,7 +440,7 @@ def rank_summary(validation,repeats):
         excluded=valid_repeats!=repeats or not evaluated.status.eq('COMPLETE').all() or evaluated.empty
         numeric=passed.dropna(subset=['normalized_mae'])
         rows.append(dict(rank=rank,n_requested=repeats,n_successful=valid_repeats,n_hidden=int(passed.n_hidden.sum()),
-            normalized_mae=float(np.average(numeric.normalized_mae,weights=numeric.n_hidden)) if len(numeric) else np.nan,
+            normalized_mae=float(np.average(numeric.normalized_mae,weights=numeric.n_predicted)) if len(numeric) else np.nan,
             nonconvergence_rate=float(evaluated.convergence_status.astype(str).str.contains('NONCONVERGENCE|PLATEAU').mean()) if len(evaluated) else np.nan,
             status='NOT_ESTIMABLE' if excluded else 'COMPLETE',
             reason='|'.join(sorted(set(part.loc[part.status.ne('COMPLETE'),'reason'].dropna()))) if excluded else ''))
@@ -448,28 +478,31 @@ def fit_transform(train_data,feature_metadata,seed,policy):
     validation['validation_stage']='evaluation'
     summary=rank_summary(validation,int(policy['masked_validation_repeats']))
     valid=summary.loc[summary.status.eq('COMPLETE')]
-    if valid.empty:
+    # Holdout abstentions are evidence about coverage, never a second rank search.
+    if valid.empty and mixed:
         exc=NotEstimable('NO_CONVERGED_VALIDATED_IMPUTATION_RANK')
         exc.validation=pd.concat([selection,validation],ignore_index=True); exc.rank_summary=summary
         raise exc
     # Mixed has no rank and no cross-type optimization; numeric ranks use masked MAE.
-    rank=0 if mixed else int(valid.sort_values(['normalized_mae','rank']).iloc[0]['rank'])
-    model=MixedIterativeImputer(policy,seed) if mixed else LowRankImputer(rank,policy,reference)
+    rank=0 if mixed else selected
+    model=MixedIterativeImputer(policy,seed) if mixed else NMFImputer(rank,policy,reference,seed)
     try:
         completed=model.fit_transform(train_data,meta)
     except NotEstimable as exc:
         exc.validation=pd.concat([selection,validation],ignore_index=True); exc.rank_summary=summary
         raise
+    if completed.isna().any().any():
+        raise NotEstimable('INSUFFICIENT_NMF_PROJECTION_EVIDENCE')
     observed=train_data.notna().to_numpy()
     if list(completed)!=list(train_data) or not np.array_equal(completed.to_numpy()[observed],train_data.to_numpy()[observed]):
         raise ValueError('IMPUTATION_OBSERVED_OR_PANEL_CHANGED')
     validation=pd.concat([selection,validation],ignore_index=True)
     validation['selected_rank']=rank
-    estimator='mixed_iterative_v1_ridge_softmax' if mixed else 'weighted_low_rank_v2_not_imputeMFA'
+    estimator='mixed_iterative_v1_ridge_softmax' if mixed else 'nmf_regularized'
     audit=dict(rank=rank,iterations=model.iterations,converged=True,estimator=estimator,
-        objective='chained_source_ridge_softmax' if mixed else 'hierarchy_weighted_observed_L2_plus_nuclear_penalty',
+        objective='chained_source_ridge_softmax' if mixed else 'masked_weighted_L2_plus_factor_ridge',
         hierarchy_weights='not_applicable_mixed' if mixed else 'training_only_nested_singular_normalization',
-        singular_penalty=getattr(model,'penalty',np.nan),n_source_variables=meta.source_column.nunique(),
+        singular_penalty=np.nan,n_source_variables=meta.source_column.nunique(),
         n_encoded_features=len(meta),n_nominal_sources=sum(k=='nominal' for _,_,k in source_groups(meta)),
         n_observed_preserved=int(train_data.notna().to_numpy().sum()),seed=seed,**model.diagnostics)
     return Reconstruction(completed,audit,validation)

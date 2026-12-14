@@ -38,11 +38,13 @@ def run(cfg, *, root=None, preflight_only=False):
         publishable = {'COMPLETE', 'COMPLETE_WITH_LIMITATIONS', 'PARTIAL'}
         if graph02_status not in publishable or graph02.get('manifest') is None:
             raise RuntimeError('GRAPH02_RESULT_UNAVAILABLE')
+        # Reference review is orthogonal to execution QC. Verify the frozen input in Graph03.
         graph03 = run03(cfg, graph02_release=graph02['manifest'])
         graph03_status = graph03['execution_status']
         if graph03_status not in publishable or graph03.get('manifest') is None:
             raise RuntimeError('GRAPH03_RESULT_UNAVAILABLE')
         statuses = (graph02_status, graph03_status)
+        node_status = graph02.get('node_reference_status','historical release')
         if 'PARTIAL' in statuses:
             status = 'PARTIAL'
         elif 'COMPLETE_WITH_LIMITATIONS' in statuses:
@@ -51,7 +53,7 @@ def run(cfg, *, root=None, preflight_only=False):
             status = 'COMPLETE'
         (staging['stage'] / SUMMARY).write_text(
             '# Graph study\n\n'
-            f'Execution status **{status}**.\n\n'
+            f'Execution status **{status}**. Node reference **{node_status}**.\n\n'
             '| Stage | Status | Current result |\n|---|---|---|\n'
             f'| Graph02 | {graph02_status} | `{graph02["manifest"]}` |\n'
             f'| Graph03 | {graph03_status} | `{graph03["manifest"]}` |\n')

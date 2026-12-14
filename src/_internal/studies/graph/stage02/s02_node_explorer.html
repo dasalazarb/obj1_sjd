@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'">
+<title>Mapper · Local support</title>
+<style>
+body{margin:2rem auto;max-width:1380px;padding:0 2%;font:15px/1.45 system-ui;color:#162d3b;background:#f5f7fa}
+h1,h2{margin:.5em 0}small{color:#476274}select,input,button{font:inherit;color:inherit;background:white;border:1px solid #acbfca;border-radius:5px;padding:6px;margin:4px;max-width:95%}
+button{cursor:pointer}button:hover,.selected{background:#ffe1ad}main{display:grid;grid-template-columns:55% 45%;margin-top:1rem;background:white}section{padding:1rem;min-width:0;overflow:auto}
+table{border-collapse:collapse;width:100%}td,th{padding:5px;text-align:left;border-bottom:1px solid #e3e9ee}pre{white-space:pre-wrap}
+#links{max-height:280px;overflow:auto}#plot{height:470px}#profile{font-size:13px} @media(max-width:850px){main{display:block}}
+</style>
+<script>/*PLOTLY*/</script>
+<small>RESTRICTED · LOCAL USE ONLY</small><h1>Mapper nodes and shared patients</h1>
+<p id="status"></p>
+<label>Imputation <select id="imp"></select></label><label>Representation <select id="rep"></select></label>
+<label>Scenario <select id="scenario"></select></label><br>
+<select id="mode"><option value="repeated_subsampling">Subsampling</option><option value="classic_bootstrap">Bootstrap</option></select>
+<select id="filter"><option>All nodes</option><option>stable</option><option>unstable</option><option>isolated</option></select>
+<label>Min. support <input id="support" type="number" min="1" value="1" style="width:4em"></label>
+<label><input id="uncovered" type="checkbox" checked>Uncovered</label>
+<main><section><div id="plot"></div><small>Lens coordinates · node centers are member averages. Teal indicates stable, slate indicates unstable, grey indicates limited support or QC failure. Line width shows shared membership.</small>
+<h2>Edges</h2><div id="links"></div></section>
+<section><h2 id="title">Select a node or edge</h2><p id="detail"></p><div id="people"></div><pre id="patient"></pre><div id="profile"></div></section></main>
+<script>
+const data=/*DATA*/, $=id=>document.getElementById(id), entries=Object.entries;
+let scene,selected='',patient='',mode;
+$('status').textContent='Reference '+data.status+' · Descriptive recovery among evaluable refits. No clinical probabilities or temporal transitions.';
+function options(id,list){$(id).replaceChildren(...list.map(([v,label])=>new Option(label,v)))}
+for(let key of ['imp','rep']){
+  options(key,[['','All'],...[...new Set(Object.values(data.scenes).map(s=>s[key]))].sort().map(v=>[v,v])]);
+  $(key).onchange=choose;
+}
+function choose(){
+  options('scenario',entries(data.scenes).filter(([k,s])=>['imp','rep'].every(f=>!$(f).value||s[f]===$(f).value)).map(([k,s])=>[k,s.label]));
+  select('');
+}
+function button(text,action,active){let b=document.createElement('button');b.textContent=text;b.onclick=action;if(active)b.className='selected';return b}
+function select(key,p=''){selected=key;patient=p;render()}
+function stability(obj){let [status,n,d,r]=obj[mode];return status+' · '+n+'/'+d+' evaluable · '+r+' requested'}
+function color(obj){return ({stable:'#107868',unstable:'#455c96'})[obj[mode][0]]||'#9baab5'}
+function render(){
+ scene=data.scenes[$('scenario').value];mode=$('mode').value;
+ for(const id of ['links','people','patient','detail','profile'])$(id).replaceChildren();
+ $('title').textContent=selected||'Select a node or edge';
+ if(!scene){Plotly.purge('plot');$('title').textContent='No compatible scenario';return}
+ let edge=scene.edges[selected],obj=edge||scene.nodes[selected],traces=[],centers={},filter=$('filter').value;
+ for(let [id,n] of entries(scene.nodes)){
+   if(filter==='isolated'?n.degree!==0:filter!=='All nodes'&&n[mode][0]!==filter)continue;
+   centers[id]=[0,1].map(i=>n.p.reduce((t,p)=>t+scene.patients[p][i],0)/n.p.length);
+ }
+ for(let [id,e] of entries(scene.edges)){
+   if(!centers[e.a]||!centers[e.b]||e.p.length<Number($('support').value))continue;
+   let label=id+' · n='+e.p.length+' · '+stability(e);
+   $('links').append(button(label,()=>select(id),id===selected));
+   let xy=[0,1].map(i=>[centers[e.a][i],centers[e.b][i]]);
+   xy.forEach(axis=>axis.splice(1,0,(axis[0]+axis[1])/2));
+   traces.push({x:xy[0],y:xy[1],mode:'lines+markers',marker:{size:[0,8,0],color:id===selected?'#d66c11':color(e)},line:{width:2+Math.sqrt(e.p.length)*2,color:id===selected?'#d66c11':color(e),dash:e[mode][0]==='stable'?'solid':'dot'},text:label,hoverinfo:'text',key:id});
+ }
+ for(let [id,[x,y]] of entries(centers)){
+   let n=scene.nodes[id],active=id===selected||edge&&[edge.a,edge.b].includes(id)||n.p.includes(patient);
+   traces.push({x:[x],y:[y],mode:'markers',marker:{size:10*Math.sqrt(n.p.length),color:color(n),opacity:.85,line:{width:active?4:1,color:active?'#ff9b18':'#fff'}},text:id+' · n='+n.p.length+' · '+stability(n),hoverinfo:'text',key:id});
+ }
+ for(let [p,v] of entries(scene.patients)){
+   if(!(obj?.p.includes(p)||patient===p||v[3]==='uncovered'&&$('uncovered').checked))continue;
+   traces.push({x:[v[0]],y:[v[1]],mode:'markers',marker:{size:p===patient?14:9,color:v[3]==='uncovered'?'#485968':'#e56b11',symbol:v[3]==='uncovered'?'x':'diamond'},text:p+' · '+v[2]+' · '+v[4]+' · nearest covered '+(v[5]??'NA')+' · imputed '+(v[6]??'NA'),hoverinfo:'text',person:p});
+ }
+ Plotly.react('plot',traces,{showlegend:false,margin:{l:50,t:20,b:55,r:20},xaxis:{title:{text:'Lens 1'}},yaxis:{title:{text:'Lens 2'}}},{responsive:true,displayModeBar:false});
+ if(obj){
+   $('detail').textContent=stability(obj)+' · '+obj.p.length+(edge?' shared · Jaccard '+edge.j.toFixed(3):' members · degree '+obj.degree);
+   for(let p of obj.p)$('people').append(button(p,()=>select(selected,p),patient===p));
+   let match=o=>edge?[edge.a,edge.b].includes(o):scene.edges[o]&&[scene.edges[o].a,scene.edges[o].b].includes(selected);
+   for(let key of Object.keys(edge?scene.nodes:scene.edges).filter(match))$('people').append(button(key,()=>select(key)));
+   profile(scene.profiles[selected],!!edge);
+ }
+ if(patient){
+   const v=scene.patients[patient], detail=edge?.detail[patient];
+   $('patient').textContent=patient+' · '+v[2]+' · '+v[3]+'\nLens '+v.slice(0,2).join(', ')+'\nGeometry imputed cells '+(v[6]??'NA')+'\n'+(detail?'Cover A '+detail[0]+' to '+detail[1]+'\nCover B '+detail[2]+' to '+detail[3]+'\nDBSCAN A/B '+detail[4]+' / '+detail[5]+' · local counts '+detail[6]+' / '+detail[7]+'\nNearest other member '+detail[8]+' / '+detail[9]+'\nSupport recovery when sampled '+(detail[mode==='classic_bootstrap'?11:10]??'NA')+'\n':'')+entries(data.observed[patient]||{}).map(([k,v])=>k+' '+v).join('\n');
+   for(let [id,item] of [...entries(scene.nodes),...entries(scene.edges)])if(item.p.includes(patient))$('patient').append(button(id,()=>select(id,patient)));
+ }
+}
+function profile(groups,edge){
+ if(!groups)return;
+ const columns=edge?['A_only','shared','B_only']:['members'],rows=new Map(),table=document.createElement('table');
+ for(let group of columns)for(let [view,key,role,level,value,n,N] of groups[group]||[]){
+   let k=[view,key,role,level].join(' ');if(!rows.has(k))rows.set(k,{});
+   rows.get(k)[group]=value+' ('+n+'/'+N+')';
+ }
+ function line(values){let row=table.insertRow();for(let v of values)row.insertCell().textContent=v}
+ line(['Observed preview · n/N',...columns]);for(let [key,values] of rows)line([key,...columns.map(g=>values[g]??'Withheld / NA')]);
+ $('profile').append(table,'Small cells withheld. Empty or unobserved groups have no estimable contrast. Full estimates and reasons are in the restricted tables.');
+}
+for(let id of ['scenario','filter','support','uncovered'])$(id).onchange=()=>select('');
+$('mode').onchange=render;choose();
+$('plot').on('plotly_click',evt=>{let t=evt.points[0].data;t.person?select(selected,t.person):select(t.key)});
+</script></html>

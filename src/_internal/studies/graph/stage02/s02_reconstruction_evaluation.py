@@ -110,7 +110,7 @@ def benchmark(bundle, settings, seed, *, fold_panels=None):
                                  reason='NO_SUPPORTED_FEATURES_IN_TRAINING_FOLD'))
             continue
         models = {}
-        for method in COMMON_METHODS:
+        for method in (*COMMON_METHODS, 'SVD_BENCHMARK'):
             models[method] = []
             for draw in range(settings['draws'] if method in STOCHASTIC_METHODS else 1):
                 fitted_seed = child_seed(seed, 'benchmark_fit', fold, method, draw)
@@ -173,7 +173,7 @@ def benchmark(bundle, settings, seed, *, fold_panels=None):
                         if draw==0 and scenario=='MCAR' and repeat==0 and fraction==min(settings['mcar_rates'],key=lambda x:abs(x-.20)):
                             dependence.extend(association_deltas(test,hidden,result.values,identity))
                         diagnostics.extend({**identity, **row} for row in result.diagnostics
-                                           if row['event']=='transform' or not (repeat or scenario!=scenarios[0][0] or fraction!=scenarios[0][1]))
+                                           if row['event'] in ('transform','projection','clinical_bound') or not (repeat or scenario!=scenarios[0][0] or fraction!=scenarios[0][1]))
                     if method in STOCHASTIC_METHODS and len(predictions)>1:
                         metrics.extend(_score_draws(test, train, hidden, predictions,
                             {**context,'method':method,'draw':'pooled'},reference))
@@ -196,6 +196,8 @@ def _score_panel(test, train, hidden, predicted, context, reference=None):
                 value, ref = predicted.loc[common,name], reference.loc[common,name]
                 if meta.kind in REGRESSION_KINDS:
                     score['paired_mae_difference_vs_I0'] = float((value-actual).abs().mean()-(ref-actual).abs().mean())
+                    if score['train_scale'] > 0:
+                        score['paired_normalized_mae_difference_vs_I0'] = score['paired_mae_difference_vs_I0']/score['train_scale']
                 else:
                     score['paired_accuracy_difference_vs_I0'] = float((value==actual).mean()-(ref==actual).mean())
         rows.append({**context, 'feature':name, 'family':meta.family, 'domain':meta.domain, 'type':meta.kind, **score})

@@ -49,7 +49,13 @@ def collapse_bootstrap(space,draw):
 
 
 def resample(reference, n, fit, map_space, settings, *, seed, identifier, method='repeated_subsampling',
-             replicates=None, cache_dir=None, cache_key='', preliminary=False):
+             replicates=None, cache_dir=None, cache_key='', preliminary=False, topology=None):
+    recovery = None
+    if topology is not None:
+        from .s02_node_matching import Recovery, graph_sets
+        ids = np.asarray(topology['ids'], dtype=str)
+        recovery = Recovery(topology['nodes'], topology['edges'], settings)
+        cache_key += 'mapper-node-v1' + json.dumps(ids.tolist())
     requested=int(replicates if replicates is not None else settings['final_subsampling_replicates'])
     if requested<1 or not 0<float(settings['patient_fraction'])<=1:
         raise ValueError('Invalid resampling budget')
@@ -80,6 +86,9 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
                 result={'status':'success','sets':[sorted(s) for s in sets],
                     'valid_patients':[int(unique[i]) for i in valid], 'hard':[int(hard[i]) for i in valid],
                     'candidate_ids':candidate_ids}
+                if recovery:
+                    result.update(nodes={k: sorted(v) for k,v in graph_sets(mapped, ids[unique]).items()},
+                                  edges=list(mapped['nerve'].edges()))
             except (legacy.MappingError,legacy.LAB.LabContractError):
                 raise
             except NotEstimable as exc:
@@ -94,6 +103,12 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
              'replicate_id':r,'seed':replicate_seed,'n_draws':len(draw),'n_unique_patients':len(np.unique(draw)),
              'sample_sha256':hashlib.sha256(draw.tobytes()).hexdigest(),'cache_key':key,
              'status':result['status'],'reason':result.get('reason','')}
+        if recovery:
+            row['sample_sha256'] = hashlib.sha256(json.dumps(ids[draw].tolist()).encode()).hexdigest()
+            if result['status']=='success':
+                recovery.observe(row, set(ids[draw]), {k:set(v) for k,v in result['nodes'].items()}, result['edges'])
+            else:
+                recovery.audit.append(dict(**row, evaluable=False))
         attempts.append(row)
         if result['status']!='success': continue
         success+=1
@@ -117,9 +132,9 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
                 assignments.append({'representation_id':identifier,'replicate_id':r,'seed':replicate_seed,
                     'patient_index':patient,'candidate_community_id':label,'reference_community_id':matched,
                     'matching_jaccard':jaccard})
-        ids=np.array(result['valid_patients'],int); labels=np.array(result['hard'],int)
-        pair_denom[np.ix_(ids,ids)]+=1
-        pair_same[np.ix_(ids,ids)]+=(labels[:,None]==labels[None,:])
+        valid_ids=np.array(result['valid_patients'],int); labels=np.array(result['hard'],int)
+        pair_denom[np.ix_(valid_ids,valid_ids)]+=1
+        pair_same[np.ix_(valid_ids,valid_ids)]+=(labels[:,None]==labels[None,:])
     qc=success/requested>=float(settings['minimum_success_fraction'])
     rows=[]
     for c in range(len(reference)):
@@ -131,5 +146,7 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
             'stability_conservative':matches[c]/requested,'ci_low':lo,'ci_high':hi,
             'qc_status':'PASS' if qc else 'QC_FAILED','stable':bool(qc and not preliminary and score>=float(settings['stable_threshold'])),
             'matching_object':'mapper_node_union_on_unique_sampled_patients','primary_denominator':'n_evaluable_successful_refits'})
+    if recovery:
+        topology['results'][method] = recovery.finish(requested, success, preliminary)
     return {'assignments':assignments,'stability':rows,'attempts':attempts,'alignments':alignments,'pair_denom':pair_denom,'pair_same':pair_same,
             'qc_pass':qc,'n_success':success,'n_requested':requested}

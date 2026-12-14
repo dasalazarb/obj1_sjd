@@ -6,10 +6,13 @@ freeze_original_representations: true
 freeze_source_feature_panels: true
 no_outcome_based_method_selection: true
 # Additive optional v1 keys; historical v1 releases remain readable.
-estimator_version: graph02_focal_imputation_graph_v2
-cache_version: graph02_focal_v2
+estimator_version: graph02_masked_nmf_v1
+cache_version: graph02_masked_nmf_v1
 iterative_regularized:
   enabled: true
+  nmf_starts: 3
+  nmf_penalty: 0.10
+  nmf_min_observed: 1
   candidate_rank: [2, 3, 4]
   numeric_rank_selection_objective: hidden_cell_weighted_training_scale_MAE
   rank_selection_split: development_patients_only
@@ -71,8 +74,8 @@ factorial_missingness_v3:
   version: graph02_factorial_v3
   defining_for_graph03: false
   references: [R0, R2]
-  candidates: [low_rank_regularized, mixed_regularized, mice_pmm_regularized]
-  benchmarks: [median_legacy, median_mode]
+  candidates: [nmf_regularized, mixed_regularized, mice_pmm_regularized]
+  benchmarks: [median_legacy, median_mode, low_rank_regularized]
   mask:
     primary_weight: 0.25
     sensitivity_weights: [0.0, 0.10, 0.50]

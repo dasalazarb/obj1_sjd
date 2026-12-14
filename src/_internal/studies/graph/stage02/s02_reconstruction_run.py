@@ -231,6 +231,7 @@ class ReconstructionStudy:
         self.temporal = temporal_profile(protocol.input.get('temporal_evidence'),master,baseline,
                                          self.raw['ALL'].values.columns,self.settings['temporal_windows_days'])
         self.results, self.controls = {}, {}
+        self.topology = None
 
     def prepare(self, ids, panels=None):
         order = self.ids.get_indexer(ids)
@@ -243,7 +244,14 @@ class ReconstructionStudy:
                 retained = set(self.registry.loc[self.registry.source_column.isin(chosen),'feature'])
                 panels = {rep:tuple(name for name in cols if name in retained) for rep,cols in panels.items()}
         all_features = tuple(sorted(set().union(*map(set,panels.values()))))
-        raw = {'ALL':attach_evidence(typed_panel(values,self.registry,baseline,all_features), self.evidence)}
+        evidence = self.evidence
+        if pd.Index(ids).has_duplicates:
+            # Bootstrap multiplicities are training rows, never independent patient keys.
+            baseline['patient_id'] = [f'draw_{i}' for i in range(len(ids))]
+            if evidence is not None:
+                aliases = pd.DataFrame(dict(patient_id=ids, alias=baseline.patient_id))
+                evidence = aliases.merge(evidence,on='patient_id').drop(columns='patient_id').rename(columns={'alias':'patient_id'})
+        raw = {'ALL':attach_evidence(typed_panel(values,self.registry,baseline,all_features), evidence)}
         for representation, features in panels.items():
             raw[representation] = raw['ALL'].project(features)
         shared = set.intersection(*(set(panels[r]) for r in REPRESENTATIONS))
@@ -262,7 +270,7 @@ class ReconstructionStudy:
 
     def record(self, *, kind, status, reason='', **fields):
         key = {k:fields[k] for k in ('representation','method','panel','draw','mask','weight','fold','scenario','repeat',
-             'fraction','replicate','parameter','control','ablation') if k in fields}
+             'fraction','replicate','parameter','control','ablation','resampling_method') if k in fields}
         feature_set = fields.get('feature_set_id')
         if not feature_set and fields.get('panel') in self.completed:
             feature_set = self.feature_id(self.completed[fields['panel']])
@@ -347,7 +355,7 @@ class ReconstructionStudy:
                     raise ValueError('RECONSTRUCTION_CACHE_CHECKSUM_MISMATCH')
                 values = pd.read_parquet(matrix).astype(bundle.values.dtypes.to_dict())
                 mask = validate_completion(bundle,values,bundle.eligible(self.settings['allow_unknown']))
-                return Reconstruction(values,mask,saved['diagnostics'],pd.read_parquet(provenance))
+                return Reconstruction(values,mask,saved['diagnostics'],pd.read_parquet(provenance),saved.get('state'))
             except (KeyError,ValueError,OSError):
                 # Keep the invalid entry for audit and recompute from the inputs.
                 entry = cache/(key+'.recovered')
@@ -365,20 +373,20 @@ class ReconstructionStudy:
             trace.chmod(0o600)
             diagnostic = temporary/descriptor.name
             from src.studies.graph._pipeline import json_safe
-            payload = json_safe(dict(key=key,sha256=digest(values),provenance_sha256=digest(trace),diagnostics=result.diagnostics))
+            payload = json_safe(dict(key=key,sha256=digest(values),provenance_sha256=digest(trace),diagnostics=result.diagnostics,state=result.state))
             write_json(diagnostic,dict(payload=payload,sha256=fingerprint(payload)))
             diagnostic.chmod(0o600)
             os.replace(temporary,entry)
         return result
 
-    def fit(self, bundle, method, draw, seed, rep, selected):
+    def fit(self, bundle, method, draw, seed, rep, selected, groups=None):
         if len(bundle.values.columns)<2:
             raise NotEstimable('FEWER_THAN_TWO_SUPPORTED_FEATURES')
         if method=='I5':
             from .s02_feature_registry import construct_weights
             return native_completion(bundle,rep,selected,self.family,self.lab_groups,self.feature_to_lab,
                                      self.settings,seed,weights=construct_weights(self.registry,selected))
-        return TypedImputer(method,self.settings,seed).fit(bundle).transform(bundle,draw=draw)
+        return TypedImputer(method,self.settings,seed,groups).fit(bundle).transform(bundle,draw=draw)
 
     def native_space(self, representation, bundle, result, panel, config=None):
         selected = self.selected(bundle,panel)
@@ -393,8 +401,11 @@ class ReconstructionStudy:
         # For mixed spaces, pass the reconstructed source through the same
         # de-duplication, Gower and FAMD adapters as the historical reference.
         raw_sources = result.values
-        return build_space(representation,raw,self.family,config or self.config,self.registry,self.manifest,
-                           raw_sources,self.lab_groups,self.feature_to_lab)
+        space = build_space(representation,raw,self.family,config or self.config,self.registry,self.manifest,
+                           raw_sources,self.lab_groups,self.feature_to_lab,retain_transform=representation=='R0')
+        space.imputer_state = dict(parameters=result.state, encoding=bundle.metadata[['kind','encoded','encoding']].to_dict('index'))
+        space.n_imputed = result.imputed_mask.sum(axis=1).to_numpy()
+        return space
 
     def bundle_for(self, completed, representation, panel):
         return completed[representation] if panel=='NATIVE' else completed['COMMON']
@@ -445,6 +456,16 @@ class ReconstructionStudy:
                                        for name,value in geometry.items())
         if store:
             self.save_topology(eid,space,mapped)
+            if self.topology is not None:
+                rep = row['representation']
+                treatment = self.results.get((rep,row.get('method'),'NATIVE',row.get('draw',0)))
+                imputed = getattr(space,'n_imputed',None)
+                if kind=='fusion' and treatment:
+                    imputed = treatment[4].imputed_mask.sum(axis=1).to_numpy()
+                sources = list(self.raw[rep].values) if kind.startswith('mask_only') or kind=='fusion' else None
+                self.topology.capture(eid,space,mapped,representation=rep,method=row.get('method','MASK'),
+                    panel=row['panel'],kind=kind,draw=row.get('draw',0),imputed=imputed,sources=sources,
+                    **{k:v for k,v in identity.items() if k not in ('representation','method','panel','draw')})
         return row, (space,mapped)
 
     def save_topology(self, eid, space, mapped):
@@ -502,8 +523,9 @@ class ReconstructionStudy:
                 spec = prep.candidate_specs[name]
                 meta.append(dict(feature=name, kind=spec['kind'], family=spec['family'].upper(),
                     domain=spec['domain'], subdomain=spec['subdomain'],
-                    construct=spec['construct'], role='discovery_candidate'))
-            metadata = pd.DataFrame(meta,columns=['feature','kind','family','domain','subdomain','construct','role']).set_index('feature')
+                    construct=spec['construct'], role='discovery_candidate',
+                    valid_lower=spec.get('lower'),valid_upper=spec.get('upper')))
+            metadata = pd.DataFrame(meta,columns=['feature','kind','family','domain','subdomain','construct','role','valid_lower','valid_upper']).set_index('feature')
 
             def bundle_for(values, levels_from):
                 mapped = metadata.copy()
@@ -586,12 +608,14 @@ class ReconstructionStudy:
                         target_representation=b, panel=panel,method=method, **comparison))
                     self.compare_geometry(lhs[0]['experiment_id'],lhs[1],rhs[1],rhs[0]['experiment_id'])
 
-    def _profile(self, bundle, mask):
+    def _profile(self, bundle, mask, sampled_ids=None):
         temporal = self.temporal
         if temporal is not None:
             selected = [c for c in temporal.values if c.rsplit('/',1)[0] in bundle.values]
-            temporal = ObservationProfile(temporal.values.loc[bundle.values.index,selected],
-                temporal.denominators.loc[bundle.values.index,selected],temporal.evidence)
+            ids = bundle.values.index if sampled_ids is None else sampled_ids
+            temporal = ObservationProfile(
+                temporal.values.loc[ids,selected].set_axis(bundle.values.index),
+                temporal.denominators.loc[ids,selected].set_axis(bundle.values.index),temporal.evidence)
         return mask_profile(bundle,mask,temporal)
 
     def observation(self):
@@ -733,42 +757,75 @@ class ReconstructionStudy:
 
     def _refit(self, positions, row, repetition_seed):
         ids = self.ids[positions]
-        panels,raw,completed = self.prepare(ids)
         rep,method,panel = row['representation'],row['method'],row['panel']
+        # Fusion weights share the same sampled value fit. Bound memory to
+        # the current representation and imputer, even in Full.
+        identity = (rep,method,panel)
+        if getattr(self,'_fusion_key',None)!=identity:
+            self._fusion_key, self._fusion_cache = identity, {}
+        cache_key = (repetition_seed,positions.tobytes())
+        if row['kind']=='fusion' and cache_key in self._fusion_cache:
+            space,raw_rep = self._fusion_cache[cache_key]
+            return self._fuse_refit(space, raw_rep, row, ids)
+        panels,raw,completed = self.prepare(ids)
         bundle = self.bundle_for(completed,rep,panel)
         selection = self.selected(bundle,panels[rep])
         try:
             if method=='HISTORICAL_REFERENCE':
                 raise ValueError('HISTORICAL_REFITS_RUN_IN_EXISTING_GRAPH02')
-            reconstruction = self.fit(bundle,method,0,repetition_seed,rep,selection)
+            reconstruction = self.fit(bundle,method,0,repetition_seed,rep,selection,groups=ids)
             space = self.native_space(rep,bundle,reconstruction,selection)
             if row['kind']=='fusion':
-                profile = self._profile(raw[rep],row['mask'])
-                d, _ = fuse_distance(space.distance, mask_distance(profile)[0], row['weight'])
-                space,_ = distance_space(space.raw,d,'DISTANCE_FUSION')
+                if len(self._fusion_cache)<64:
+                    self._fusion_cache[cache_key] = space, raw[rep]
+                return self._fuse_refit(space, raw[rep], row, ids)
             return space
         except (NotEstimable,legacy.MappingError,legacy.BlockNotEstimable) as exc:
             raise ResampleNotEstimable(str(exc)) from exc
 
+    def _fuse_refit(self, space, raw, row, ids):
+        try:
+            profile = self._profile(raw,row['mask'],ids)
+            d, _ = fuse_distance(space.distance,mask_distance(profile)[0],row['weight'])
+            return distance_space(space.raw,d,'DISTANCE_FUSION')[0]
+        except NotEstimable as exc:
+            raise ResampleNotEstimable(str(exc)) from exc
+
     def sampling(self):
         successes = [(r,m) for (rep,method,panel,draw),(r,_,m,_,_) in self.results.items()
-                     if panel=='NATIVE' and draw==0]
+                     if draw==0]
         successes.extend(getattr(self,'fusion',[]))
         covered_stability = {}
         for row,mapped in successes:
             eid = row['experiment_id']
-            if self.protocol.profile=='screen' and row['method'] not in {'I0','I1'}:
+            if self.protocol.profile=='screen' and row['method'] not in {'I0','I1','I2'}:
                 self.record(kind='sampling',status='SCREEN_ONLY',reason='REFITS_RESERVED_FOR_FULL',
                             representation=row['representation'],method=row['method'],panel=row['panel'])
                 continue
-            seed = child_seed(self.seed,'sampling',eid)
+            seed = self.seed
             def refit(positions):
                 return self._refit(positions,row,child_seed(seed,tuple(positions.tolist())))
             cache = self.protocol.cache / 'resampling' if self.protocol.cache is not None else None
             try:
-                result = resample(mapped['community_sets'],len(self.ids),refit,
-                    lambda space: analyze(space,self.config), self.settings,seed=seed,identifier=eid,
-                    replicates=self.settings['subsamples'],cache_dir=cache,cache_key=self.identity)
+                scene = self.topology.scenarios[eid] if self.topology else None
+                settings = {**self.settings, **(self.topology.settings if scene else {})}
+                final = row['panel']=='COMMON' and row['representation'] in settings.get('final_representation_ids',[])
+                budget = self.settings['subsamples']
+                boots = settings.get('bootstrap_replicates',budget)
+                if not final:
+                    boots = min(boots,settings.get('secondary_bootstrap_replicates',20))
+                    if row['panel']=='COMMON':
+                        budget = min(budget,settings.get('secondary_subsampling_replicates',60))
+                for mode, requested in [('classic_bootstrap',boots),('repeated_subsampling',budget)]:
+                    result = resample(mapped['community_sets'],len(self.ids),refit,
+                        lambda space: analyze(space,self.config),settings,seed=seed,identifier=eid,
+                        method=mode,replicates=requested,cache_dir=cache,cache_key=self.identity,topology=scene)
+                    if mode=='classic_bootstrap':
+                        for attempt in result['attempts']:
+                            self.record(kind='sampling_replicate',resampling_method=mode,
+                                status={'success':'PASS','failed':'FAILED','NOT_ESTIMABLE':'NOT_ESTIMABLE'}[attempt['status']],
+                                reason=attempt['reason'],control=eid,replicate=attempt['replicate_id'],seed=attempt['seed'],
+                                n_processed=attempt['n_unique_patients'],sample_sha256=attempt['sample_sha256'])
             except (ValueError,RuntimeError,ArithmeticError,subprocess.SubprocessError) as exc:
                 self.record(kind='sampling',status='FAILED',reason=type(exc).__name__,control=eid)
                 continue
@@ -787,6 +844,7 @@ class ReconstructionStudy:
                     covered_stability.setdefault(eid,set()).update(self.ids[hard==row_out['community_id']])
                 self.tables['stability'].append(row_out)
             row['resampling_success_fraction'] = result['n_success']/result['n_requested']
+        self._fusion_cache = {}
         for coverage in self.tables['coverage']:
             coverage['stable'] = coverage['patient_id'] in covered_stability.get(coverage['experiment_id'],())
 

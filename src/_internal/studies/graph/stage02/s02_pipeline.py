@@ -8,13 +8,14 @@ import numpy as np
 import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.metrics import adjusted_rand_score, pairwise_distances
-from src.studies.graph._pipeline import (load_pipeline, config_path, output_root, scoped_output, stage_destinations, stage_outputs,
+from src.studies.graph._pipeline import (monitor_graph, load_pipeline, config_path, output_root, scoped_output, stage_destinations, reporting_destinations, stage_outputs,
                          staged_artifact_paths, save_table, write_json, utc_now, base_parser, digest)
 from . import s02_legacy as legacy
 from .s02_contracts import CURRENT_SCHEMA, MANIFEST, resolve_sources, validate_release
 from .s02_feature_registry import clinical_registry, construct_weights, domain_coverage, eligible_domain_map, mapping_counts, CLINICAL
 from .s02_representations import build_space, Space, hierarchical_mfa
 from .s02_mapper_engine import analyze, frozen_membership
+from .s02_topology import Topology, FILES
 from .s02_resampling import resample, match_sets
 from .s02_perturbations import permute_observed, mask_control
 from .s02_comparators import comparators
@@ -42,6 +43,7 @@ def prepare_inputs(cfg):
     return preparation, config, sources, source_hash
 
 
+@monitor_graph('02')
 def run(cfg, *, root=None, preflight_only=False):
     from .s02_reconstruction_run import OWNED, load_protocol
 
@@ -52,7 +54,7 @@ def run(cfg, *, root=None, preflight_only=False):
     root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '02')
     if preflight_only and not profiled:
         root /= 'preflight'
-    destinations = stage_destinations(root, include_figures=not preflight_only)
+    destinations = reporting_destinations(root, not preflight_only)
     figure_prefix = Path(relpath(destinations.get('figures', root), root))
 
     def owned(kind, name):
@@ -62,23 +64,29 @@ def run(cfg, *, root=None, preflight_only=False):
             '02_graph_stable_core_overlap.png',
         }:
             return False
-        return name.startswith('02_graph_') or name in {'latest_completed_02.json', '02_baseline_selection.csv'} or name in OWNED
+        return name.startswith('02_graph_') or name in {'latest_completed_02.json', '02_baseline_selection.csv'} or name in OWNED or name in FILES.values()
 
     with stage_outputs(destinations, owned, failure=('stage', '02_graph_failure.json'),
                        completion=root/'02_release_manifest.json', diagnostic=preflight_only,
                        obsolete_dirs=('figures','logs')) as staging:
         status = _execute(cfg, staging['stage'], preflight_only,
-                          staging.get('figures', staging['stage']), figure_prefix)
+                          staging.get('figures', staging['stage']), figure_prefix, staging)
     manifest = root / MANIFEST if not preflight_only and (root / MANIFEST).is_file() else None
+    node_status = json.loads(manifest.read_text()).get('node_release',{}).get('reference_status') if manifest else None
     print(f'Graph02 {status}; results: {root}')
-    return {'run_dir': root, 'manifest': manifest, 'execution_status': status}
+    return {'run_dir': root, 'manifest': manifest, 'execution_status': status, 'node_reference_status': node_status}
 
 
-def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
+def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
     from src.studies.graph._baseline_preparation import BASELINE_DEFINITION, FORBIDDEN
     from .s02_reconstruction_data import typed_panel, complete_i0
 
+    import common
     preparation, config, sources, input_hash = prepare_inputs(cfg)
+    sidecar = common.step10_sidecar_base(sources['integrated'])
+    companions = {role:sidecar.with_name(name) for role,name in
+                  [('context','10_integrated_longitudinal_context.parquet'),('registry','10_variable_registry.csv')]}
+    companion_hashes = {role:dict(path=str(path),sha256=digest(path)) for role,path in companions.items() if path.is_file()}
     master, baseline = preparation.master, preparation.baseline
     baseline = baseline.drop(columns=[c for c in baseline if FORBIDDEN.search(c)])
     manifest, values = preparation.manifest, preparation.values
@@ -135,6 +143,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
         reconstruction.run(run_dir, {}, [], [], figure_dir, figure_prefix, settings['mapper_grid'])
         return 'PARTIAL_OR_EXPLORATORY'
 
+    topology = reconstruction.topology = Topology(baseline,preparation.selection,registry,settings,protocol.profile)
     experiments=[]; results={}; selection=[]; feature_sets=[]; weights=[]; coverage=[]
     attempts=[]; stability=[]; matches=[]; refit_membership=[]; legacy_members=[]; member_rows=[]; negative=[]; comparator_rows=[]
     nodes=[]; edges=[]; dictionary=[]; pair_rows=[]; logs=[]; qc_by_id={}
@@ -176,7 +185,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
             bundle = attach_evidence(bundle, evidence)
         completed, encoded = complete_i0(bundle, list(raw))
         space=build_space(identifier,encoded.reset_index(drop=True),families,effective_config,registry,manifest,
-                          completed.reset_index(drop=True),lab_groups,feature_to_lab)
+                          completed.reset_index(drop=True),lab_groups,feature_to_lab,retain_transform=identifier in ('R0','S3') and draw is None)
+        space.n_imputed = (completed.notna() & ~bundle.observed).sum(axis=1).to_numpy()
         space.raw = raw[space.features]
         return space,cov,red
 
@@ -188,7 +198,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
         effective_config=effective_config or config
         result=resample(mapped['community_sets'],n,fit or refit(identifier,effective_config=effective_config),
             partial(analyze,config=effective_config),settings,seed=seed,identifier=experiment_id or identifier,
-            method=method,replicates=budget,preliminary=preliminary)
+            method=method,replicates=budget,preliminary=preliminary,
+            topology=topology.scenarios.get(experiment_id or identifier))
         attempts.extend(result['attempts']); stability.extend(result['stability']); matches.extend(result['alignments'])
         for row in result['assignments']:
             patient=baseline.patient_id.iloc[row.pop('patient_index')]
@@ -213,7 +224,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
                 space=results['S4']['space']; cov=results['S4']['coverage']; red=results['S4']['redundancy']
             else:
                 space,cov,red=select_and_fit(identifier)
-            mapped=analyze(space,config,audit=identifier=='R0')
+            mapped=analyze(space,config,audit=True)
             results[identifier]={'space':space,'mapped':mapped,'coverage':cov,'redundancy':red}
             coverage.extend(domain_coverage(space.raw,registry,identifier))
             weights.extend({'representation_id':identifier,**r} for r in space.weights.to_dict('records'))
@@ -233,6 +244,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
                 mapper_coverage=float(mapped['covered'].mean()),n_nodes=len(mapped['nodes']),n_communities=len(mapped['community_sets']))
             # R0 and R1 reuse identical full fits, not duplicate stability estimates.
             if identifier in {'S3','S4'}: continue
+            topology.capture(identifier,space,mapped,representation=identifier,method='I0',panel='HISTORICAL',
+                             kind='historical',imputed=space.n_imputed)
             primary_budget=identifier in settings['final_representation_ids'] and (
                 protocol or identifier!='R3' or (mapped['covered'].mean()>=settings['minimum_mapper_coverage'] and len(mapped['communities'])>0))
             budget=int(settings['final_subsampling_replicates'] if primary_budget else settings['secondary_subsampling_replicates'])
@@ -255,13 +268,12 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
                         'node_support':len(patients),'connected_component':component,'community_id':community})
             for a,b,attr in mapped['nerve'].edges(data=True):
                 edges.append({'representation_id':identifier,'source_node':a,'target_node':b,'weight':attr.get('weight',np.nan),'weight_type':'patient_jaccard'})
-            if identifier in {'R0','R2'} and settings['run_separate_classic_bootstrap_sensitivity']:
-                evaluate_resampling(identifier,space,mapped,method='classic_bootstrap',budget=int(settings['bootstrap_replicates']))
+            if settings['run_separate_classic_bootstrap_sensitivity']:
+                evaluate_resampling(identifier,space,mapped,method='classic_bootstrap',budget=int(settings['bootstrap_replicates'] if primary_budget else min(settings['bootstrap_replicates'],settings['secondary_bootstrap_replicates'])))
         except (ValueError,np.linalg.LinAlgError) as exc:
             record(identifier,'representation','NOT_ESTIMABLE',str(exc))
     if 'R0' not in results:
-        reconstruction.run(run_dir,results,[],experiments,figure_dir,figure_prefix,settings['mapper_grid'])
-        return 'PARTIAL_OR_EXPLORATORY'
+        raise RuntimeError('GRAPH02_PRIMARY_CONSTRUCTION_FAILED')
 
     # S3/R0 and S4/R1 are exact aliases; retain historical identifiers and schemas.
     for old,new in [('S3','R0'),('S4','R1')]:
@@ -273,7 +285,13 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
 
     comparisons=[]; perturbations={}
     def perturbation(identifier,space,mapped=None,kind='perturbation',fit=None):
-        mapped=mapped or analyze(space,config)
+        mapped=mapped or analyze(space,config,audit=True)
+        if kind not in ('negative_control','legacy_mixed_observation_admin_control'):
+            actual = results['R3']['space'] if identifier=='D4' else space
+            control = kind.startswith('observation_')
+            topology.capture(identifier, actual, mapped,representation=identifier,method='MASK' if control else 'I0',
+                panel='SENSITIVITY',kind=kind,imputed=getattr(actual,'n_imputed',None),
+                sources=[] if control else None)
         comparison=compare_coverage(base_map,mapped,int(settings.get('minimum_comparison_patients',10)))
         comparison['comparison_status']=comparison.pop('status'); comparison['comparison_reason']=comparison.pop('reason')
         row=record(identifier,kind,mapper_coverage=float(mapped['covered'].mean()),
@@ -297,10 +315,10 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
                         block=completed_reference[part.index]
                         scores.append(block.sub(block.mean()).div(block.std().replace(0,np.nan)).mean(axis=1).fillna(0).to_numpy())
                     if len(scores)<2: raise ValueError('DOMAIN_LENS_REQUIRES_TWO_ELIGIBLE_DOMAINS')
-                    mapped=analyze(base_space,config,lens=np.column_stack(scores)[:,:2])
+                    mapped=analyze(base_space,config,audit=True,lens=np.column_stack(scores)[:,:2])
                 elif identifier=='D3':
                     full,_,_=legacy.prepare_matrix(completed_reference,families,True,weights=reference_weights)
-                    mapped=analyze(base_space,config,distance=pairwise_distances(full))
+                    mapped=analyze(base_space,config,audit=True,distance=pairwise_distances(full))
                 elif identifier=='D4':
                     if 'R3' not in results: raise ValueError('GOWER_NOT_ESTIMABLE')
                     mapped=results['R3']['mapped']
@@ -309,7 +327,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
                     except ImportError as exc: raise ValueError('OPTIONAL_UMAP_DEPENDENCY_UNAVAILABLE') from exc
                     for lens_seed in settings['umap_seeds']:
                         lens=umap.UMAP(n_components=2,random_state=int(lens_seed)).fit_transform(base_space.cluster)
-                        perturbation(f'D5/seed_{lens_seed}',base_space,analyze(base_space,config,lens=lens),'lens_distance')
+                        perturbation(f'D5/seed_{lens_seed}',base_space,analyze(base_space,config,audit=True,lens=lens),'lens_distance')
                     continue
                 else:
                     for dimension in settings['pca_dimensions']:
@@ -333,7 +351,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
                     effective=deepcopy(config); effective['mapper'].update(n_cubes=int(cubes),perc_overlap=float(overlap))
                     space=results[representation]['space']
                     try:
-                        mapped=analyze(space,effective)
+                        mapped=analyze(space,effective,audit=True)
                         row=perturbation(identifier,space,mapped,'mapper_grid')
                         boot=evaluate_resampling(representation,space,mapped,budget=int(settings['preflight_replicates']),
                             preliminary=True,effective_config=effective,experiment_id=identifier)
@@ -343,7 +361,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
                         record(identifier,'mapper_grid','NOT_ESTIMABLE',str(exc))
         for i,local in enumerate(settings['local_sensitivity']):
             effective=deepcopy(config); effective['mapper'].update(local)
-            try: perturbation(f'T/local_{i}',base_space,analyze(base_space,effective),'mapper_local')
+            try: perturbation(f'T/local_{i}',base_space,analyze(base_space,effective,audit=True),'mapper_local')
             except ValueError as exc: record(f'T/local_{i}','mapper_local','NOT_ESTIMABLE',str(exc))
     if settings['run_domain_and_family_ablations']:
         demography = set(registry.loc[registry.clinical_domain.eq('DEMOGRAPHY'),'feature'])
@@ -485,7 +503,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
         reconstruction_release.update(release_status='PARTIAL_OR_EXPLORATORY',reference_status='QC_FAILED',
                                       reference_reasons=reasons)
         write_json(run_dir / RECONSTRUCTION_MANIFEST,reconstruction_release)
-        return 'PARTIAL_OR_EXPLORATORY'
+        # No partial primary refit may displace the last valid transaction.
+        raise RuntimeError('GRAPH02_PRIMARY_REFIT_QC_FAILED')
     eligible=[i for i in ['R0','R2','R1','R3','R4'] if i in results and qc_by_id.get(i,False)]
     execution_status='PARTIAL' if any(r['status']=='FAILED' for r in experiments) else 'COMPLETE_WITH_LIMITATIONS' if limitations else 'COMPLETE'
     save_table(run_dir/'02_graph_feature_sets.csv',feature_sets)
@@ -509,7 +528,17 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
     save_table(run_dir/'02_graph_cross_representation_alignment.csv',alignments)
     save_table(run_dir/'02_graph_negative_controls.csv',negative)
     save_table(run_dir/'02_graph_method_comparators.csv',comparator_rows)
-    save_table(run_dir/'02_graph_experiment_registry.csv',experiments)
+    node_release,node_frames = topology.write(run_dir,reconstruction.tables['benchmark'],
+        cfg['missingness_methods']['factorial_missingness_v3']['validation'])
+    from .s02_node_report import report
+    node_release['report'] = report('02', staging, node_frames, node_release)
+    node_release['companions'] = companion_hashes
+    comparison = node_frames['comparison']
+    registry_rows = pd.DataFrame(experiments).merge(comparison.drop(columns=['n_nodes','n_features','method'],errors='ignore'),
+        how='outer',on='experiment_id',validate='many_to_one',suffixes=('','_node'))
+    registry_rows.loc[registry_rows.scenario_id.notna() & registry_rows.status.isna(),'status'] = 'COMPLETE'
+    registry_rows['kind'] = registry_rows.kind.fillna(registry_rows.analysis_role)
+    save_table(run_dir/'02_graph_experiment_registry.csv',registry_rows)
     legacy_observation=[]
     for i,p in enumerate(baseline.patient_id):
         for family in legacy.FAMILY_ORDER:
@@ -577,7 +606,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
     results_summary(run_dir/'02_graph_results_summary.md',results,perturbations,experiments,comparisons,registry,observation,stable_frame,qc)
     save_table(run_dir/'02_graph_privacy_inventory.csv',
                privacy_inventory(staged_artifact_paths(run_dir, figure_dir, figure_prefix)))
-    manifest_release={'schema_version':CURRENT_SCHEMA,'finalized':True,
+    manifest_release={'schema_version':CURRENT_SCHEMA,'node_release':node_release,'finalized':True,
         'study_mode':cfg['analysis']['mode'],'feature_policy':cfg['analysis']['feature_policy'],
         'baseline_definition_id':BASELINE_DEFINITION,
         'baseline_selection':baseline_summary,
@@ -615,6 +644,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix):
         graph03_defining=False,
         sha256_by_current_artifact={relative:digest(run_dir/relative) for relative in CURRENT_ARTIFACTS.values()},
     )
+    if any(digest(entry['path'])!=entry['sha256'] for entry in companion_hashes.values()):
+        raise ValueError('STEP10_COMPANION_CHANGED')
     if digest(sources['integrated']) != input_hash:
         raise ValueError('EFFECTIVE_CHANGED_DURING_GRAPH02')
     manifest_path = run_dir / MANIFEST

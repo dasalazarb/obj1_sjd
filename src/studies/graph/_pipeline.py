@@ -123,6 +123,17 @@ def stage_destinations(root, *, include_figures=True):
     return destinations
 
 
+def reporting_destinations(root, enabled):
+    destinations = stage_destinations(root, include_figures=enabled)
+    if 'figures' in destinations:
+        for parent in root.parents:
+            if parent.name == 'tables' and parent.parent.name == 'outputs':
+                for name in ('reports','logs','qc'):
+                    destinations[name] = parent.with_name(name) / root.relative_to(parent)
+                break
+    return destinations
+
+
 def staged_artifact_paths(directory, figure_dir, figure_prefix):
     paths = [path.name for path in sorted(directory.iterdir()) if path.is_file()]
     if figure_dir != directory:
@@ -241,3 +252,35 @@ def _publish_outputs(destinations, staging, owned, failed, completion, diagnosti
             else:
                 target.unlink(missing_ok=True)
         raise
+
+
+def monitor_graph(stage):
+    """Log elapsed time, process CPU and Linux peak RSS on both exit paths."""
+    from functools import wraps
+    import resource
+    from time import monotonic, process_time
+
+    def decorate(function):
+        @wraps(function)
+        def monitored(cfg, **kwargs):
+            start, cpu = monotonic(), process_time()
+            mode = 'preflight' if kwargs.get('preflight_only') else getattr(cfg.get('_reconstruction'),'profile','full')
+            status, result = 'FAILED', {}
+            print(f'Graph{stage} {mode} start={utc_now()} cpu_affinity={len(os.sched_getaffinity(0))} gpu=N/A')
+            try:
+                result = function(cfg, **kwargs)
+                status = 'WARNING' if result['execution_status'] in (
+                    'COMPLETE_WITH_LIMITATIONS','PARTIAL','PARTIAL_OR_EXPLORATORY') else 'SUCCESS'
+                return result
+            finally:
+                rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                print(f'Graph{stage} {status} end={utc_now()} elapsed_s={monotonic()-start:.2f} '
+                      f'cpu_s={process_time()-cpu:.2f} peak_rss_kib={rss}')
+                if 'run_dir' in result:
+                    for destination in reporting_destinations(result['run_dir'],mode!='preflight').values():
+                        if destination.is_dir():
+                            count = sum(p.is_file() for p in destination.glob(stage+'_*'))
+                            if count:
+                                print(f'Graph{stage} {count} files in {destination}')
+        return monitored
+    return decorate

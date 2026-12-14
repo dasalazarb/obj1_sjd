@@ -103,6 +103,14 @@ def read_release(cfg,path=None):
     for role,entry in manifest['source_inputs'].items() if historical else ():
         if digest(Path(entry['path']))!=entry['sha256']:
             raise ValueError('Clinical source has changed since frozen Graph02 release: '+role)
+    if 'node_release' in manifest:
+        for entry in manifest['node_release'].get('companions',{}).values():
+            if digest(entry['path'])!=entry['sha256']:
+                raise ValueError('STEP10_COMPANION_MISMATCH')
+        mask = pd.read_parquet(safe_artifact(path.parent,'02_observation_mask.parquet'),
+                               columns=['patient_id','feature','applicability'])
+        frames['not_applicable'] = mask.loc[mask.applicability.eq('NOT_APPLICABLE')].groupby('feature').patient_id.agg(set).to_dict()
+        frames['topology'] = read_topology(path.parent,manifest['node_release'],baseline,frames['baseline_selection'])
     return manifest,path,frames
 
 
@@ -169,3 +177,85 @@ def read_sensitivity_artifacts(manifest, path):
     qc['status']='AVAILABLE' if tables else 'NOT_AVAILABLE_IN_RELEASE'
     qc['missing_aggregate_tables']=[name for name in AGGREGATE_SENSITIVITY_TABLES if name not in tables]
     return tables,qc
+
+
+def read_topology(directory, descriptor, baseline, selection):
+    """Only the dedicated frozen full-data inventory can supply Mapper membership."""
+    from ..stage02.s02_contracts import NODE_FILES
+    tables = {}
+    for key in ('patients','comparison','nodes','edges','support','membership'):
+        path = safe_artifact(directory,NODE_FILES[key])
+        tables[key] = (pd.read_parquet(path) if path.suffix=='.parquet'
+                       else pd.read_csv(path,dtype={'scenario_id':str}))
+    validate_topology(tables,descriptor,baseline,selection)
+    return tables
+
+
+def validate_topology(tables, descriptor, baseline, selection):
+    modes = {'repeated_subsampling','classic_bootstrap'}
+    scenarios = set(descriptor['scenario_ids'])
+    universe = set(selection.patient_id)
+    episodes = dict(zip(baseline.patient_id,baseline.clinical_episode_id))
+    keys = dict(patients=['patient_id'],comparison=[],membership=['node_id','patient_id'],
+                support=['edge_id','patient_id'],nodes=['node_id','method'],edges=['edge_id','method'])
+    for name, fields in keys.items():
+        frame = tables[name]
+        columns = ['scenario_id',*fields]
+        if (frame[columns].isna().any().any() or frame.duplicated(columns).any()
+                or not set(frame.scenario_id)<=scenarios):
+            raise ValueError('INVALID_OR_DUPLICATE_TOPOLOGY_KEYS')
+        if 'patient_id' in fields:
+            if name=='patients':
+                excluded = frame.category.eq('not_eligible')
+                if (not set(frame.loc[excluded,'patient_id'])<=universe-set(episodes)
+                        or not set(frame.category)<={'connected','isolated_only','uncovered','not_eligible','not_estimable'}):
+                    raise ValueError('INVALID_TOPOLOGY_EXCLUSION')
+                frame = frame.loc[~excluded]
+            if not set(frame.patient_id)<=episodes.keys() or not frame.patient_id.map(episodes).eq(frame.clinical_episode_id).all():
+                raise ValueError('TOPOLOGY_OUTSIDE_FROZEN_COHORT')
+    comparison = tables['comparison'].set_index('scenario_id')
+    if set(comparison.index)!=scenarios or len(scenarios)!=len(descriptor['scenario_ids']):
+        raise ValueError('INCOMPLETE_TOPOLOGY_REGISTRY')
+    patients = tables['patients']
+    if len(patients)!=len(scenarios)*len(universe):
+        raise ValueError('INCOMPLETE_TOPOLOGY_POPULATION')
+    members = tables['membership']
+    if not members.retained.isin([True,False]).all():
+        raise ValueError('INVALID_RETENTION_FLAG')
+    groups = members.loc[members.retained.eq(True)].groupby(['scenario_id','node_id']).patient_id.agg(set).to_dict()
+    nodes = tables['nodes']
+    if set(zip(nodes.scenario_id,nodes.node_id,nodes.method)) != {(*key,m) for key in groups for m in modes}:
+        raise ValueError('INCOMPLETE_NODE_STABILITY')
+    support = tables['support']
+    shared = support.groupby(['scenario_id','edge_id','node_a','node_b']).patient_id.agg(set).to_dict()
+    edges = tables['edges']
+    if set(zip(edges.scenario_id,edges.edge_id,edges.node_a,edges.node_b,edges.method)) != {
+            (*key,m) for key in shared for m in modes}:
+        raise ValueError('INCOMPLETE_EDGE_STABILITY')
+    from collections import Counter
+    degree, node_count, connected, edge_count = Counter(),Counter(),set(),Counter()
+    for (sid,eid,a,b),patients_shared in shared.items():
+        if (a>=b or eid!=a+'|'+b or patients_shared!=groups.get((sid,a),set()) & groups.get((sid,b),set())):
+            raise ValueError('EDGE_SUPPORT_INTERSECTION_MISMATCH')
+        degree.update([(sid,a),(sid,b)])
+        edge_count.update((sid,p) for p in patients_shared)
+    for row in edges.itertuples():
+        if row.n_shared!=len(shared[row.scenario_id,row.edge_id,row.node_a,row.node_b]):
+            raise ValueError('EDGE_SUPPORT_COUNT_MISMATCH')
+    for key,group in groups.items():
+        node_count.update((key[0],p) for p in group)
+        if degree[key]:
+            connected.update((key[0],p) for p in group)
+    for row in nodes.itertuples():
+        key = row.scenario_id,row.node_id
+        if row.degree!=degree[key] or row.n_patients!=len(groups[key]):
+            raise ValueError('NODE_DEGREE_OR_SUPPORT_MISMATCH')
+    for row in patients.itertuples():
+        key = row.scenario_id,row.patient_id
+        expected = ('connected' if key in connected else 'isolated_only' if node_count[key] else
+                    'uncovered' if row.patient_id in episodes else 'not_eligible')
+        if expected!=row.category or row.n_nodes!=node_count[key] or row.n_edges!=edge_count[key]:
+            raise ValueError('TOPOLOGY_PARTITION_MISMATCH')
+    for name, rows in [('n_nodes',nodes),('n_edges',edges)]:
+        if not comparison[name].eq(rows.groupby('scenario_id').size().reindex(comparison.index,fill_value=0)/2).all():
+            raise ValueError('INCOMPLETE_TOPOLOGY_COUNTS')

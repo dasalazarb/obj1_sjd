@@ -144,7 +144,7 @@ def run_missingness_study(results,registry,manifest,baseline,families,config,cfg
         raw=results[reference]['space'].raw
         nominal=registry.loc[registry.feature.isin(raw)&registry.encoding.astype(str).str.contains('nominal|one_hot',regex=True),'source_column'].nunique()
         audit=dict(audit)
-        audit.setdefault('estimator','mixed_iterative_v1_ridge_softmax' if nominal else 'weighted_low_rank_v2_not_imputeMFA')
+        audit.setdefault('estimator','mixed_iterative_v1_ridge_softmax' if nominal else 'nmf_regularized')
         tables['iterative_method_audit'].append(dict(experiment_id=experiment,reference_id=reference,panel_hash=panel.fingerprint if panel is not None else '',
             identical_panel=True,panel_changed=False,n_reference_features=raw.shape[1],n_nominal_sources=nominal,
             source_lineage='|'.join(panel.lineage.source_column) if panel is not None else '',policy=json.dumps(policy['iterative_regularized'],sort_keys=True),
@@ -353,7 +353,7 @@ def run_missingness_study(results,registry,manifest,baseline,families,config,cfg
     (run_dir/'02_graph_missingness_integrated_summary.md').write_text('\n\n'.join(summary)+'\n')
     focal=['# Graph02 focal correction',
         'DG is a sparse observed graph, not Mapper; all I/D/DG results are non-defining sensitivities. R2 remains exploratory provisional.',
-        'Nominal sources: chained ridge/softmax on source-level categories. Numeric panels: weighted_low_rank_v2_not_imputeMFA. Neither implementation is missMDA::imputeMFA.',
+        'Nominal sources: chained ridge/softmax on source-level categories. Numeric panels: nmf_regularized. Neither implementation is missMDA::imputeMFA.',
         'D retains unknown pairs as NA. DG uses only supported observed pairs; absent edges do not indicate large distances. Comparisons are cross_algorithm_not_mapper.',
         'Training/evaluation patients and training-only median/mode baselines are identical for each method comparison; metrics of different variable types are not pooled.',
         'All artifacts remain INTERNAL_RESTRICTED. Aggregate figures suppress small cells. No automatic sharing package is produced.',

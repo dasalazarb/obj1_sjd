@@ -67,7 +67,10 @@ minimum_mapper_coverage: 0.5
 maximum_fragmentation: 0.5
 threshold_justification: Historical execution/stability reference thresholds; technical
   screening only, never biological validity. Frozen before clinical validation.
-cache_version: graph02_cache_v3
+cache_version: graph02_mapper_nodes_v1
+minimum_match_patients: 3
+minimum_evaluable_replicates: 20
+secondary_bootstrap_replicates: 20
 observation_permutations: 199
 observation_cv_repeats: 5
 minimum_comparison_patients: 10

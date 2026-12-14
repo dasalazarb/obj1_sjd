@@ -3,6 +3,11 @@ from pathlib import Path
 import json
 from src.studies.graph._pipeline import digest, config_path
 
+NODE_FILES = dict(membership='02_node_membership.parquet', nodes='02_node_stability.csv',
+             edges='02_edge_stability.csv', support='02_edge_support.parquet',
+             patients='02_patient_topology.parquet', audit='02_node_resampling_audit.parquet',
+             comparison='02_method_comparison.csv', geometry='02_graph_frozen_geometry.parquet',
+             nonedges='02_graph_nearest_non_edges.csv')
 SCHEMA='graph02_release_v1'
 STATUSES={'VALIDATED_TOPOLOGICAL_STRUCTURE','PARTIAL_OR_EXPLORATORY','NO_STABLE_STRUCTURE','QC_FAILED'}
 CRITICAL={'membership','feature_roles','baseline_raw','feature_sets','stability','experiment_registry',
@@ -56,8 +61,13 @@ def validate_release(path, *, expected_sha=None, baseline_only=False):
         if qc.get('primary_qc') != 'PASS' or qc.get('release_status') != manifest['release_status']:
             raise ValueError('Current Graph02 QC mismatch')
         safe_artifact(path.parent, CURRENT_ARTIFACTS['baseline_raw'])
+        if 'node_release' in manifest:
+            if not manifest.get('reconstruction_v2'):
+                raise ValueError('MISSING_NODE_RECONSTRUCTION_INVENTORY')
+            validate_node_inventory(path.parent,manifest['node_release'])
         if reconstruction := manifest.get('reconstruction_v2'):
-            validate_reconstruction_release(path.parent,reconstruction,baseline_only=baseline_only)
+            validate_reconstruction_release(path.parent,reconstruction,baseline_only=baseline_only,
+                                            require_mask='node_release' in manifest)
         if not baseline_only:
             for role in CRITICAL:
                 safe_artifact(path.parent, CURRENT_ARTIFACTS[role])
@@ -142,7 +152,7 @@ def validate_factorial_inventory(factorial, defining_ids, staged_paths):
             raise ValueError('FACTORIAL_ARTIFACT_SHA_MISMATCH')
 
 
-def validate_reconstruction_release(directory, entry, *, baseline_only=False):
+def validate_reconstruction_release(directory, entry, *, baseline_only=False, require_mask=False):
     """Validate the additive versioned protocol without refitting Graph02."""
     descriptor = safe_artifact(directory,entry['manifest'])
     if digest(descriptor)!=entry['sha256'] or entry.get('graph03_defining') is not False:
@@ -155,6 +165,8 @@ def validate_reconstruction_release(directory, entry, *, baseline_only=False):
     hashes = entry['sha256_by_current_artifact']
     if set(hashes)!=set(CURRENT_ARTIFACTS.values()) or not sidecar.get('sha256_by_artifact'):
         raise ValueError('INCOMPLETE_GRAPH02_RECONSTRUCTION_INVENTORY')
+    if require_mask and '02_observation_mask.parquet' not in sidecar['sha256_by_artifact']:
+        raise ValueError('MISSING_NODE_OBSERVATION_MASK')
     if not baseline_only:
         hashes = {**hashes,**sidecar['sha256_by_artifact']}
     else:
@@ -163,3 +175,15 @@ def validate_reconstruction_release(directory, entry, *, baseline_only=False):
     for artifact,expected in hashes.items():
         if digest(safe_artifact(directory,artifact))!=expected:
             raise ValueError('GRAPH02_RECONSTRUCTION_ARTIFACT_SHA_MISMATCH: '+artifact)
+
+
+def validate_node_inventory(directory, descriptor):
+    hashes = descriptor.get('sha256_by_artifact', {})
+    if (descriptor.get('schema_version')!='graph02.mapper.nodes.v1' or descriptor.get('object_type')!='node'
+            or descriptor.get('reference_status') not in {'NO_STABLE_REFERENCE','PENDING_REVIEW'}
+            or descriptor.get('projection_authorized') is not False or descriptor.get('approved_reference') is not None
+            or not descriptor.get('scenario_ids') or set(hashes)!=set(NODE_FILES.values())):
+        raise ValueError('INVALID_NODE_RELEASE_CONTRACT')
+    for name, sha in hashes.items():
+        if digest(safe_artifact(directory,name)) != sha:
+            raise ValueError('NODE_ARTIFACT_SHA_MISMATCH: '+name)

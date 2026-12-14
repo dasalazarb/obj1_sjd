@@ -328,7 +328,7 @@ def run_observation_diagnostics(raw, registry, baseline, reference, config, sett
     for mode,name in modes:
         identifier=mode+'/'+name
         try:
-            space=fit_control(mode,np.arange(len(raw))); mapped=analyze(space,config)
+            space=fit_control(mode,np.arange(len(raw))); mapped=analyze(space,config,audit=True)
             row=perturbation(identifier,space,mapped,kind='observation_control',fit=lambda draw,m=mode:fit_control(m,draw))
             controls[mode]={'space':space,'mapped':mapped}
             comparisons.append({**row,'control_type':name,'universe':'R0_fixed_baseline','n_observation_units':len(mask.columns),
