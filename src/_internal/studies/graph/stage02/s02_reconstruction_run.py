@@ -1,5 +1,6 @@
 """Run reconstruction and observation inside the existing Graph02 release."""
 from dataclasses import dataclass, field
+from copy import copy
 from importlib.metadata import version
 from itertools import combinations, product
 from pathlib import Path
@@ -72,6 +73,7 @@ class Protocol:
     resume: bool = False
     cache: Path | None = None
     source_hashes: dict = field(default_factory=dict)
+    workers: int = 1
 
     def includes(self, stage):
         return STAGES.index(stage)<=STAGES.index(self.stage)
@@ -79,7 +81,7 @@ class Protocol:
 
 def dependency_versions():
     return {'python':python_version(),**{p:version(p) for p in
-        ('numpy','pandas','scipy','scikit-learn','kmapper','pyarrow','threadpoolctl')}}
+        ('numpy','pandas','scipy','scikit-learn','kmapper','pyarrow','threadpoolctl','joblib')}}
 
 
 def load_protocol(path=DEFAULT_CONFIG, *, profile, seed=None, stage='release', synthetic=False, resume=False):
@@ -506,16 +508,18 @@ class ReconstructionStudy:
         if not self.completed['ALL'].values.shape[1]:
             self.record(kind='benchmark',status='NOT_ESTIMABLE',reason='NO_SUPPORTED_FEATURES')
             return
+        worker = self.refit_worker()
+        raw_all = self.raw['ALL']
         def fold_panels(train_ids, test_ids):
-            if self.preparation is None:
-                _,train,complete = self.prepare(train_ids)
-                features = complete['ALL'].values.columns.intersection(self.raw['ALL'].values.columns,sort=False)
-                return train['ALL'].slice(columns=features), self.raw['ALL'].slice(test_ids,features)
+            if worker.preparation is None:
+                _,train,complete = worker.prepare(train_ids)
+                features = complete['ALL'].values.columns.intersection(raw_all.values.columns,sort=False)
+                return train['ALL'].slice(columns=features), raw_all.slice(test_ids,features)
             from .s02_reconstruction_data import make_bundle
             from src.studies.graph._baseline_preparation import DISCRETE
 
-            prep = self.preparation
-            features = prep.training_catalogue(train_ids,self.settings['min_observations'])
+            prep = worker.preparation
+            features = prep.training_catalogue(train_ids,worker.settings['min_observations'])
             train = prep.candidate_values.loc[train_ids,features]
             test = prep.candidate_values.loc[test_ids,features]
             meta = []
@@ -532,11 +536,11 @@ class ReconstructionStudy:
                 # Test levels are used only to validate actual observed values for scoring.
                 mapped['levels'] = [tuple(sorted(levels_from[name].dropna().unique()))
                     if mapped.at[name,'kind'] in DISCRETE | {'binary','nominal'} else () for name in features]
-                return attach_evidence(make_bundle(values,mapped),self.evidence)
+                return attach_evidence(make_bundle(values,mapped),worker.evidence)
 
             return bundle_for(train,train), bundle_for(test,pd.concat([train,test]))
         metrics, diagnostics, attempts, masks, dependence = benchmark(
-            self.raw['ALL'],self.settings,self.seed,fold_panels=fold_panels)
+            self.raw['ALL'],self.settings,self.seed,fold_panels=fold_panels,workers=self.protocol.workers)
         self.tables['benchmark'].extend([*metrics,*aggregate_metrics(metrics)])
         self.tables['diagnostics'].extend(diagnostics)
         self.tables['hidden'].extend(masks)
@@ -755,6 +759,19 @@ class ReconstructionStudy:
                 if item and previous:
                     self.compare_geometry(row['experiment_id'],item[0],previous['space'],f'{rep}/HISTORICAL_REFERENCE')
 
+    def refit_worker(self):
+        """Keep only the inputs needed by refits, not accumulated result tables."""
+        worker = object.__new__(type(self))
+        fields = ('settings','values','baseline','registry','manifest','family','config',
+                  'lab_frame','lab_groups','feature_to_lab','ids','evidence','temporal')
+        for name in fields:
+            setattr(worker, name, getattr(self, name))
+        worker.preparation = copy(self.preparation)
+        if worker.preparation is not None:
+            # Only training_catalogue is used, not the longitudinal master.
+            worker.preparation.master = None
+        return worker
+
     def _refit(self, positions, row, repetition_seed):
         ids = self.ids[positions]
         rep,method,panel = row['representation'],row['method'],row['panel']
@@ -796,6 +813,7 @@ class ReconstructionStudy:
                      if draw==0]
         successes.extend(getattr(self,'fusion',[]))
         covered_stability = {}
+        worker = self.refit_worker() if self.protocol.workers > 1 else self
         for row,mapped in successes:
             eid = row['experiment_id']
             if self.protocol.profile=='screen' and row['method'] not in {'I0','I1','I2'}:
@@ -803,12 +821,16 @@ class ReconstructionStudy:
                             representation=row['representation'],method=row['method'],panel=row['panel'])
                 continue
             seed = self.seed
+            # Fusion rows intentionally retain their existing shared value-fit cache.
+            engine = self if row['kind']=='fusion' else worker
+            config = self.config
             def refit(positions):
-                return self._refit(positions,row,child_seed(seed,tuple(positions.tolist())))
+                return engine._refit(positions,row,child_seed(seed,tuple(positions.tolist())))
             cache = self.protocol.cache / 'resampling' if self.protocol.cache is not None else None
             try:
                 scene = self.topology.scenarios[eid] if self.topology else None
-                settings = {**self.settings, **(self.topology.settings if scene else {})}
+                settings = {**self.settings, **(self.topology.settings if scene else {}),
+                            'workers': 1 if row['kind']=='fusion' else self.protocol.workers}
                 final = row['panel']=='COMMON' and row['representation'] in settings.get('final_representation_ids',[])
                 budget = self.settings['subsamples']
                 boots = settings.get('bootstrap_replicates',budget)
@@ -818,7 +840,7 @@ class ReconstructionStudy:
                         budget = min(budget,settings.get('secondary_subsampling_replicates',60))
                 for mode, requested in [('classic_bootstrap',boots),('repeated_subsampling',budget)]:
                     result = resample(mapped['community_sets'],len(self.ids),refit,
-                        lambda space: analyze(space,self.config),settings,seed=seed,identifier=eid,
+                        lambda space: analyze(space,config),settings,seed=seed,identifier=eid,
                         method=mode,replicates=requested,cache_dir=cache,cache_key=self.identity,topology=scene)
                     if mode=='classic_bootstrap':
                         for attempt in result['attempts']:
@@ -1037,6 +1059,7 @@ class ReconstructionStudy:
             pipeline_complete=bool(execution_complete),scientific_status=scientific,release_status=status,
             artifact_status_counts={str(k):int(v) for k,v in attempts.status.value_counts().items()},
             dependencies=dependency_versions(),
+            execution_resources={'workers':self.protocol.workers,'threads_per_parallel_worker':1},
             sha256_by_artifact={name:digest(path) for name,path in files.items()},
             sha256_by_figure=figure_hashes,
             required_for_full=['validated hierarchical MFA completion','published clinical review gates'],

@@ -10,6 +10,7 @@ from src.studies.graph._pipeline import write_json, digest
 from .s02_representations import Space
 from .s02_missingness_registry import NotEstimable
 from . import s02_legacy as legacy
+from .s02_parallel import ordered_map
 
 
 def match_sets(reference, candidates):
@@ -51,6 +52,7 @@ def collapse_bootstrap(space,draw):
 def resample(reference, n, fit, map_space, settings, *, seed, identifier, method='repeated_subsampling',
              replicates=None, cache_dir=None, cache_key='', preliminary=False, topology=None):
     recovery = None
+    ids = None
     if topology is not None:
         from .s02_node_matching import Recovery, graph_sets
         ids = np.asarray(topology['ids'], dtype=str)
@@ -61,7 +63,9 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
         raise ValueError('Invalid resampling budget')
     attempts=[]; matches=np.zeros(len(reference),int); evaluable=np.zeros(len(reference),int)
     pair_denom=np.zeros((n,n),int); pair_same=np.zeros((n,n),int); success=0; alignments=[]; assignments=[]
-    for r in range(requested):
+    with_topology = recovery is not None
+
+    def compute(r):
         replicate_seed=int(seed)+r
         draw=draw_indices(n,float(settings['patient_fraction']),replicate_seed,method)
         key=hashlib.sha256((cache_key+identifier+method+str(replicate_seed)+draw.tobytes().hex()).encode()).hexdigest()
@@ -86,7 +90,7 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
                 result={'status':'success','sets':[sorted(s) for s in sets],
                     'valid_patients':[int(unique[i]) for i in valid], 'hard':[int(hard[i]) for i in valid],
                     'candidate_ids':candidate_ids}
-                if recovery:
+                if with_topology:
                     result.update(nodes={k: sorted(v) for k,v in graph_sets(mapped, ids[unique]).items()},
                                   edges=list(mapped['nerve'].edges()))
             except (legacy.MappingError,legacy.LAB.LabContractError):
@@ -99,6 +103,10 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
                 cache.parent.mkdir(parents=True,exist_ok=True)
                 payload=json.dumps(result,sort_keys=True,separators=(',',':'))
                 write_json(cache,{'payload':result,'sha256':hashlib.sha256(payload.encode()).hexdigest()},atomic=True)
+        return r, replicate_seed, draw, key, result
+
+    for r, replicate_seed, draw, key, result in ordered_map(
+            compute, range(requested), settings.get('workers', 1)):
         row={'representation_id':identifier,'method':method,'phase':'preliminary' if preliminary else 'final',
              'replicate_id':r,'seed':replicate_seed,'n_draws':len(draw),'n_unique_patients':len(np.unique(draw)),
              'sample_sha256':hashlib.sha256(draw.tobytes()).hexdigest(),'cache_key':key,

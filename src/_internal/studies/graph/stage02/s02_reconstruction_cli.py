@@ -13,6 +13,7 @@ from threadpoolctl import threadpool_limits
 import common
 from src.studies.graph._pipeline import GRAPH, output_root, config_path, digest, git_commit, output_lock
 from .s02_contracts import MANIFEST, resolve_sources, validate_release
+from .s02_parallel import resolve_workers
 from .s02_reconstruction_data import fingerprint
 from .s02_reconstruction_run import (
     DEFAULT_CONFIG, MANIFEST as RECONSTRUCTION_MANIFEST, STAGES, dependency_versions, load_protocol,
@@ -27,7 +28,7 @@ def add_arguments(parser: ArgumentParser):
     parser.add_argument('--input', type=Path, help='Explicit harmonized episode Parquet')
     parser.add_argument('--resume', action='store_true', help='Verify an existing release or resume cached refits')
     parser.add_argument('--synthetic', action='store_true', help='Generate synthetic inputs for the smoke profile')
-    parser.add_argument('--workers', type=int, default=1, choices=[1], help='Workers per process (one; use separate HPC jobs)')
+    parser.add_argument('--workers', type=int, default=None, help='Independent processes (default: allocated SLURM CPUs for Screen/Full, one otherwise)')
 
 
 def synthetic_config(cfg, directory):
@@ -115,6 +116,7 @@ def run_profile(cfg, args):
     stage = 'preflight' if args.preflight_only or args.dry_run else args.stage
     protocol = load_protocol(args.config or DEFAULT_CONFIG,profile=profile,seed=args.seed,stage=stage,
                              synthetic=args.synthetic,resume=args.resume)
+    protocol.workers = resolve_workers(args.workers, auto=profile in {'screen','full'})
     canonical = output_root(cfg, '02') / 'reconstruction'
     root = (args.output_dir or canonical).resolve()
     working = TemporaryDirectory(prefix='graph02-synthetic-') if protocol.synthetic else nullcontext()
@@ -170,7 +172,7 @@ def run_profile(cfg, args):
                        else root/folder/profile/stage)
         existing = destination/MANIFEST
         destination.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
-        with output_lock(destination.parent), threadpool_limits(limits=args.workers):
+        with output_lock(destination.parent), threadpool_limits(limits=1):
             descriptor = destination/RECONSTRUCTION_MANIFEST
             if descriptor.exists() and (args.resume or args.output_dir):
                 if not args.resume:

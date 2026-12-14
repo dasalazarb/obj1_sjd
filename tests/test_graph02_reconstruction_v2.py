@@ -447,3 +447,17 @@ def test_baseline_support_boundary_is_not_rounded(constructs, expected):
     assert first.preliminary_denominator == constructs
     assert first.original_clinical_coverage == 1/constructs
     assert first.selected_baseline_episode_id == expected
+
+def test_parallel_benchmark_matches_serial(mixed, protocol):
+    from src._internal.studies.graph.stage02.s02_parallel import resolve_workers
+    from src._internal.studies.graph.stage02.s02_reconstruction_evaluation import benchmark
+    if resolve_workers(2)<2:
+        pytest.skip('Two allocated CPU cores required')
+    settings = {**protocol.settings,'outer_folds':2,'inner_folds':2,'draws':1,
+                'mcar_rates':[.2],'other_rates':[],'mask_repeats':1}
+    with threadpool_limits(limits=1):
+        serial = benchmark(mixed,settings,123,workers=1)
+        parallel = benchmark(mixed,settings,123,workers=2)
+    for a,b in zip(serial,parallel):
+        pd.testing.assert_frame_equal(pd.DataFrame(a),pd.DataFrame(b),check_exact=False,
+                                     rtol=1e-9,atol=1e-10)

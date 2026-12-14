@@ -90,7 +90,7 @@ def score_target(raw, prediction, train, kind, levels):
     return row
 
 
-def benchmark(bundle, settings, seed, *, fold_panels=None):
+def benchmark(bundle, settings, seed, *, fold_panels=None, workers=1):
     folds = min(settings['outer_folds'], len(bundle.values))
     if folds<2:
         return [], [], [], [], []
@@ -101,14 +101,18 @@ def benchmark(bundle, settings, seed, *, fold_panels=None):
         scenarios = [(mechanism, x) for mechanism, x in scenarios if mechanism!='MAR']
         attempts.append(dict(kind='benchmark', scenario='MAR', status='NOT_ESTIMABLE',
                              reason='NO_OBSERVABLE_MAR_COVARIATE'))
-    for fold, (a,b) in enumerate(KFold(folds, shuffle=True, random_state=seed).split(bundle.values)):
+    from .s02_parallel import ordered_map
+
+    def evaluate_fold(item):
+        fold, (a,b) = item
+        metrics, diagnostics, attempts, masks, dependence = [], [], [], [], []
         ids_train, ids_test = bundle.values.index[a], bundle.values.index[b]
         train, test = (fold_panels(ids_train,ids_test) if fold_panels
                        else (bundle.slice(ids_train),bundle.slice(ids_test)))
         if not train.values.shape[1]:
             attempts.append(dict(kind='benchmark_fit',fold=fold,status='NOT_ESTIMABLE',
                                  reason='NO_SUPPORTED_FEATURES_IN_TRAINING_FOLD'))
-            continue
+            return metrics, diagnostics, attempts, masks, dependence
         models = {}
         for method in (*COMMON_METHODS, 'SVD_BENCHMARK'):
             models[method] = []
@@ -177,6 +181,12 @@ def benchmark(bundle, settings, seed, *, fold_panels=None):
                     if method in STOCHASTIC_METHODS and len(predictions)>1:
                         metrics.extend(_score_draws(test, train, hidden, predictions,
                             {**context,'method':method,'draw':'pooled'},reference))
+        return metrics, diagnostics, attempts, masks, dependence
+
+    tasks = enumerate(KFold(folds, shuffle=True, random_state=seed).split(bundle.values))
+    for result in ordered_map(evaluate_fold, tasks, workers):
+        for target, rows in zip((metrics, diagnostics, attempts, masks, dependence), result):
+            target.extend(rows)
     attempts.extend([dict(kind='benchmark',method='I5',status='SKIPPED_BY_GATE',reason='MISSMDA_TRANSDUCTIVE_NO_INDUCTIVE_PROJECTION'),
                      dict(kind='benchmark',scenario='TEMPORAL',status='NOT_ESTIMABLE',reason='NO_VERIFIED_PRE_AGGREGATION_LINEAGE')])
     return metrics, diagnostics, attempts, masks, dependence

@@ -58,6 +58,20 @@ Revisa `02_baseline_selection.csv`, `02_graph_baseline_raw.csv`,
 `02_graph_release_manifest.json` en el directorio de Graph02. Los artefactos con
 identificadores o mediciones clínicas se conservan en el entorno autorizado.
 
+## Paralelismo local en HPC
+
+Screen y Full con `--profile` usan automáticamente los CPU asignados por SLURM,
+limitados por la afinidad. Sin asignación usan un proceso salvo `--workers N`.
+Los folds de validación y los refits independientes de subsampling/bootstrap
+usan procesos, un hilo numérico por worker y agregación ordenada en el padre.
+Las fusiones conservan la caché serial de ajustes compartidos. Las semillas,
+presupuestos científicos y el contrato de publicación son los mismos.
+El ejecutor Full sin argumentos conserva su comportamiento; puede usar
+`GRAPH02_WORKERS` para activar los procesos con el mismo límite de asignación.
+El resumen registra CPU del padre y CPU medida de las tareas en workers por
+separado; la RAM máxima de un worker no representa la RAM total del job.
+Usar `--resume` en Screen permite recuperar los ajustes cacheados compatibles.
+
 ## Estabilidad de nodos y soporte de aristas
 
 El contrato adicional `node_release` del manifiesto identifica cada escenario

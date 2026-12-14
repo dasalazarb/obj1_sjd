@@ -223,3 +223,71 @@ def test_mapper_report_uses_local_assets_and_private_aliases(tmp_path):
     assert summary['n_edges'] == 1 and summary['n_nodes'] == 3
     for ext in ('png', 'pdf'):
         assert (tmp_path / ('02_graph_mapper_atlas.' + ext)).stat().st_size > 0
+
+@pytest.mark.parametrize('method',['repeated_subsampling','classic_bootstrap'])
+def test_parallel_node_resampling_matches_serial(method, tmp_path):
+    from copy import deepcopy
+    import networkx as nx
+    from src._internal.studies.graph.stage02.s02_representations import Space
+    from src._internal.studies.graph.stage02.s02_resampling import resample
+    from src._internal.studies.graph.stage02.s02_parallel import resolve_workers, reset_worker_usage, worker_usage
+
+    if resolve_workers(2) < 2:
+        pytest.skip('Two allocated CPU cores required')
+    ids = np.asarray([f'fixture_{i}' for i in range(12)])
+    settings = dict(patient_fraction=.8, match_jaccard=.5, stable_threshold=.8,
+                    minimum_success_fraction=.95, minimum_match_patients=3,
+                    minimum_evaluable_replicates=2)
+    def fit(draw):
+        values = np.asarray(draw, dtype=float)[:,None]
+        lens = np.column_stack((values[:,0], values[:,0] % 3))
+        distance = np.abs(values-values.T)
+        return Space(pd.DataFrame(values),lens,lens,distance,pd.DataFrame(),'fixture',['x'])
+    def map_space(space):
+        a = set(np.flatnonzero(space.raw.iloc[:,0].to_numpy() < 8).tolist())
+        b = set(np.flatnonzero(space.raw.iloc[:,0].to_numpy() >= 4).tolist())
+        graph = nx.Graph()
+        graph.add_nodes_from(('A','B'))
+        if a & b:
+            graph.add_edge('A','B')
+        return dict(community_sets=[a|b],supported=[True],hard=np.zeros(len(space.raw)),
+                    ties=np.zeros(len(space.raw),dtype=bool),nodes={'A':a,'B':b},nerve=graph)
+    topology = dict(ids=ids,nodes={'A':set(ids[:8]),'B':set(ids[4:])},
+                    edges=[('A','B')],results={})
+    first, second = deepcopy(topology),deepcopy(topology)
+    def execute(workers, scene):
+        return resample([set(range(12))],12,fit,map_space,{**settings,'workers':workers},
+            seed=123,identifier='fixture',method=method,replicates=6,
+            cache_dir=tmp_path/str(workers),topology=scene)
+    reset_worker_usage()
+    serial, parallel = execute(1,first),execute(2,second)
+    assert worker_usage()[0] > 0
+    assert serial.keys()==parallel.keys()
+    for key, value in serial.items():
+        if isinstance(value,np.ndarray):
+            np.testing.assert_array_equal(value,parallel[key])
+        elif isinstance(value,list):
+            pd.testing.assert_frame_equal(pd.DataFrame(value),pd.DataFrame(parallel[key]))
+        else:
+            assert value==parallel[key]
+    for key,value in first['results'][method].items():
+        other = second['results'][method][key]
+        if isinstance(value,list):
+            pd.testing.assert_frame_equal(pd.DataFrame(value),pd.DataFrame(other))
+        else:
+            pd.testing.assert_frame_equal(pd.DataFrame.from_dict(value,orient='index'),
+                                          pd.DataFrame.from_dict(other,orient='index'))
+
+
+def test_parallel_worker_limits(monkeypatch):
+    from src._internal.studies.graph.stage02 import s02_parallel as module
+    monkeypatch.setattr(module.os, 'sched_getaffinity', lambda _: set(range(6)))
+    monkeypatch.setenv('SLURM_CPUS_PER_TASK','4')
+    assert module.resolve_workers(auto=True)==4
+    assert module.resolve_workers(8)==4
+    assert module.resolve_workers(2)==2
+    monkeypatch.delenv('SLURM_CPUS_PER_TASK')
+    assert module.resolve_workers(auto=True)==1
+    assert module.resolve_workers(8)==6
+    with pytest.raises(ValueError,match='WORKERS_MUST_BE_POSITIVE'):
+        module.resolve_workers(0)

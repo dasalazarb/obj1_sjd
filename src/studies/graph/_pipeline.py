@@ -264,6 +264,9 @@ def monitor_graph(stage):
         @wraps(function)
         def monitored(cfg, **kwargs):
             start, cpu = monotonic(), process_time()
+            if stage == '02':
+                from src._internal.studies.graph.stage02.s02_parallel import reset_worker_usage, worker_usage
+                reset_worker_usage()
             mode = 'preflight' if kwargs.get('preflight_only') else getattr(cfg.get('_reconstruction'),'profile','full')
             status, result = 'FAILED', {}
             print(f'Graph{stage} {mode} start={utc_now()} cpu_affinity={len(os.sched_getaffinity(0))} gpu=N/A')
@@ -276,6 +279,11 @@ def monitor_graph(stage):
                 rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
                 print(f'Graph{stage} {status} end={utc_now()} elapsed_s={monotonic()-start:.2f} '
                       f'cpu_s={process_time()-cpu:.2f} peak_rss_kib={rss}')
+                if stage == '02':
+                    worker_cpu, worker_rss = worker_usage()
+                    print(f'Graph02 worker_task_cpu_s={worker_cpu:.2f} '
+                          f'max_individual_worker_rss_kib={worker_rss if worker_cpu else "N/A"} '
+                          '(cpu_s and peak_rss_kib above refer to parent process; not total job RSS)')
                 if 'run_dir' in result:
                     for destination in reporting_destinations(result['run_dir'],mode!='preflight').values():
                         if destination.is_dir():

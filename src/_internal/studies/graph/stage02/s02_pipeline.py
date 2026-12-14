@@ -51,6 +51,10 @@ def run(cfg, *, root=None, preflight_only=False):
     profiled = '_reconstruction' in cfg
     if not profiled:
         cfg['_reconstruction'] = load_protocol(profile='full', stage='preflight' if preflight_only else 'release')
+        # Explicit HPC override for the existing no-argument Full entrypoint.
+        import os
+        from .s02_parallel import resolve_workers
+        cfg['_reconstruction'].workers = resolve_workers(os.environ.get('GRAPH02_WORKERS'))
     root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '02')
     if preflight_only and not profiled:
         root /= 'preflight'
@@ -69,8 +73,13 @@ def run(cfg, *, root=None, preflight_only=False):
     with stage_outputs(destinations, owned, failure=('stage', '02_graph_failure.json'),
                        completion=root/'02_release_manifest.json', diagnostic=preflight_only,
                        obsolete_dirs=('figures','logs')) as staging:
-        status = _execute(cfg, staging['stage'], preflight_only,
-                          staging.get('figures', staging['stage']), figure_prefix, staging)
+        from threadpoolctl import threadpool_limits
+        from contextlib import nullcontext
+        workers = cfg['_reconstruction'].workers
+        print(f'Graph02 execution workers={workers}; threads_per_parallel_worker=1', flush=True)
+        with (threadpool_limits(limits=1) if workers > 1 else nullcontext()):
+            status = _execute(cfg, staging['stage'], preflight_only,
+                              staging.get('figures', staging['stage']), figure_prefix, staging)
     manifest = root / MANIFEST if not preflight_only and (root / MANIFEST).is_file() else None
     node_status = json.loads(manifest.read_text()).get('node_release',{}).get('reference_status') if manifest else None
     print(f'Graph02 {status}; results: {root}')
@@ -99,7 +108,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
     snapshot = baseline.loc[:, [c for c in dict.fromkeys(snapshot_columns) if c in baseline]]
     save_table(run_dir/'02_graph_baseline_raw.csv', snapshot)
     protocol = cfg['_reconstruction']
-    settings = cfg['experiments']
+    settings = {**cfg['experiments'], 'workers':protocol.workers}
     seed = config['random_seed'] = protocol.seed
     n = len(baseline)
     families={row.feature:legacy.family_name(row.family) for row in manifest.loc[manifest.included].itertuples()}
@@ -155,6 +164,8 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
         logs.append({'event':'experiment_completed','time_utc':utc_now(),**row})
         return row
 
+    refit_evidence = reconstruction.evidence
+
     def select_and_fit(identifier,draw=None,exclude=None,custom_values=None,effective_config=None):
         effective_config=effective_config or config
         scenario={'R0':'S3','R1':'S4','R2':'S3','R3':'S3','R4':'S3'}.get(identifier,identifier)
@@ -177,10 +188,10 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
         # The frozen reference and its refits use I0 on typed constructs.
         fit_baseline = sample_baseline.assign(patient_id=sample_baseline.index.astype(str))
         bundle = typed_panel(raw, registry, fit_baseline, list(raw))
-        if reconstruction.evidence is not None:
+        if refit_evidence is not None:
             identities = pd.DataFrame({'patient_id':sample_baseline.patient_id,
                                        'refit_row':fit_baseline.patient_id})
-            evidence = identities.merge(reconstruction.evidence, on='patient_id', how='inner')
+            evidence = identities.merge(refit_evidence, on='patient_id', how='inner')
             evidence = evidence.drop(columns='patient_id').rename(columns={'refit_row':'patient_id'})
             bundle = attach_evidence(bundle, evidence)
         completed, encoded = complete_i0(bundle, list(raw))
