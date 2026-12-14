@@ -650,7 +650,7 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
         raise ValueError('EFFECTIVE_CHANGED_DURING_GRAPH02')
     manifest_path = run_dir / MANIFEST
     write_json(manifest_path, manifest_release)
-    validate_release(manifest_path)
+    validate_release(manifest_path, figure_directory=figure_dir)
     return execution_status
 
 

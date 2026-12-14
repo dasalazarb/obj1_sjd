@@ -60,19 +60,19 @@ def gower_distance(frame, kinds=None, weights=None):
 def mixed_source_frame(raw, manifest, baseline):
     """One exact source per mixed variable; never count one-hot levels separately."""
     meta=manifest.loc[manifest.feature.isin(raw)]
-    frame=pd.DataFrame(index=raw.index); kinds={}
+    columns={}; kinds={}
     from src.studies.graph._feature_catalog import clean
     for source, group in meta.groupby('source_column',sort=True):
         if group.representation_type.astype(str).str.startswith(('nominal','one_hot')).any() or group.encoding.astype(str).str.startswith(('nominal','one_hot')).any():
-            frame[source]=clean(baseline.loc[raw.index,source])
+            columns[source]=clean(baseline.loc[raw.index,source])
             kinds[source]='nominal'
         else:
             name=group.feature.iloc[0]
-            frame[source]=raw[name]
+            columns[source]=raw[name]
             kinds[source]='numeric'
-    if not len(frame.columns):
+    if not columns:
         raise ValueError('No mixed source variables')
-    return frame,kinds
+    return pd.DataFrame(columns, index=raw.index),kinds
 
 
 def reduce_matrix(matrix, config, *, dimensions=None):

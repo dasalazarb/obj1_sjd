@@ -1012,9 +1012,9 @@ class ReconstructionStudy:
                     'lens':['experiment_id','patient_id','lens_1','lens_2']}[name])
             pd.DataFrame(rows).to_parquet(directory/artifact,index=False)
         files = {artifact:directory/artifact for artifact in [*TABLES.values(),*PARQUETS.values()]}
-        if figures is not None:
-            for path in self.figures(figures):
-                files[(figure_prefix/path.name).as_posix()] = path
+        # Data and presentation artifacts are published in different roots.
+        # Keep both inventories relative to their own root, never using "..".
+        figure_hashes = {path.name: digest(path) for path in self.figures(figures)} if figures is not None else {}
         attempts = pd.DataFrame(self.tables['attempts'])
         execution_complete = self.protocol.stage=='release' and not attempts.status.isin(['FAILED','PLANNED']).any()
         scientific = 'CLINICAL_RUN_NOT_EXECUTED' if self.protocol.synthetic else 'EXPLORATORY'
@@ -1038,6 +1038,7 @@ class ReconstructionStudy:
             artifact_status_counts={str(k):int(v) for k,v in attempts.status.value_counts().items()},
             dependencies=dependency_versions(),
             sha256_by_artifact={name:digest(path) for name,path in files.items()},
+            sha256_by_figure=figure_hashes,
             required_for_full=['validated hierarchical MFA completion','published clinical review gates'],
             clinical_metadata_assumptions=dict(unknown_applicability_eligible=self.settings['allow_unknown'],
                 observation='effective_available_after_Graph01_baseline_QC',

@@ -1,7 +1,7 @@
 """Current Graph02 artifact contract and explicit historical release validation."""
 from pathlib import Path
 import json
-from src.studies.graph._pipeline import digest, config_path
+from src.studies.graph._pipeline import digest, config_path, stage_destinations
 
 NODE_FILES = dict(membership='02_node_membership.parquet', nodes='02_node_stability.csv',
              edges='02_edge_stability.csv', support='02_edge_support.parquet',
@@ -44,7 +44,7 @@ def artifact_paths(manifest):
     return CURRENT_ARTIFACTS if manifest['schema_version'] == CURRENT_SCHEMA else manifest['relative_paths']
 
 
-def validate_release(path, *, expected_sha=None, baseline_only=False):
+def validate_release(path, *, expected_sha=None, baseline_only=False, figure_directory=None):
     path=Path(path).resolve()
     if path.is_dir(): path=path/MANIFEST
     if expected_sha and digest(path)!=expected_sha:
@@ -67,7 +67,8 @@ def validate_release(path, *, expected_sha=None, baseline_only=False):
             validate_node_inventory(path.parent,manifest['node_release'])
         if reconstruction := manifest.get('reconstruction_v2'):
             validate_reconstruction_release(path.parent,reconstruction,baseline_only=baseline_only,
-                                            require_mask='node_release' in manifest)
+                                            require_mask='node_release' in manifest,
+                                            figure_directory=figure_directory)
         if not baseline_only:
             for role in CRITICAL:
                 safe_artifact(path.parent, CURRENT_ARTIFACTS[role])
@@ -152,7 +153,25 @@ def validate_factorial_inventory(factorial, defining_ids, staged_paths):
             raise ValueError('FACTORIAL_ARTIFACT_SHA_MISMATCH')
 
 
-def validate_reconstruction_release(directory, entry, *, baseline_only=False, require_mask=False):
+def validate_reconstruction_figures(directory, sidecar, *, figure_directory=None):
+    """Validate presentation artifacts in the dedicated figure destination."""
+    hashes = sidecar.get('sha256_by_figure', {})
+    if not isinstance(hashes, dict):
+        raise ValueError('INVALID_GRAPH02_FIGURE_INVENTORY')
+    if not hashes:
+        return
+    directory = Path(directory).resolve()
+    root = (Path(figure_directory) if figure_directory is not None
+            else stage_destinations(directory).get('figures', directory))
+    for name, expected in hashes.items():
+        if Path(name).name != name or Path(name).suffix not in {'.png', '.pdf'}:
+            raise ValueError('INVALID_GRAPH02_FIGURE_PATH')
+        if digest(safe_artifact(root, name)) != expected:
+            raise ValueError('GRAPH02_RECONSTRUCTION_FIGURE_SHA_MISMATCH: ' + name)
+
+
+def validate_reconstruction_release(directory, entry, *, baseline_only=False, require_mask=False,
+                                    figure_directory=None):
     """Validate the additive versioned protocol without refitting Graph02."""
     descriptor = safe_artifact(directory,entry['manifest'])
     if digest(descriptor)!=entry['sha256'] or entry.get('graph03_defining') is not False:
@@ -175,6 +194,8 @@ def validate_reconstruction_release(directory, entry, *, baseline_only=False, re
     for artifact,expected in hashes.items():
         if digest(safe_artifact(directory,artifact))!=expected:
             raise ValueError('GRAPH02_RECONSTRUCTION_ARTIFACT_SHA_MISMATCH: '+artifact)
+    if not baseline_only:
+        validate_reconstruction_figures(directory, sidecar, figure_directory=figure_directory)
 
 
 def validate_node_inventory(directory, descriptor):

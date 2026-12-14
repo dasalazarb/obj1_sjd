@@ -186,12 +186,13 @@ def run_profile(cfg, args):
                     validate_release(existing)
                     manifest = existing
                 else:
-                    from .s02_contracts import safe_artifact
+                    from .s02_contracts import safe_artifact, validate_reconstruction_figures
                     if contents.get('schema_version')!='graph02.reconstruction.v2' or not contents.get('sha256_by_artifact'):
                         raise ValueError('INVALID_GRAPH02_RECONSTRUCTION_DESCRIPTOR')
                     for artifact,expected in contents['sha256_by_artifact'].items():
                         if digest(safe_artifact(destination,artifact))!=expected:
                             raise ValueError('GRAPH02_RECONSTRUCTION_ARTIFACT_SHA_MISMATCH: '+artifact)
+                    validate_reconstruction_figures(destination, contents)
                     manifest = None
                 print(f'Graph02 verified existing release: {descriptor}')
                 return {'run_dir':destination,'manifest':manifest,'execution_status':'VERIFIED_EXISTING'}

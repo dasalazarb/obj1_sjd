@@ -695,3 +695,41 @@ def test_graph03_outcome_nullable_exclusion_masks_fail_closed():
         'ANALYTE_MAPPING_UNVERIFIED', 'INVALID_RESULT',
     ]
     assert result.selected.patient_id.tolist() == ['fixture_0']
+
+def test_reconstruction_split_figure_publication(configuration, monkeypatch, tmp_path):
+    """Exercise the real writer with mirrored table/figure roots, including staging."""
+    from src._internal.studies.graph.stage02.s02_reconstruction_run import ReconstructionStudy
+    from src._internal.studies.graph.stage02.s02_contracts import safe_artifact, validate_reconstruction_figures
+
+    def reconstruction(study, directory, historical, controls, experiments, figures, prefix, grid):
+        study.historical = historical
+        study.preflight()
+        return study.write(directory, figures, prefix)
+
+    def figures(study, folder):
+        paths = [folder / ('02_graph_reconstruction_fixture.' + suffix) for suffix in ('png', 'pdf')]
+        for path in paths:
+            path.write_bytes(b'synthetic figure fixture')
+        return paths
+
+    monkeypatch.setattr(ReconstructionStudy, 'run', reconstruction)
+    monkeypatch.setattr(ReconstructionStudy, 'figures', figures)
+    root = tmp_path / 'outputs/tables/studies/graph/02_graph_representation_sensitivity/reconstruction/clinical/screen/release'
+    result = run02(configuration, root=root)
+    manifest, path = validate_release(result['manifest'])
+    assert path.parent == root
+    sidecar = json.loads((root / manifest['reconstruction_v2']['manifest']).read_text())
+    names = {'02_graph_reconstruction_fixture.png', '02_graph_reconstruction_fixture.pdf'}
+    assert set(sidecar['sha256_by_figure']) == names
+    assert not names.intersection(sidecar['sha256_by_artifact'])
+    assert all('..' not in Path(name).parts for name in sidecar['sha256_by_artifact'])
+    figure_root = pipe.stage_destinations(root)['figures']
+    assert all((figure_root / name).is_file() for name in names)
+    with pytest.raises(ValueError, match='Artifact path must remain inside'):
+        safe_artifact(root, '../outside.csv')
+    with pytest.raises(ValueError, match='INVALID_GRAPH02_FIGURE_PATH'):
+        validate_reconstruction_figures(root, {'sha256_by_figure': {'../outside.png': 'x'}})
+    figure = figure_root / '02_graph_reconstruction_fixture.png'
+    figure.write_bytes(b'tampered')
+    with pytest.raises(ValueError, match='GRAPH02_RECONSTRUCTION_FIGURE_SHA_MISMATCH'):
+        validate_release(path)
