@@ -9,12 +9,14 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from threadpoolctl import threadpool_limits
 
 from .s02_feature_registry import RESERVED
-from .s02_imputation import LowRankImputer, _guard, balanced_accuracy, source_groups
+from .s02_imputation import LowRankImputer, NMFImputer, _guard, balanced_accuracy, source_groups
 from .s02_missingness_registry import NotEstimable, panel_metadata
 
 
-CANDIDATES = ('low_rank_regularized', 'mixed_regularized', 'mice_pmm_regularized')
-BENCHMARKS = ('median_legacy', 'median_mode')
+LOW_RANK = ('nmf_regularized', 'low_rank_regularized')
+CANDIDATES = ('nmf_regularized', 'mixed_regularized', 'mice_pmm_regularized')
+RECONSTRUCTORS = set(CANDIDATES) | set(LOW_RANK)
+BENCHMARKS = ('median_legacy', 'median_mode', 'low_rank_regularized')
 MECHANISMS = ('random_source', 'instrument_block', 'domain_block', 'observed_context', 'simulated_mnar')
 
 
@@ -132,7 +134,7 @@ class CompletionModel:
                 raise NotEstimable('UNVERIFIED_ORDINAL_ORDER')
             if not len(x):
                 reason = 'ALL_MISSING_TRAINING_TARGET'
-            elif method in CANDIDATES and any(c in needed for c in columns):
+            elif method in RECONSTRUCTORS and any(c in needed for c in columns):
                 if not set(columns) <= self.usable_predictors:
                     reason = 'RESERVED_SOURCE_NOT_RECONSTRUCTED'
                 elif unique.sum() < max(minimum, settings['donor_count'] if method=='mice_pmm_regularized' and kind=='continuous' else 0):
@@ -142,7 +144,7 @@ class CompletionModel:
                     reason = 'INSUFFICIENT_CATEGORY_SUPPORT'
                 elif kind == 'continuous' and len(counts) < 2:
                     reason = 'CONSTANT_TARGET_WITH_MISSING_VALUES'
-                elif method == 'low_rank_regularized' and kind != 'continuous':
+                elif method in LOW_RANK and kind != 'continuous':
                     reason = 'LOW_RANK_CONTINUOUS_TARGETS_ONLY'
             scale = np.subtract(*np.percentile(x, [75, 25])) if len(x) else np.nan
             scale = scale if scale > 0 else np.std(x) if len(x) else np.nan
@@ -151,11 +153,13 @@ class CompletionModel:
             self.reasons[columns[0]] = reason
         self.fitted_columns = [c for target in self.targets if len(target.values) and not target.reason
                                for c in target.columns if c in self.usable_predictors]
-        if method == 'low_rank_regularized':
+        if method in LOW_RANK:
             columns = [t.columns[0] for t in self.targets if t.kind == 'continuous' and t.columns[0] in self.usable_predictors
                        and not t.reason and np.isfinite(t.scale) and t.scale > 0]
             try:
-                self.low_rank = LowRankImputer(rank, settings, reference).fit(train[columns], meta.loc[columns])
+                model = (NMFImputer(rank, settings, reference, seed) if method == 'nmf_regularized'
+                         else LowRankImputer(rank, settings, reference))
+                self.low_rank = model.fit(train[columns], meta.loc[columns])
                 self.fitted_columns = columns
             except (NotEstimable, ValueError, np.linalg.LinAlgError) as exc:
                 self.low_rank = None
@@ -275,7 +279,7 @@ class CompletionModel:
     def predict(self, raw, *, seed=None, delta=0., delta_rows=None):
         filled = self.baseline(raw)
         probabilities = {}
-        if self.method == 'low_rank_regularized' and self.low_rank is not None:
+        if self.method in LOW_RANK and self.low_rank is not None:
             columns = self.fitted_columns
             estimable = raw[columns].notna().any(axis=1)
             if estimable.any():
@@ -288,10 +292,10 @@ class CompletionModel:
                 for step in steps:
                     target = step[0]
                     probabilities[target.columns[0]] = self.apply_step(filled, raw, step, rng)
-        if self.method in CANDIDATES:
+        if self.method in RECONSTRUCTORS:
             for target in self.targets:
                 columns = target.columns
-                if self.reasons[columns[0]] or (self.method == 'low_rank_regularized'
+                if self.reasons[columns[0]] or (self.method in LOW_RANK
                                               and (self.low_rank is None or not set(columns).issubset(self.fitted_columns))):
                     filled[columns] = raw[columns]
             # Baseline initialization of a patient with no observed predictors
@@ -318,14 +322,14 @@ def target_needed(raw):
     return set(raw.columns[raw.isna().any()])
 
 
-def tune_rank(train, meta, ids, policy, seed, reference):
+def tune_rank(train, meta, ids, policy, seed, reference, method='nmf_regularized'):
     rows = []
     for repeat in range(policy['tuning_repeats']):
         fold_seed = seed+repeat
         try:
             fit, held = grouped_split(ids, fold_seed)
         except NotEstimable as exc:
-            rows.extend(dict(stage='inner_rank_tuning', candidate=CANDIDATES[0], repeat=repeat, seed=fold_seed,
+            rows.extend(dict(stage='inner_rank_tuning', candidate=method, repeat=repeat, seed=fold_seed,
                              rank=rank, n_predictions=0, n_hidden=0, normalized_mae=np.nan,
                              status='NOT_ESTIMABLE', reason=str(exc)) for rank in policy['candidate_rank'])
             continue
@@ -333,7 +337,7 @@ def tune_rank(train, meta, ids, policy, seed, reference):
         hidden = artificial_mask(test, meta, policy['masking_fraction'][0], 'random_source', fold_seed)
         masked = test.mask(hidden)
         for rank in policy['candidate_rank']:
-            model = CompletionModel(train.iloc[fit], meta, CANDIDATES[0], policy, ids[fit], target_needed(masked), fold_seed, reference, rank)
+            model = CompletionModel(train.iloc[fit], meta, method, policy, ids[fit], target_needed(masked), fold_seed, reference, rank)
             prediction, _ = model.predict(masked)
             errors = []
             n_hidden = 0
@@ -347,7 +351,7 @@ def tune_rank(train, meta, ids, policy, seed, reference):
                 errors.extend((abs(prediction.loc[cells, column]-test.loc[cells, column])/target.scale).tolist())
             enough = n_hidden and len(errors)/n_hidden>=policy['minimum_prediction_coverage']
             reasons = '|'.join(sorted({r for r in model.reasons.values() if r}))
-            rows.append(dict(stage='inner_rank_tuning', candidate=CANDIDATES[0], repeat=repeat, seed=fold_seed,
+            rows.append(dict(stage='inner_rank_tuning', candidate=method, repeat=repeat, seed=fold_seed,
                              rank=rank, n_predictions=len(errors), n_hidden=n_hidden, n_train=len(fit), n_test=len(held),
                              normalized_mae=np.mean(errors) if enough else np.nan,
                              status='COMPLETE' if enough else 'NOT_ESTIMABLE',
@@ -426,8 +430,10 @@ def validation(raw, meta, identities, policy, seed, reference):
                                      n_hidden=0, n_predictions=0, n_train=0, n_test=0, seed=fold_seed))
             continue
         train, test = raw.iloc[fit], raw.iloc[held]
-        rank, tuning = tune_rank(train, meta, identities[fit], policy, fold_seed+1, reference)
-        rows.extend({**row, 'outer_repeat': repeat} for row in tuning)
+        ranks = {}
+        for method in LOW_RANK:
+            ranks[method], tuning = tune_rank(train, meta, identities[fit], policy, fold_seed+1, reference, method)
+            rows.extend({**row, 'outer_repeat': repeat} for row in tuning)
         split_hash = hashlib.sha256(np.asarray(held, dtype=np.int64).tobytes()).hexdigest()
         hidden_scenarios = []
         for mechanism in policy['masking_mechanisms']:
@@ -439,8 +445,8 @@ def validation(raw, meta, identities, policy, seed, reference):
         with threadpool_limits(limits=1):
             models = {
                 method: CompletionModel(train, meta, method, policy, identities[fit], set(train.columns),
-                                        fold_seed, reference, rank)
-                for method in methods if method != CANDIDATES[0] or rank is not None
+                                        fold_seed, reference, ranks.get(method))
+                for method in methods if method not in LOW_RANK or ranks[method] is not None
             }
         for mechanism, fraction, hidden in hidden_scenarios:
             masked = test.mask(hidden)
@@ -470,7 +476,7 @@ def validation(raw, meta, identities, policy, seed, reference):
                     hidden_n += numbers['n_hidden']
                     predicted_n += numbers['n_predictions']
                     critical_failure |= numbers.get('n_illegal_predictions', 0)>0
-                    rows.append(dict(**common_fields, stage='outer_evaluation', candidate=method, rank=rank if method==CANDIDATES[0] else None,
+                    rows.append(dict(**common_fields, stage='outer_evaluation', candidate=method, rank=ranks.get(method),
                                      source_column=target.source, target_column=column, variable_type=target.kind, domain=domain, family=family,
                                      status='COMPLETE' if numbers['n_predictions'] else 'NOT_ESTIMABLE',
                                      reason=reason or ('' if numbers['n_predictions'] else 'NO_PREDICTIONS'), **numbers))
@@ -547,8 +553,8 @@ def complete_panel(raw, reasons, meta, identities, method, policy, seed, referen
     if not needed:
         return raw.copy(), []
     rank, tuning = (None, [])
-    if method==CANDIDATES[0]:
-        rank, tuning = tune_rank(raw, meta, identities, policy, seed, reference)
+    if method in LOW_RANK:
+        rank, tuning = tune_rank(raw, meta, identities, policy, seed, reference, method)
         if rank is None:
             exc = NotEstimable('NO_RANK_VALIDATED_IN_REFIT')
             exc.tuning = tuning

@@ -61,11 +61,13 @@ def coverage_audit(space,mapped,config,eps,*,lens=None,distance=None):
             elif i not in emitted_union: counts[i,2]+=1
             if any(i in group and len(group)<int(settings['minimum_node_support']) for group in emitted): counts[i,3]+=1
             counts[i,4]=max(counts[i,4],int(np.sum(d[i,ids]<=eps)))
+    mapped.update(cubes={}, actual_lens=projection, actual_distance=d, mapper_settings=settings.copy(), epsilon=eps)
     for center in cover.centers_:
         cube=cover.transform_single(indexed,center)
         if not len(cube): continue
         ids=cube[:,0].astype(int)
         radius=np.asarray(cover.radius_)
+        mapped['cubes'][f"cube{len(mapped['cubes'])}"] = dict(indices=set(ids),low=center-radius,high=center+radius)
         delta=np.abs(projection[ids]-center)
         margin=np.min(np.divide(radius-delta,radius,out=np.full_like(delta,np.inf),where=radius>0),axis=1)
         border[ids]=np.minimum(border[ids],margin)

@@ -1,7 +1,7 @@
 # Graph 01, 02 y 03
 
-Graph02 descubre y evalúa topología basal. Graph03 caracteriza las comunidades
-publicadas por Graph02 mediante perfiles descriptivos N1/N2 y controles de calidad.
+Graph02 descubre y evalúa topología basal. Graph03 caracteriza nodos, aristas, pacientes y comunidades históricas
+publicados por Graph02 mediante perfiles descriptivos N1/N2 y controles de calidad.
 Los resultados son **exploratorios**. Las fases 03c–03g están
 [archivadas](../../../old/graph03_n3/README.md).
 
@@ -40,10 +40,10 @@ visita clínica. La preparación guarda la cohorte completa en la auditoría y
 entrega a los modelos las filas elegibles sin imputar.
 
 Graph01 usa I0 (mediana o moda). Graph02 usa el presupuesto Full por defecto
-y conserva el panel común y el nativo para R0–R4. I1–I5 envían los residuos
+y conserva el panel común y el nativo para R0–R4. I1, I3, I4 e I5 envían los residuos
 imputables al bootstrap bayesiano aproximado marginal (ABB) tras una ejecución
 válida. I6 aplica ABB directamente. I5 requiere R y missMDA para R0, R1 y R4.
-Graph03 lee el release I0/R0 congelado y usa la fecha del episodio seleccionado
+Graph03 lee todos los escenarios Mapper válidos del release congelado y usa la fecha del episodio seleccionado
 para medir el seguimiento.
 
 ```bash
@@ -57,6 +57,73 @@ Revisa `02_baseline_selection.csv`, `02_graph_baseline_raw.csv`,
 `02_imputation_diagnostics.csv`, `02_imputation_benchmark.csv` y
 `02_graph_release_manifest.json` en el directorio de Graph02. Los artefactos con
 identificadores o mediciones clínicas se conservan en el entorno autorizado.
+
+## Estabilidad de nodos y soporte de aristas
+
+El contrato adicional `node_release` del manifiesto identifica cada escenario
+por su `experiment_id` y conserva `primary_reference_id=R0` para comunidades.
+La comparación metodológica usa el primer draw del panel común, con los mismos
+IDs y semillas de remuestreo en todos los métodos. Full exige el presupuesto
+final de ambas modalidades. El panel nativo, las perturbaciones de Mapper,
+las máscaras, las fusiones y los draws adicionales conservan su papel descriptivo.
+Los enlaces a experimentos idénticos no generan escenarios duplicados. Los
+controles permutados y los grafos kNN quedan fuera de la caracterización.
+Los escenarios sin refits publican denominador cero y soporte insuficiente.
+
+I2 usa NMF regularizada en fuentes continuas. El mínimo y rango de cada columna
+se aprenden en entrenamiento. La pérdida cuadrática en celdas observadas usa
+pesos fijos por constructo, subdominio y dominio, y penaliza ambos factores.
+Se elige el rango dentro del entrenamiento. De las inicializaciones convergentes
+se conserva la de menor pérdida penalizada. La proyección NNLS fija H y se
+abstiene ante evidencia insuficiente o valores por debajo del mínimo aprendido.
+Los límites del catálogo se aplican solo a reconstrucciones y se auditan.
+Las variables discretas mantienen donantes tipados. `SVD_BENCHMARK` y
+`low_rank_regularized` identifican los contrastes históricos. Los errores
+y coberturas por máscara y tipo están en `02_imputation_benchmark.csv`.
+Las máscaras simuladas no identifican el mecanismo clínico de ausencia.
+
+Cada nodo se compara con el mejor candidato por Jaccard sobre pacientes únicos
+muestreados, con desempate por nombre local y asignación húngara secundaria.
+Se guardan los fallos evaluables con Jaccard cero. Cada arista requiere un par
+distinto de extremos recuperados, elegido antes de consultar el nerve. La tasa
+conjunta usa ambos extremos evaluables. La conectividad usa ambos recuperados
+y distintos. La fidelidad del soporte requiere un soporte original muestreado.
+Wilson describe la frecuencia de remuestreo. El umbral técnico de estabilidad
+se aplica por modalidad. La robustez exige ambas. Los valores de tres inicios
+NMF en Full y veinte réplicas evaluables son parámetros técnicos propuestos
+para revisión antes del Full clínico. Ningún escenario se aprueba automáticamente.
+
+Las tablas privadas `02_node_membership.parquet` (incluye el indicador
+`retained`), `02_node_stability.csv`, `02_edge_stability.csv`,
+`02_edge_support.parquet`, `02_patient_topology.parquet`,
+`02_node_resampling_audit.parquet` y `02_method_comparison.csv` comparten
+`scenario_id`. El diagnóstico del vecino sin edge usa el mínimo de las
+distancias reales entre miembros. El archivo `02_graph_frozen_geometry.parquet`
+guarda lente, distancia, orden de pacientes, enlaces emitidos y parámetros de
+Mapper. Para S3 se comprueba la proyección de la matriz codificada completa
+en todas las componentes con tolerancias absoluta 1e-8 y relativa 1e-7.
+Las otras rutas declaran sus límites de proyección. Graph04 queda deshabilitado.
+
+Graph03 valida el inventario y los conjuntos de pacientes antes de describir
+todos los escenarios congelados. `NO_STABLE_REFERENCE` y `PENDING_REVIEW`
+permiten descripción. Los CSV `03_node_clinical_profiles`,
+`03_patient_topology_profiles`, `03_edge_clinical_profiles` y
+`03_edge_clinical_contrasts` distinguen episodio seleccionado y ventana
+verificada. Solo se usan valores observados. La comparación local usa
+A exclusivo, intersección y B exclusivo. Los grupos son disjuntos dentro de
+cada arista. N1 incluye el linaje compartido y N2 es descriptivo.
+La comparación entre escenarios alinea con I0 de la misma representación
+y panel cuando existe, y con R0 histórico en los demás casos.
+
+El atlas `02_graph_mapper_atlas.pdf` muestra todos los escenarios en el espacio
+de la lente y su primera página está disponible también en PNG.
+Los informes `02_graph_node_stability.html` y `03_graph_node_edge_characterization.html`
+en `outputs/reports/studies/graph/<etapa>/` usan Plotly local, alias de paciente
+y episodio, y una vista abreviada de los perfiles con supresión de celdas.
+Las tablas individuales y los HTML son exclusivamente de uso local autorizado.
+Los directorios personalizados conservan la publicación plana de los tests.
+Para las verificaciones focalizadas se puede ejecutar
+`python -m pytest -q tests/test_graph_node_edge_stability.py tests/test_graph02_reconstruction_v2.py tests/test_graph_pipeline.py`.
 
 ## Graph03 sobre el release congelado en HPC
 
@@ -340,7 +407,7 @@ Ver [inventario y límites de implementación](graph02_03_implementation.md).
 
 ## Sensibilidad transversal histórica a datos faltantes (Graph02)
 
-El comando sin flags ejecuta además `R0-I`, `R0-D`, `R0-M`, `R2-I`, `R2-D` y
+Las variantes históricas incluyen `R0-I`, `R0-D`, `R0-M`, `R2-I`, `R2-D` y
 `R2-M`, definidos en [configs/missingness_methods_02.yaml](../../../src/studies/graph/configs/missingness_methods_02.yaml).
 Son sensibilidades no definitorias: mantienen las fuentes y pacientes de su
 referencia. R0/S3 y R2 conservan sus cálculos, presupuestos de 200 submuestras y
@@ -354,7 +421,7 @@ selección, ponderación y geometría; ese contraste no aísla missingness.
 | `-D` | Diferencias robustas de resultados compartidos, una contribución por fuente/constructo, ponderación jerárquica | Mínimo dos familias/dominios y 40% de peso compartido; matrices incompletas quedan `NOT_ESTIMABLE`, conservando NA y su auditoría; nunca se rellenan pares |
 | `-M` | Distancia clínica más desacuerdo de estados de disponibilidad del propio panel | Peso principal 0.25, contrastes 0.10 y 0.50. Peso cero conserva exactamente el objeto de referencia. M1 histórico no es un alias |
 
-La reconstrucción minimiza residuo cuadrático observado ponderado con penalización
+El benchmark histórico con SVD minimiza residuo cuadrático observado ponderado con penalización
 nuclear y rango máximo preespecificado. Inicializa con medianas del entrenamiento,
 ajusta normalizaciones singulares sólo en ese entrenamiento y las congela durante
 la reconstrucción. Alterna SVD con contracción fija del 10% del primer singular

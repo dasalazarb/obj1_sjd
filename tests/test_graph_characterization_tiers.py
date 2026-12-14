@@ -74,6 +74,8 @@ def test_typed_lineage_real_assay_variants_components_cycles_and_generic_groups(
 
 def test_composite_pop_does_not_join_its_independent_inputs():
     cfg,baseline,membership,meta,features=fixture()
+    # Exercise the historical gate explicitly. The current clinical policy has no N3 anchors.
+    cfg['anchors'].append(dict(source_column='esspri__total',type='numeric',unit='synthetic_units'))
     features=features.assign(source_column='essdai__total',feature='essdai__total')
     roles=feature_roles(features,baseline,cfg,['R0']).set_index('source_column')
     assert roles.loc['pop__status','tier']=='N2_RELATED'
@@ -133,6 +135,8 @@ def test_partial_review_never_grants_independence(missing):
 
 def test_absent_all_missing_adjustments_and_representation_specific_reviews():
     cfg,baseline,membership,meta,features=fixture()
+    # Exercise the historical gate explicitly. The current clinical policy has no N3 anchors.
+    cfg['anchors'].append(dict(source_column='esspri__total',type='numeric',unit='synthetic_units'))
     baseline['demo__sex']='female';baseline['independent']=np.nan
     approve_synthetic(cfg,'independent');approve_synthetic(cfg,'esspri__total','R0')
     features=pd.concat([features,pd.DataFrame([dict(representation_id='R0',source_column='demo__sex',feature='sex=F',included=True)])])

@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 from src.studies.graph._baseline_preparation import INDEX_DATE, KEYS, _date_source, _flag
 from src.studies.graph._pipeline import digest
 from ..stage02.s02_contracts import MANIFEST as COMPANION, safe_artifact
-from .s03_profiles import numeric
+from .s03_profiles import ENDPOINT_RANGES, numeric
 
 # Share the read-only Graph02 audit definitions for this exact Screen release.
 # Neither this module nor the CLI invokes its replay or sensitivity runner.
@@ -22,10 +22,6 @@ EXPECTED_COMMUNITIES = dict(zip((f'C{i}' for i in range(6)), _frozen.COMMUNITY_S
 EXPECTED_CONTRASTS = {
     'principal': (71, 88), 'covered': (71, 60), 'hard': (46, 63),
     'support70': (40, 67), 'support80': (34, 54), 'C2_secondary': (29, 130),
-}
-ENDPOINT_RANGES = {
-    'essdai__total': 123, 'esspri__total': 10,
-    'esspri__dryness': 10, 'esspri__fatigue': 10, 'esspri__pain': 10,
 }
 ENDPOINTS = ('essdai__total', 'esspri__total')
 

@@ -7,6 +7,8 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.linear_model import LogisticRegression, Ridge
 
+from .s02_nmf import MaskedNMF
+from .s02_missingness_registry import NotEstimable as FactorFailure
 from .s02_reconstruction_data import NotEstimable, child_seed
 
 from src.studies.graph._baseline_preparation import DISCRETE
@@ -24,6 +26,7 @@ class Reconstruction:
     imputed_mask: pd.DataFrame
     diagnostics: list
     provenance: pd.DataFrame | None = None
+    state: dict | None = None
 
 
 def scales(x):
@@ -68,6 +71,9 @@ def finish_completion(bundle, completed, train, eligible, *, method, seed, diagn
     for feature, meta in bundle.metadata.iterrows():
         pool = train.values.loc[donors_observed[feature], feature]
         targets = eligible[feature] & ~observed[feature] & completed[feature].isna()
+        if method == 'I2':
+            # Never hide a failed continuous projection behind a marginal draw.
+            targets &= observed.any(axis=1) & (meta.kind != 'continuous')
         if method!='I0' and not pool.empty and targets.any():
             rng = np.random.default_rng(child_seed(seed, 'abb', feature))
             bootstrap = rng.choice(pool.to_numpy(), size=len(pool), replace=True)
@@ -133,8 +139,9 @@ def pairwise_gower(left, right, meta, *, weights=None, spans=None, comparable=No
 class TypedImputer:
     """Fit once per training set and draw, then reconstruct aligned visible targets."""
 
-    def __init__(self, method, settings, seed):
-        if method not in COMMON_METHODS:
+    def __init__(self, method, settings, seed, groups=None):
+        self.groups = groups
+        if method not in (*COMMON_METHODS, 'SVD_BENCHMARK'):
             raise ValueError('UNKNOWN_COMMON_IMPUTER')
         self.method = method
         self.settings = settings
@@ -163,10 +170,10 @@ class TypedImputer:
             self.diagnostics.append(dict(feature=feature, event='support', reason=reason, **row.to_dict()))
         if self.method in {'I1', 'I3'}:
             self._fit_chain()
-        elif self.method=='I2':
+        elif self.method in ('I2', 'SVD_BENCHMARK'):
             self._fit_low_rank()
         self.diagnostics.append(dict(event='fit', seconds=monotonic()-started, seed=self.seed,
-                                     variant='I2_NUMERIC_PLUS_ABB' if self.method=='I2' else self.method,
+                                     variant='nmf_regularized' if self.method=='I2' else self.method,
                                      variation={'I0':'deterministic','I1':'likelihood_bootstrap_PMM_ABB',
                                                 'I2':'residual_ABB','I3':'forest_bootstrap_ABB',
                                                 'I4':'residual_ABB','I6':'ABB'}.get(self.method)))
@@ -323,6 +330,23 @@ class TypedImputer:
         return rows
 
     def _low_rank(self, raw, rank, shrink):
+        if self.method == 'I2':
+            meta = self.train.metadata.loc[raw.columns]
+            weights = family_weights(meta)
+            if {'domain','subdomain','construct'} <= set(meta):
+                fields = ['domain','subdomain','construct']
+                constructs = meta.groupby(fields[:2],dropna=False).construct.transform('nunique')
+                subdomains = meta.groupby('domain',dropna=False).subdomain.transform('nunique')
+                sizes = meta.groupby(fields,dropna=False).domain.transform('size')
+                weights = (1/(sizes*constructs*subdomains)).to_dict()
+            model = MaskedNMF(rank, self.settings, self.seed)
+            try:
+                model.fit(raw, [weights[c] for c in raw])
+            except FactorFailure as exc:
+                raise NotEstimable(str(exc)) from exc
+            scale = raw.apply(lambda col: scales(col.dropna()))
+            return model.minimums, scale, model, dict(rank=rank, estimator='nmf_regularized',
+                converged=True, **model.diagnostics)
         center = raw.median()
         scale = raw.apply(lambda col: scales(col.dropna()))
         z = ((raw-center)/scale).to_numpy(float)
@@ -348,8 +372,10 @@ class TypedImputer:
 
     def _fit_low_rank(self):
         names = [c for c, row in self.train.metadata.iterrows()
-                 if row.kind in REGRESSION_KINDS and not self.reasons[c] and len(self.levels[c])>1]
+                 if (row.kind == 'continuous' or self.method == 'SVD_BENCHMARK' and row.kind in REGRESSION_KINDS) and not self.reasons[c] and len(self.levels[c])>1]
         raw = self.train.values[names]
+        if self.method=='I2':
+            raw = raw.where(self.train.eligible(self.settings['allow_unknown'])[names])
         self.low_rank = None
         limit = min(raw.shape)-1
         if limit<1:
@@ -357,7 +383,9 @@ class TypedImputer:
             return
         rng = np.random.default_rng(child_seed(self.seed, 'inner_tuning'))
         folds = []
-        for rows in np.array_split(rng.permutation(len(raw)), self.settings['inner_folds']):
+        groups = np.asarray(self.groups if self.groups is not None else raw.index)
+        for held in np.array_split(rng.permutation(pd.unique(groups)), self.settings['inner_folds']):
+            rows = np.flatnonzero(np.isin(groups, held))
             if len(rows)==0:
                 continue
             test = raw.iloc[rows]
@@ -368,7 +396,7 @@ class TypedImputer:
             folds.append((adjustment, test, mask))
         chosen = None
         for rank in sorted({min(limit, val) for val in self.settings['low_rank_ranks']}):
-            for shrink in self.settings['low_rank_shrinkage']:
+            for shrink in ([self.settings['nmf_penalty']] if self.method=='I2' else self.settings['low_rank_shrinkage']):
                 scores = []
                 for adjustment, test, mask in folds:
                     if rank>=min(adjustment.shape):
@@ -400,6 +428,8 @@ class TypedImputer:
 
     def _project(self, raw, model):
         center, scale, loadings, _ = model
+        if isinstance(loadings, MaskedNMF):
+            return loadings.predict(raw)
         z = ((raw[center.index]-center)/scale).to_numpy(float)
         estimate = np.full_like(z, np.nan)
         penalty = self.settings['ridge']*np.eye(loadings.shape[1])
@@ -472,16 +502,34 @@ class TypedImputer:
         elif self.method=='I0':
             completed = raw.fillna({name:value for name,value in self.marginals.items()
                                     if value is not None}).where(eligible | bundle.observed)
-        elif self.method=='I2' and self.low_rank is not None:
-            estimate = self._project(raw, self.low_rank)
+        elif self.method in ('I2','SVD_BENCHMARK') and self.low_rank is not None:
+            projection = raw.where(eligible) if self.method=='I2' else raw
+            estimate = self._project(projection, self.low_rank)
+            if self.method=='I2':
+                self.diagnostics = [entry for entry in self.diagnostics if entry['event'] not in ('projection','clinical_bound')]
+                self.diagnostics.append(dict(event='projection', **self.low_rank[2].diagnostics))
             for feature in estimate:
                 rows = eligible[feature] & raw[feature].isna()
                 values = estimate.loc[rows, feature].to_numpy()
                 if bundle.metadata.at[feature,'kind'] in DISCRETE:
                     values = project_to_support(values, self.levels[feature])
+                if self.method=='I2':
+                    limits = self.train.metadata.loc[feature]
+                    lower,upper = limits.get('valid_lower'),limits.get('valid_upper')
+                    bounded = np.clip(values,lower if pd.notna(lower) else -np.inf,
+                                      upper if pd.notna(upper) else np.inf)
+                    adjusted = int(np.sum(np.isfinite(values) & (bounded!=values)))
+                    if adjusted:
+                        self.diagnostics.append(dict(event='clinical_bound',feature=feature,n_adjusted=adjusted))
+                    values = bounded
                 completed.loc[rows,feature] = values
-        return finish_completion(bundle, completed, self.train, eligible, method=self.method,
+        result = finish_completion(bundle, completed, self.train, eligible, method=self.method,
             seed=child_seed(self.seed, 'completion', draw), diagnostics=self.diagnostics)
+        if self.method=='I2' and self.low_rank is not None:
+            result.state = self.low_rank[2].state()
+        if self.method=='I0':
+            result.state = dict(estimator='median_mode', marginals=self.marginals)
+        return result
 
 
 def validate_completion(bundle, completed, eligible):

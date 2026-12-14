@@ -11,3 +11,4 @@ matplotlib>=3.7
 PyYAML>=6
 pydantic>=2,<3
 pytest>=7
+plotly>=5

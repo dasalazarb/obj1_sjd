@@ -4,10 +4,11 @@ from pathlib import Path
 from os.path import relpath
 import json
 import pandas as pd
-from src.studies.graph._pipeline import (digest,load_pipeline,output_root,scoped_output,output_lock,stage_destinations,stage_outputs,
+from src.studies.graph._pipeline import (monitor_graph, digest,load_pipeline,output_root,scoped_output,output_lock,stage_destinations,reporting_destinations,stage_outputs,
                          staged_artifact_paths,save_table,write_json,base_parser)
 from src.studies.graph._baseline_preparation import BASELINE_DEFINITION, FORBIDDEN
 from ..stage02.s02_contracts import CURRENT_SCHEMA as GRAPH02_SCHEMA, MANIFEST
+from .s03_topology import FILES, characterize, clinical_snapshot
 from .s03_release_reader import RESULTS, RESULTS_SCHEMA, read_release
 from .s03_n3_validation import run_n3_validation,n3_validation_qc,enforce_n3_review_gates
 from .s03_construct_validation import feature_roles,assert_independent,anchor_lineage_audit
@@ -28,6 +29,7 @@ from .s03_uncertainty import discovery_sensitivity
 from .s03_method_context import method_context,missingness_interpretation,representation_evidence
 
 
+@monitor_graph('03')
 def run(cfg, *, graph02_release=None, root=None, preflight_only=False):
     release = Path(graph02_release).resolve() if graph02_release else output_root(cfg, '02') / MANIFEST
     release_dir = release if release.is_dir() else release.parent
@@ -37,7 +39,7 @@ def run(cfg, *, graph02_release=None, root=None, preflight_only=False):
             if parent.name == 'tables' and parent.parent.name == 'outputs':
                 root = parent.with_name('qc') / root.relative_to(parent)
                 break
-    destinations = stage_destinations(root, include_figures=not preflight_only)
+    destinations = reporting_destinations(root, not preflight_only)
     if any(path.is_relative_to(source) or source.is_relative_to(path)
            for path in destinations.values() for source in stage_destinations(release_dir).values()):
         raise ValueError('Graph03 destination overlaps Graph02')
@@ -46,17 +48,17 @@ def run(cfg, *, graph02_release=None, root=None, preflight_only=False):
         if release_dir.is_dir():
             stack.enter_context(output_lock(release_dir, shared=True))
         staging = stack.enter_context(stage_outputs(
-            destinations, lambda _, name: name.startswith('03_graph_'),
+            destinations, lambda _, name: name.startswith('03_graph_') or name in FILES.values(),
             failure=('stage', '03_graph_failure.json'), completion=root / RESULTS, diagnostic=preflight_only,
             obsolete_dirs=('figures', 'logs')))
         status = _execute(cfg, release, staging['stage'], preflight_only, graph02_release is not None,
-                          staging.get('figures', staging['stage']), figure_prefix)
+                          staging.get('figures', staging['stage']), figure_prefix, staging)
     summary = None if preflight_only else root / RESULTS
     print(f'Graph03 {status}; results: {root}')
     return {'run_dir': root, 'manifest': summary, 'execution_status': status}
 
 
-def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir, figure_prefix):
+def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir, figure_prefix, staging):
     require_policy(cfg)
     require_policy(cfg['validation'])
     validate_figure_policy(cfg['validation'])
@@ -118,6 +120,8 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
                                  validate='one_to_one',suffixes=('','_effective'))
         if not matched.clinical_anchor_date.map(calendar_day).eq(matched.clinical_anchor_date_effective.map(calendar_day)).all():
             raise ValueError('GRAPH02_EFFECTIVE_SELECTED_EPISODE_MISMATCH')
+        if 'topology' in frames:
+            frames['clinical_snapshot'] = clinical_snapshot(master,baseline,validation)
         master = master.drop(columns=[name for name in master if FORBIDDEN.search(name)])
     elif manifest['schema_version'] == GRAPH02_SCHEMA:
         keys = ['patient_id', 'clinical_episode_id']
@@ -258,10 +262,17 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
         item['artifacts'] = {ext: (figure_prefix / name).as_posix() for ext, name in item['artifacts'].items()}
     write_json(run_dir/'03_graph_figure_qc.json',presentation_qc)
     if presentation_qc['status']=='FAILED': raise ValueError('GRAPH03_FIGURE_QC_FAILED')
+    topology_summary = None
+    if 'topology' in frames:
+        from ..stage02.s02_node_report import report
+        descriptor = manifest['node_release']
+        previews,plot_rows = characterize(run_dir,frames,selected,validation,descriptor,
+            cfg['experiments']['match_jaccard'],minimum_cell)
+        topology_summary = report('03',staging,frames['topology'],descriptor,previews,plot_rows,baseline)
     (figure_dir/'03_graph_figures_README.md').write_text('Aggregate internal figures and source CSVs. Publication review is required; no automatic public export. Small cells are suppressed using the configured publication minimum.\n')
     limited=any(row['status'] not in {'COMPLETE','DESCRIPTIVE'} for row in statuses) or presentation_qc['status']!='PASS' or 'graph02_last_attempt_status' in input_qc or window_qc['status'] != 'PASS'
     status='COMPLETE_WITH_LIMITATIONS' if limited else 'COMPLETE'
-    (run_dir/'03_graph_results_summary.md').write_text(f'# Graph03 exploratory N1/N2 characterization\n\nEXPLORATORY: no confirmatory clinical or predictive claims.\n\nGraph02 input: {path.parent.name}.\n\nPatients: {len(baseline)}; execution: {status}. Raw observed baseline values only; no imputation or discovery refit.\n\nCommunity and time effects are conditional on estimated frozen labels; intervals do not incorporate discovery uncertainty. See validation status for every unavailable or circular hypothesis.\n\nR0 is the frozen primary reference; R2 clinical comparison retains the release mapping and evidence status; other eligible representations are technical comparators.\n\n'
+    (run_dir/'03_graph_results_summary.md').write_text(f'# Graph03 exploratory N1/N2 characterization\n\nEXPLORATORY: no confirmatory clinical or predictive claims.\n\nGraph02 input: {path.parent.name}.\n\nPatients: {len(baseline)}; execution: {status}. Raw observed baseline values only; no imputation or discovery refit.\n\nCommunity and time effects are conditional on estimated frozen labels; intervals do not incorporate discovery uncertainty. See validation status for every unavailable or circular hypothesis.\n\nR0 is the historical community reference; R2 clinical comparison retains the release mapping and evidence status; other eligible representations are technical comparators.\n\n'
         + evidence[['representation_id','analysis_role','clinical_mapping_status','evidence_level','limitation_reason']].to_csv(index=False)
         + '\nFrozen method status inventory:\n'
         + context.loc[context.source_table.isin(['method_registry','unavailable'])].reindex(columns=['experiment_id','status','method_reason','n_patients','n_common']).to_csv(index=False)
@@ -294,14 +305,20 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
         if compare_populations:
             stream.write('\nPop counts below separate classified, Unclassified, missing and invalid labels in each universe. Community absence is a separate quantity. First-followup transitions count patients once; all-followup cell patient counts are nonadditive.\n\n')
             stream.write(pop_denominators.to_csv(index=False))
+    if topology_summary:
+        with (run_dir/'03_graph_results_summary.md').open('a') as stream:
+            stream.write(f"\n## Mapper nodes and edges\n\n{topology_summary['scenarios']} verified scenarios. "
+                         f"Node reference {topology_summary['reference_status']}. Local shared and exclusive "
+                         "groups are disjoint within each edge only. Clinical values are observed. "
+                         "Window measurements can postdate graph construction. No edge-level inference.\n")
     with (run_dir/'03_graph_events.jsonl').open('w') as stream:
         for row in statuses: stream.write(json.dumps({**provenance,**row},default=str)+'\n')
     inventory=[dict(artifact=artifact,
-        contains_patient_identifiers=False,privacy_class='INTERNAL_RESTRICTED',shareable_export_allowed=False,
+        contains_patient_identifiers=artifact.endswith(('.parquet','.html')),privacy_class='INTERNAL_RESTRICTED',shareable_export_allowed=False,
         publication_review_required=True,minimum_publication_cell=minimum_cell)
         for artifact in staged_artifact_paths(run_dir, figure_dir, figure_prefix)]
     save_table(run_dir/'03_graph_artifact_inventory.csv',pd.DataFrame(inventory))
-    summary={**provenance,'schema_version':RESULTS_SCHEMA,'execution_status':status,
+    summary={**provenance,'node_characterization':topology_summary,'schema_version':RESULTS_SCHEMA,'execution_status':status,
         'n3_inference_status':'ARCHIVED',
         'n3_validation':{key:n3_qc[key] for key in ['schema_version','status','phase_a_status','phase_b_status',
             'n_inventory_rows','source_counts_by_representation','n_candidates_for_review','n_reviewed_independent_sources',
@@ -331,7 +348,7 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
         'confirmatory_validation':False,'external_prediction_validated':False,'causal_or_latent_progression_claims':False,
         'privacy_class':'INTERNAL_RESTRICTED','shareable_export_allowed':False,
         'inferential_scope':'exploratory_conditional_on_frozen_labels'}
-    summary['sha256_by_artifact'] = {file.name: digest(file) for file in sorted(run_dir.glob('03_graph_*')) if file.is_file()}
+    summary['sha256_by_artifact'] = {file.name: digest(file) for file in sorted(run_dir.iterdir()) if file.is_file() and (file.name.startswith('03_graph_') or file.name in FILES.values())}
     write_json(run_dir / RESULTS, summary)
     return status
 

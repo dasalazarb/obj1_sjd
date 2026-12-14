@@ -7,6 +7,12 @@ from .s03_statistics import bh_qvalues, cliffs_delta, odds_ratio_2x2
 from .s03_release_reader import hard_members
 
 
+ENDPOINT_RANGES = {
+    'essdai__total': 123, 'esspri__total': 10,
+    'esspri__dryness': 10, 'esspri__fatigue': 10, 'esspri__pain': 10,
+}
+
+
 def observed_values(series):
     tokens=series.astype('string').str.strip().str.lower()
     unknown=tokens.isin(['unknown','not tested','not_tested','not reported','indeterminate',

@@ -172,12 +172,13 @@ def typed_panel(values, registry, baseline, columns, evidence=None):
         typed[source] = pd.Series(numeric.array, index=index)
         metadata.append(dict(feature=source, kind=kind, levels=levels, encoded=names, encoding=encoding,
                              family=feature.technical_family, domain=feature.clinical_domain,
-                             role=feature.role, units=feature.unit,
+                             role=feature.role, units=feature.unit, valid_lower=feature.get('valid_lower'),
+                             valid_upper=feature.get('valid_upper'),
                              construct=feature.get('derivation_group', source),
                              subdomain=feature.get('subdomain', feature.clinical_domain)))
     frame = pd.DataFrame(typed, index=index)
     meta = pd.DataFrame(metadata, columns=['feature', 'kind', 'levels', 'encoded', 'encoding',
-                                           'family', 'domain', 'role', 'units', 'construct', 'subdomain']).set_index('feature')
+                                           'family', 'domain', 'role', 'units', 'construct', 'subdomain', 'valid_lower', 'valid_upper']).set_index('feature')
     if evidence is None:
         return make_bundle(frame, meta)
     return make_bundle(frame, meta, **{name: matrix.loc[index, frame.columns] for name, matrix in evidence.items()})
