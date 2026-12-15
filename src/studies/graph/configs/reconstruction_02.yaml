@@ -15,6 +15,7 @@ imputation:
   max_predictors: 15
   pmm_donors: 5
   nmf_starts: 3
+  nmf_diagnostic_iterations: [100, 300, 500]
   nmf_min_observed: 1
   nmf_penalty: 0.10
   low_rank_ranks: [2, 3, 5, 8]
@@ -62,6 +63,7 @@ profiles:
     low_rank_shrinkage: [0.10]
     low_rank_iterations: 50
     nmf_starts: 2
+    nmf_diagnostic_iterations: [50, 100]
     min_observations: 6
     min_class: 2
     outer_folds: 2

@@ -1,4 +1,6 @@
 """Regularized NMF on observed continuous cells, with inductive NNLS scoring."""
+from time import monotonic
+
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize, nnls
@@ -32,6 +34,8 @@ class MaskedNMF:
         if min(self.penalty, self.starts, self.minimum, *self.options.values()) <= 0:
             raise ValueError('INVALID_NMF_SETTINGS')
         self.diagnostics = dict(convergence_status='NOT_STARTED', iterations_run=0)
+        self.audit_starts = settings.get('nmf_diagnostic_audit', False)
+        self.start_diagnostics = []
 
     def fit(self, raw, weights):
         x = raw.to_numpy(dtype=float, na_value=np.nan)
@@ -56,11 +60,20 @@ class MaskedNMF:
         with threadpool_limits(limits=1):
             for start in range(self.starts):
                 initial = rng.uniform(.05, 1, size=(n+p)*self.rank) / np.sqrt(self.rank)
+                started = monotonic()
                 result = minimize(objective, initial, args=(z, mask, self.weights, self.rank, self.penalty),
                                   method='L-BFGS-B', jac=True, bounds=[(0, None)]*len(initial),
                                   options=self.options)
                 self.diagnostics.update(iterations_run=result.nit, convergence_status='NMF_NONCONVERGENCE')
-                if result.success and np.isfinite(result.fun) and result.x.any():
+                converged = bool(result.success and np.isfinite(result.fun) and result.x.any())
+                if self.audit_starts:
+                    self.start_diagnostics.append(dict(event='nmf_start', nmf_start=start,
+                        rank=self.rank, fit_seed=self.seed, max_iterations=self.options['maxiter'],
+                        iterations_run=int(result.nit), optimizer_status=int(result.status),
+                        convergence_status='CONVERGED' if converged else 'NMF_NONCONVERGENCE',
+                        optimizer_message=str(result.message), objective_value=float(result.fun),
+                        seconds=monotonic()-started))
+                if converged:
                     losses.append(result.fun)
                     if best is None or result.fun < best.fun:
                         best, selected = result, start

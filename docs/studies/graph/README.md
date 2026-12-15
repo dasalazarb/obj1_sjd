@@ -610,3 +610,42 @@ Each enrollment record must link to the selected clinical baseline episode
 through both keys. A patient can have separate verified enrollment rows for
 both target protocols. Their earliest verified date supplies the year when
 both dates are resolved. External use requires institutional disclosure review.
+
+
+### Diagnóstico focalizado antes de Full
+
+El entry point de Graph02 admite `--profile screen --stage diagnostics` (datos
+clínicos canónicos) y `--profile smoke --synthetic --stage diagnostics` (fixture).
+No ejecuta Mapper, refits topológicos ni Graph03. Las salidas usan el mismo
+contrato de tablas y descriptor de reconstrucción, en el directorio
+`reconstruction/clinical/screen/diagnostics/` (o
+`reconstruction/synthetic/smoke/diagnostics/`) del stage Graph02. No modifica
+los releases Screen/Full ni autoriza una referencia.
+
+* NMF: presupuestos de 100, 300 y 500 iteraciones, con las tres inicializaciones
+  existentes, las mismas particiones, semillas y máscaras. Smoke usa 50 y 100
+  iteraciones y dos inicializaciones. Los eventos nmf_start, nmf_fit_attempt,
+  nmf_inner_projection y projection permiten distinguir convergencia interna,
+  ajuste final, soporte y abstención. No se cambia la transformación ni se
+  selecciona un presupuesto automáticamente. Los resultados externos
+  `INDUCTIVE_EXPLORATORY` son exploratorios, no un conjunto de validación nuevo.
+  Decidir si procede aumentar inicializaciones a cinco tras revisar los ajustes.
+* I5: completar primero los paneles canónicos de R0/R1/R4; luego comparar I0 e
+  I5 bajo el mismo enmascaramiento artificial dentro de cada panel
+  (`TRANSDUCTIVE`). Las métricas usan escala de los datos visibles; los valores
+  ocultos no llegan a la selección de rango ni al estimador. Los fallos
+  mantienen sus denominadores, los objetivos no reconstruidos y la procedencia
+  marginal separada de la factorial. Los niveles y el tratamiento de tipos
+  permanecen como en el método existente, pendientes de revisión científica.
+  R2/R3 mantienen sus gates. El diseño no permite inferencia inductiva.
+* Revisar 02_imputation_diagnostics.csv, 02_imputation_benchmark.csv y
+  02_experiment_manifest.csv filtrando por design, diagnostic_budget,
+  representation y panel; comparar únicamente filas de la misma evaluación.
+  COHORT_COMPLETION no tiene verdad reservada. Los registros de benchmark
+  transductivo son por variable y no se agregan con los inductivos.
+
+Ejecutar en el entorno validado con R y missMDA disponibles, sin instalar
+paquetes en runtime. No ejecutar Full ni reemplazar Screen antes de revisar
+la evidencia clínica. Las correcciones de remuestreo y missingness y las
+decisiones de transformación NMF/codificación factorial quedan en una etapa
+posterior a esta revisión.

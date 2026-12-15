@@ -148,6 +148,14 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
         reconstruction.preflight()
         reconstruction.write(run_dir)
         return 'PREFLIGHT_ONLY'
+    if protocol.stage=='diagnostics':
+        reconstruction.preflight()
+        from .s02_pre_full_diagnostics import run_diagnostics
+        run_diagnostics(reconstruction)
+        if digest(sources['integrated']) != input_hash:
+            raise ValueError('EFFECTIVE_CHANGED_DURING_GRAPH02_DIAGNOSTICS')
+        reconstruction.write(run_dir)
+        return 'PARTIAL_OR_EXPLORATORY'
     if not protocol.includes('release'):
         reconstruction.run(run_dir, {}, [], [], figure_dir, figure_prefix, settings['mapper_grid'])
         return 'PARTIAL_OR_EXPLORATORY'

@@ -90,7 +90,10 @@ def score_target(raw, prediction, train, kind, levels):
     return row
 
 
-def benchmark(bundle, settings, seed, *, fold_panels=None, workers=1):
+def benchmark(bundle, settings, seed, *, fold_panels=None, workers=1, methods=None):
+    methods = tuple((*COMMON_METHODS, 'SVD_BENCHMARK') if methods is None else methods)
+    if not methods or methods[0]!='I0' or len(set(methods))!=len(methods) or not set(methods)<=set((*COMMON_METHODS,'SVD_BENCHMARK')):
+        raise ValueError('INVALID_BENCHMARK_METHOD_SELECTION')
     folds = min(settings['outer_folds'], len(bundle.values))
     if folds<2:
         return [], [], [], [], []
@@ -114,7 +117,7 @@ def benchmark(bundle, settings, seed, *, fold_panels=None, workers=1):
                                  reason='NO_SUPPORTED_FEATURES_IN_TRAINING_FOLD'))
             return metrics, diagnostics, attempts, masks, dependence
         models = {}
-        for method in (*COMMON_METHODS, 'SVD_BENCHMARK'):
+        for method in methods:
             models[method] = []
             for draw in range(settings['draws'] if method in STOCHASTIC_METHODS else 1):
                 fitted_seed = child_seed(seed, 'benchmark_fit', fold, method, draw)

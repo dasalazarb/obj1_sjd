@@ -114,6 +114,8 @@ def run_profile(cfg, args):
     if profile=='smoke' and not args.input and not args.synthetic:
         args.synthetic = True
     stage = 'preflight' if args.preflight_only or args.dry_run else args.stage
+    if stage=='diagnostics' and profile=='full':
+        raise ValueError('DIAGNOSTICS_REQUIRES_SCREEN_OR_SMOKE_PROFILE')
     protocol = load_protocol(args.config or DEFAULT_CONFIG,profile=profile,seed=args.seed,stage=stage,
                              synthetic=args.synthetic,resume=args.resume)
     protocol.workers = resolve_workers(args.workers, auto=profile in {'screen','full'})
