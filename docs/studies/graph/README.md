@@ -616,36 +616,56 @@ both dates are resolved. External use requires institutional disclosure review.
 
 El entry point de Graph02 admite `--profile screen --stage diagnostics` (datos
 clínicos canónicos) y `--profile smoke --synthetic --stage diagnostics` (fixture).
-No ejecuta Mapper, refits topológicos ni Graph03. Las salidas usan el mismo
-contrato de tablas y descriptor de reconstrucción, en el directorio
-`reconstruction/clinical/screen/diagnostics/` (o
-`reconstruction/synthetic/smoke/diagnostics/`) del stage Graph02. No modifica
-los releases Screen/Full ni autoriza una referencia.
+No ejecuta Mapper, refits topológicos ni Graph03. Las salidas se publican en
+`reconstruction/clinical/screen/diagnostics/` o
+`reconstruction/synthetic/smoke/diagnostics/`, sin modificar los releases.
 
-* NMF: presupuestos de 100, 300 y 500 iteraciones, con las tres inicializaciones
-  existentes, las mismas particiones, semillas y máscaras. Smoke usa 50 y 100
-  iteraciones y dos inicializaciones. Los eventos nmf_start, nmf_fit_attempt,
-  nmf_inner_projection y projection permiten distinguir convergencia interna,
-  ajuste final, soporte y abstención. No se cambia la transformación ni se
-  selecciona un presupuesto automáticamente. Los resultados externos
-  `INDUCTIVE_EXPLORATORY` son exploratorios, no un conjunto de validación nuevo.
-  Decidir si procede aumentar inicializaciones a cinco tras revisar los ajustes.
-* I5: completar primero los paneles canónicos de R0/R1/R4; luego comparar I0 e
-  I5 bajo el mismo enmascaramiento artificial dentro de cada panel
-  (`TRANSDUCTIVE`). Las métricas usan escala de los datos visibles; los valores
-  ocultos no llegan a la selección de rango ni al estimador. Los fallos
-  mantienen sus denominadores, los objetivos no reconstruidos y la procedencia
-  marginal separada de la factorial. Los niveles y el tratamiento de tipos
-  permanecen como en el método existente, pendientes de revisión científica.
-  R2/R3 mantienen sus gates. El diseño no permite inferencia inductiva.
-* Revisar 02_imputation_diagnostics.csv, 02_imputation_benchmark.csv y
-  02_experiment_manifest.csv filtrando por design, diagnostic_budget,
-  representation y panel; comparar únicamente filas de la misma evaluación.
-  COHORT_COMPLETION no tiene verdad reservada. Los registros de benchmark
-  transductivo son por variable y no se agregan con los inductivos.
+El diagnóstico clínico anterior comparó 100/300/500 iteraciones de NMF con
+tres inicializaciones. Las 300 iteraciones fueron suficientes para converger
+en los ajustes examinados; se adopta ese límite para NMF únicamente (SVD queda
+sin cambios). Smoke conserva 50. No es evidencia de superioridad clínica.
 
-Ejecutar en el entorno validado con R y missMDA disponibles, sin instalar
-paquetes en runtime. No ejecutar Full ni reemplazar Screen antes de revisar
-la evidencia clínica. Las correcciones de remuestreo y missingness y las
-decisiones de transformación NMF/codificación factorial quedan en una etapa
-posterior a esta revisión.
+La etapa de diagnóstico ahora compara, con el mismo presupuesto, particiones,
+semillas y máscaras, ROW_ABSTAIN (control) y EXCLUDE_INCOMPATIBLE (candidato).
+El candidato conserva la transformación y las observaciones originales,
+excluye únicamente coordenadas negativas de la proyección NNLS, y en pacientes
+afectados exige al menos el rango seleccionado en coordenadas válidas y una
+matriz de proyección de rango completo. No hay relleno marginal de continuas.
+Se vuelve a ajustar el rango en las mismas particiones internas. Se reporta
+como análisis inductivo exploratorio, no como validación independiente. El
+candidato no sustituye todavía al control en Screen/Full.
+
+I5: el intercambio con R usa etiquetas categóricas únicas por columna y una
+decodificación reversible a códigos de niveles observados. Las etiquetas
+inválidas no se convierten en faltantes para después rellenar por ABB. Se
+registra el soporte de columnas inactivas y el estadio/clase del error R,
+sin imprimir datos clínicos desde stderr. Si FAMD devuelve explícitamente
+un error de rango o convergencia durante la estimación, se reduce el límite
+de rango candidato y se repite la selección CV con la misma semilla, hasta
+un mínimo de 1; se registra el límite final y el número de reintentos.
+Los demás errores permanecen como fallos. No se eliminan variables
+inactivas silenciosamente. Un rango menor no garantiza validez científica.
+
+Se evalúa la corrección R4 con NOMINAL_ONLY (control de codificación) y
+NOMINAL_BINARY (binarias categóricas). Ordinales, conteos y puntuaciones
+conservan su tratamiento numérico anterior; esto no valida distancias
+iguales en escalas ordinales. No se modifica la representación downstream
+ni se cambia automáticamente la política de codificación predeterminada.
+Se repite la cohorte sin máscara, todas las máscaras FAMD y el escenario
+MNAR 20% de R0/R1 que no fue estimable. Smoke usa su propia rejilla.
+Paneles COMMON exactamente iguales a NATIVE se registran como equivalentes
+y no se recalculan. R2/R3 mantienen sus gates.
+
+Revisar 02_imputation_diagnostics.csv, 02_imputation_benchmark.csv y
+02_experiment_manifest.csv por design, diagnostic_variant, representation,
+panel y mask_sha256. Comparar solo los mismos objetivos y denominadores.
+COHORT_COMPLETION no tiene verdad reservada. Las métricas transductivas
+no se mezclan con las inductivas. Mantener explícitas las imputaciones ABB,
+los fallos y los objetivos sin reconstruir. Las comparaciones siguen siendo
+exploratorias. Revisar resultados antes de promover las variantes o repetir
+Screen/Full. No ejecutar Full ni Graph03 como parte de este diagnóstico.
+
+Referencia del contrato de missMDA: Josse y Husson (2016), Journal of
+Statistical Software, 70(1), doi:10.18637/jss.v070.i01. La implementación
+imputeMFA llamada por imputeFAMD puede prefijar niveles duplicados entre
+variables; las etiquetas únicas evitan esa ambigüedad.

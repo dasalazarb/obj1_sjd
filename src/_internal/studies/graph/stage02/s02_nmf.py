@@ -29,7 +29,10 @@ class MaskedNMF:
         self.penalty = float(settings.get('nmf_penalty', .1))
         self.starts = int(settings.get('nmf_starts', 3))
         self.minimum = int(settings.get('nmf_min_observed', 1))
-        self.options = dict(maxiter=settings.get('max_iterations', settings.get('low_rank_iterations')),
+        self.projection_policy = settings.get('nmf_projection_policy', 'ROW_ABSTAIN')
+        if self.projection_policy not in {'ROW_ABSTAIN', 'EXCLUDE_INCOMPATIBLE'}:
+            raise ValueError('INVALID_NMF_PROJECTION_POLICY')
+        self.options = dict(maxiter=settings.get('max_iterations', settings.get('nmf_iterations', settings.get('low_rank_iterations'))),
                             ftol=settings.get('convergence_tolerance', settings.get('low_rank_tolerance')))
         if min(self.penalty, self.starts, self.minimum, *self.options.values()) <= 0:
             raise ValueError('INVALID_NMF_SETTINGS')
@@ -91,22 +94,44 @@ class MaskedNMF:
     def state(self):
         return dict(estimator='nmf_regularized', columns=list(self.span.index),
                     minimum=self.minimums.tolist(), span=self.span.tolist(), H=self.H.tolist(),
-                    weights=self.weights.tolist(), penalty=self.penalty, minimum_observed=self.minimum)
+                    weights=self.weights.tolist(), penalty=self.penalty, minimum_observed=self.minimum,
+                    projection_policy=self.projection_policy)
+
+    def projection_support(self, raw):
+        """Keep incompatible observations out of NNLS, not out of the patient record."""
+        z = ((raw[self.span.index] - self.minimums) / self.span).to_numpy(float, na_value=np.nan)
+        incompatible = np.isfinite(z) & (z < 0)
+        below = incompatible.any(axis=1)
+        valid = np.isfinite(z)
+        if self.projection_policy == 'EXCLUDE_INCOMPATIBLE':
+            valid &= ~incompatible
+            # Do not relax the existing support rule for unaffected patients.
+            required = np.where(below, max(self.minimum, self.rank), self.minimum)
+            insufficient = valid.sum(axis=1) < required
+            for i in np.flatnonzero(below & ~insufficient):
+                if np.linalg.matrix_rank(self.H[:, valid[i]].T) < self.rank:
+                    insufficient[i] = True
+            abstained = insufficient.copy()
+        else:
+            insufficient = valid.sum(axis=1) < self.minimum
+            abstained = below | insufficient
+        return z, valid, below, insufficient, abstained, incompatible
 
     def predict(self, raw):
-        z = ((raw[self.span.index] - self.minimums) / self.span).to_numpy(float, na_value=np.nan)
-        below = (z < 0).any(axis=1)
-        insufficient = np.isfinite(z).sum(axis=1) < self.minimum
-        self.diagnostics.update(n_below_training_minimum=int(below.sum()),
+        z, valid, below, insufficient, abstained, incompatible = self.projection_support(raw)
+        self.diagnostics.update(projection_policy=self.projection_policy,
+                                n_below_training_minimum=int(below.sum()),
                                 n_insufficient_evidence=int(insufficient.sum()),
-                                n_abstained=int((below | insufficient).sum()))
+                                n_abstained=int(abstained.sum()),
+                                n_incompatible_coordinates=int(incompatible.sum()),
+                                n_recovered_below_minimum=int((below & ~abstained).sum()))
         estimate = np.full_like(z, np.nan)
         ridge = np.sqrt(self.penalty)*np.eye(self.rank)
-        for i in np.flatnonzero(~(below | insufficient)):
-            valid = np.isfinite(z[i])
-            weights = np.sqrt(self.weights[valid])
-            design = np.vstack([self.H[:, valid].T * weights[:, None], ridge])
-            target = np.r_[z[i, valid] * weights, np.zeros(self.rank)]
+        for i in np.flatnonzero(~abstained):
+            usable = valid[i]
+            weights = np.sqrt(self.weights[usable])
+            design = np.vstack([self.H[:, usable].T * weights[:, None], ridge])
+            target = np.r_[z[i, usable] * weights, np.zeros(self.rank)]
             scores, _ = nnls(design, target)
             estimate[i] = scores @ self.H
         return pd.DataFrame(estimate, index=raw.index, columns=self.span.index)*self.span + self.minimums
