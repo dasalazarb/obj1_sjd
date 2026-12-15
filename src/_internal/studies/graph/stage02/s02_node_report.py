@@ -121,7 +121,12 @@ def payload(frames, previews=None, baseline=None):
     episodes = {p:f'E{i+1:04}' for i,p in enumerate(sorted(patients.clinical_episode_id.dropna().unique()))}
     scenes = {}
     for row in frames['comparison'].itertuples():
-        scenes[row.scenario_id] = dict(label=' / '.join(map(str,[row.imputation,row.representation,row.panel,
+        raw = getattr(row, 'parameters', None)
+        params = json.loads(raw) if isinstance(raw, str) and raw.strip() else {}
+        scenes[row.scenario_id] = dict(
+            role=row.analysis_role, panel=row.panel, draw=row.draw,
+            setting=params.get('parameter', params.get('ablation')), mask=params.get('mask'), weight=params.get('weight'),
+            label=' / '.join(map(str,[row.imputation,row.representation,row.panel,
             row.analysis_role,row.draw,row.scenario_id])),rep=row.representation,imp=row.imputation,
             patients={},nodes={},edges={},profiles=(previews or {}).get(row.scenario_id,{}))
     for row in patients.itertuples():
