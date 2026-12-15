@@ -615,3 +615,74 @@ def test_native_famd_shared_factor_codes_are_not_abb(mixed, protocol, policy):
         assert result.imputed_mask.loc[hidden,feature].all()
         assert result.provenance.loc[hidden,feature].eq('FACTORIAL_IMPUTED').all()
         assert result.values.loc[hidden,feature].isin(raw[feature].dropna()).all()
+
+
+@pytest.mark.parametrize('rep',['R0','R1','R4'])
+def test_inactive_factorial_source_keeps_original_denominator(monkeypatch,mixed,protocol,rep):
+    """Mock only the R boundary, not the Python completion/provenance contract."""
+    from types import SimpleNamespace
+    from src._internal.studies.graph.stage02 import s02_native_completion as native
+
+    raw = mixed.values.copy()
+    raw['binary'] = raw.binary.where(raw.binary.isna(),0.)
+    meta = mixed.metadata.copy()
+    meta['encoded'] = [(c,) if c!='categorical' else ('cat_a','cat_b') for c in raw]
+    meta['encoding'] = [('a','b') if c=='categorical' else () for c in raw]
+    bundle = make_bundle(raw,meta)
+    selected = [name for names in meta.encoded for name in names]
+    calls = []
+    monkeypatch.setattr(native.shutil,'which',lambda _: '/fake/Rscript')
+    def run(args,**kwargs):
+        if '-e' in args:
+            return SimpleNamespace(returncode=0)
+        visible = pd.read_csv(args[3])
+        calls.append(visible.copy())
+        assert 'binary' not in visible
+        for col in visible:
+            visible[col] = visible[col].fillna(visible[col].mode().iloc[0])
+        visible.to_csv(args[4],index=False)
+        return SimpleNamespace(returncode=0,stdout='1 1.23 2 0',stderr='')
+    monkeypatch.setattr(native.subprocess,'run',run)
+    def scaler(encoded,*args,**kwargs):
+        order = list(reversed(encoded.columns))
+        return (encoded-encoded.median()).fillna(0)[order].to_numpy(),order,None
+    monkeypatch.setattr(native.legacy,'prepare_matrix',scaler)
+    result = native.native_completion(bundle,rep,selected,{}, {}, {},protocol.settings,1)
+    assert len(calls)==1
+    pd.testing.assert_frame_equal(result.values.where(bundle.observed),raw)
+    assert pd.isna(result.values.at['p19','binary'])
+    assert result.provenance.at['p19','binary']=='UNRESOLVED'
+    assert not result.imputed_mask.at['p19','binary']
+    assert result.imputed_mask.at['p1','x']
+    assert any(row.get('event')=='native_inactive_source' and row['feature']=='binary'
+               and row['n_unresolved']==1 for row in result.diagnostics)
+
+
+def test_paired_primary_budgets_and_fusion_grid(protocol):
+    from src._internal.studies.graph.stage02.s02_reconstruction_run import fusion_weights
+    from src._internal.studies.graph.stage02.s02_resampling import comparison_budget,draw_indices
+    settings = {**protocol.settings,'subsamples':200,'bootstrap_replicates':100,
+                'secondary_subsampling_replicates':60,'secondary_bootstrap_replicates':20,
+                'final_representation_ids':['R0','R1','R2','R3','R4']}
+    grid = [0.,.05,.1,.2,.3,.5,1.]
+    assert all(fusion_weights('I0',mask,settings)==grid for mask in ('B1','B2','B3'))
+    assert fusion_weights('I5','B2',settings)==[0.,.1,.2,.5,1.]
+    for kind,method,panel in [('values','I0','NATIVE'),('values','I0','COMMON'),
+                              ('values','I5','NATIVE'),('fusion','I0','NATIVE'),
+                              ('mask_only','MASK','NATIVE')]:
+        row=dict(kind=kind,method=method,panel=panel,representation='R0')
+        assert comparison_budget(row,settings)==(200,100,'PRIMARY_PAIRED')
+    assert comparison_budget(dict(kind='fusion',method='I1',panel='NATIVE',representation='R0'),settings)==(
+        60,20,'SECONDARY_EXPLORATORY')
+    for mode in ('classic_bootstrap','repeated_subsampling'):
+        a=draw_indices(159,.8,123,mode)
+        b=draw_indices(159,.8,123,mode)
+        np.testing.assert_array_equal(a,b)
+        if mode=='classic_bootstrap':
+            assert len(a)==159 and len(np.unique(a))<len(a)
+
+
+def test_node_size_strata_boundaries():
+    from src._internal.studies.graph.stage02.s02_topology import node_size_stratum
+    assert [node_size_stratum(n) for n in (1,10,11,20,21,40,41)]==[
+        'le10','le10','11_20','11_20','21_40','21_40','gt40']

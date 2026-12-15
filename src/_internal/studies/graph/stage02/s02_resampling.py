@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import subprocess
 from pathlib import Path
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -39,6 +40,18 @@ def draw_indices(n,fraction,seed,method):
     if method=='classic_bootstrap':
         return rng.choice(n,size=n,replace=True)
     raise ValueError('Unknown resampling method')
+
+
+def comparison_budget(row, settings):
+    """One primary budget for directly compared reconstruction/control scenarios."""
+    budget = int(settings['subsamples'])
+    boots = int(settings.get('bootstrap_replicates',budget))
+    paired = row['method'] in {'I0','I5','MASK'} and row['kind'] in {'values','fusion','mask_only'}
+    final = row['kind']=='values' and row['panel']=='COMMON' and row['representation'] in settings.get('final_representation_ids',[])
+    if paired or final:
+        return budget, boots, 'PRIMARY_PAIRED'
+    return (min(budget,int(settings.get('secondary_subsampling_replicates',60))),
+            min(boots,int(settings.get('secondary_bootstrap_replicates',20))), 'SECONDARY_EXPLORATORY')
 
 
 def collapse_bootstrap(space,draw):
@@ -99,6 +112,12 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
                 result={'status':'NOT_ESTIMABLE','reason':str(exc)}
             except (ValueError,np.linalg.LinAlgError) as exc:
                 result={'status':'failed','reason':str(exc).split(':')[0]}
+            except subprocess.TimeoutExpired:
+                result={'status':'failed','reason':'NATIVE_FACTORIAL_TIMEOUT'}
+            except RuntimeError as exc:
+                if not str(exc).startswith('NATIVE_FACTORIAL_RUNNER_FAILED:'):
+                    raise
+                result={'status':'failed','reason':str(exc)}
             if cache:
                 cache.parent.mkdir(parents=True,exist_ok=True)
                 payload=json.dumps(result,sort_keys=True,separators=(',',':'))

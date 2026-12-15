@@ -57,7 +57,7 @@ def project_to_support(estimates, donors):
     return result
 
 
-def finish_completion(bundle, completed, train, eligible, *, method, seed, diagnostics):
+def finish_completion(bundle, completed, train, eligible, *, method, seed, diagnostics, abb_excluded=()):
     """Preserve primary predictions and run ABB on eligible residuals only."""
     primary = validate_completion(bundle, completed, eligible)
     observed = bundle.observed
@@ -74,7 +74,7 @@ def finish_completion(bundle, completed, train, eligible, *, method, seed, diagn
         if method == 'I2':
             # Never hide a failed continuous projection behind a marginal draw.
             targets &= observed.any(axis=1) & (meta.kind != 'continuous')
-        if method!='I0' and not pool.empty and targets.any():
+        if method!='I0' and feature not in abb_excluded and not pool.empty and targets.any():
             rng = np.random.default_rng(child_seed(seed, 'abb', feature))
             bootstrap = rng.choice(pool.to_numpy(), size=len(pool), replace=True)
             completed.loc[targets, feature] = rng.choice(bootstrap, size=int(targets.sum()), replace=True)
@@ -90,7 +90,8 @@ def finish_completion(bundle, completed, train, eligible, *, method, seed, diagn
             n_structural=int(structural[feature].sum()), n_valid_donors=len(pool),
             n_donor_levels=int(pool.nunique()), abb_fraction_missing=float(abb.sum()/n_missing) if n_missing else 0.,
             abb_fraction_all=float(abb.mean()), reason=(
-                'NO_VALID_TRAINING_DONORS' if unresolved.any() and pool.empty
+                'INACTIVE_NATIVE_FACTORIAL_COLUMN' if unresolved.any() and feature in abb_excluded
+                else 'NO_VALID_TRAINING_DONORS' if unresolved.any() and pool.empty
                 else 'INSUFFICIENT_TRAINING_SUPPORT' if unresolved.any()
                 else 'SINGLE_DONOR_LEVEL' if abb.any() and pool.nunique()==1 else ''),
             donor_class_counts=pool.value_counts().to_json() if meta.kind in {'binary','ordinal','nominal'} else None))
