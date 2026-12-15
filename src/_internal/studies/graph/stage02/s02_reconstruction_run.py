@@ -34,7 +34,7 @@ from .s02_reconstruction_evaluation import (
     aggregate_metrics, benchmark, co_membership, robust_cores, valid_membership,
 )
 from .s02_representations import build_space
-from .s02_resampling import match_sets, resample
+from .s02_resampling import match_sets, resample, comparison_budget
 from .s02_missingness_registry import NotEstimable as ResampleNotEstimable
 from .s02_reporting import save_figure
 
@@ -59,6 +59,14 @@ PARQUETS = {
 }
 OWNED = {MANIFEST, *TABLES.values(), *PARQUETS.values()}
 STAGES = ('preflight','diagnostics','reconstruction','representations','observation','stability','release')
+
+
+def fusion_weights(method, mask, settings):
+    if (method=='I0' and mask in {'B1','B2','B3'}) or (method=='I1' and mask=='B1'):
+        return settings['lambda_grid']
+    if method in {'I0','I1'} or mask in {'B2','B3'}:
+        return [0.,*settings['priority_weights'],1.]
+    return [0.] if mask=='B1' else []
 
 
 @dataclass
@@ -318,6 +326,14 @@ class ReconstructionStudy:
         if protocol is not None:
             for i, value in enumerate(sorted(protocol.dropna().astype(str).unique())):
                 strata.append((f'PROTOCOL_{i}',protocol.astype('string').eq(value).fillna(False).to_numpy(bool)))
+        if protocol is not None and protocol.isna().any():
+            strata.append(('PROTOCOL_UNKNOWN',protocol.isna().to_numpy(bool)))
+        if 'clinical_anchor_date' in self.baseline:
+            era = pd.to_datetime(self.baseline.clinical_anchor_date,errors='coerce').dt.year//5*5
+            for value in sorted(era.dropna().unique()):
+                strata.append((f'CALENDAR_ERA_{int(value)}',era.eq(value).fillna(False).to_numpy(bool)))
+            if era.isna().any():
+                strata.append(('CALENDAR_ERA_UNKNOWN',era.isna().to_numpy(bool)))
         for label, mask in strata:
             sub = raw.slice(self.ids[mask])
             summary = sub.support()
@@ -329,6 +345,9 @@ class ReconstructionStudy:
                     row = summary.loc[names,counts].sum().to_dict()
                     self.tables['missingness'].append(dict(stratum=label,group_type=field,group=key,**row,
                        n_patients=len(sub.values), n_without_observation=row['n_eligible']-row['n_observed'],
+                       n_opportunity_yes=int(sub.opportunity.loc[:,names].eq(True).fillna(False).to_numpy().sum()),
+                       n_opportunity_no=int(sub.opportunity.loc[:,names].eq(False).fillna(False).to_numpy().sum()),
+                       n_opportunity_unknown=int(sub.opportunity.loc[:,names].isna().to_numpy().sum()),
                        **{'reason_'+reason.lower():int(count) for reason,count in unseen.items()}))
         obs = raw.observed
         for name in raw.values:
@@ -644,8 +663,9 @@ class ReconstructionStudy:
         for rep,mask in product(REPRESENTATIONS,MASKS):
             bundle = self.raw[rep]
             feature_id = self.feature_id(bundle)
-            identity = dict(representation=rep,mask=mask,panel='NATIVE',feature_set_id=feature_id)
-            key = (feature_id,mask)
+            identity = dict(representation=rep,method='MASK',mask=mask,panel='NATIVE',feature_set_id=feature_id)
+            # Equal full-data feature sets can diverge after patient resampling.
+            key = (rep if mask in {'B1','B2','B3'} else feature_id,mask)
             if key in profiles:
                 existing = profiles[key][0]
                 self.tables['masks'].append(self.record(kind='mask_only_link',status=existing['status'],
@@ -678,6 +698,8 @@ class ReconstructionStudy:
             self.tables['masks'].append(row)
             self.tables['controls'].append(row)
             profiles[key] = (row,profile,matrix,item[1] if item else None)
+            if item and mask in {'B1','B2','B3'}:
+                self.fusion.append(({**row,'method':'MASK'},item[1]))
             if mask=='B1' and profile is not None:
                 jac,support = mask_distance(profile,jaccard=True)
                 def jaccard_build():
@@ -690,13 +712,11 @@ class ReconstructionStudy:
         for rep,method,mask in product(REPRESENTATIONS,METHODS,MASKS):
             if rep=='R3' and method=='I5':
                 continue
-            weights = (self.settings['lambda_grid'] if method in {'I0','I1'} and mask=='B1'
-                       else [0.,*self.settings['priority_weights'],1.] if method in {'I0','I1'} or mask in {'B2','B3'}
-                       else [0.] if mask=='B1' else [])
+            weights = fusion_weights(method,mask,self.settings)
             for draw in range(self.settings['draws'] if method in STOCHASTIC_METHODS else 1):
                 native = self.results.get((rep,method,'NATIVE',draw))
                 fid = self.feature_id(self.raw[rep])
-                control,profile,matrix,control_mapped = profiles[fid,mask]
+                control,profile,matrix,control_mapped = profiles[rep if mask in {'B1','B2','B3'} else fid,mask]
                 base = dict(representation=rep,method=method,draw=draw,mask=mask,panel='NATIVE',
                             feature_set_id=self.feature_id(self.completed[rep]),mask_feature_set_id=fid)
                 for weight in sorted(set(self.settings['lambda_grid'])-set(weights)):
@@ -734,7 +754,9 @@ class ReconstructionStudy:
                         fused[rep,method,draw,'row'] = row
                         if item:
                             fused[rep,method,draw,0.] = item[1]
-                    if item and draw==0 and method in {'I0','I1'} and mask in {'B1','B3'} and weight in self.settings['priority_weights']:
+                            self.compare_geometry(row['experiment_id'],item[0],native[1],native[0]['experiment_id'])
+                    if item and draw==0 and ((method=='I0' and mask in {'B1','B2','B3'})
+                            or (method=='I1' and mask in {'B1','B3'} and weight in self.settings['priority_weights'])):
                         self.fusion.append((row,item[1]))
         self.observed_sensitivity()
 
@@ -803,6 +825,10 @@ class ReconstructionStudy:
         bundle = self.bundle_for(completed,rep,panel)
         selection = self.selected(bundle,panels[rep])
         try:
+            if row['kind']=='mask_only':
+                profile = self._profile(raw[rep],row['mask'],ids)
+                distance, _ = fuse_distance(None,mask_distance(profile)[0],1.)
+                return distance_space(pd.DataFrame(index=raw[rep].values.index),distance,'MASK_ONLY')[0]
             if method=='HISTORICAL_REFERENCE':
                 raise ValueError('HISTORICAL_REFITS_RUN_IN_EXISTING_GRAPH02')
             reconstruction = self.fit(bundle,method,0,repetition_seed,rep,selection,groups=ids)
@@ -831,7 +857,7 @@ class ReconstructionStudy:
         worker = self.refit_worker() if self.protocol.workers > 1 else self
         for row,mapped in successes:
             eid = row['experiment_id']
-            if self.protocol.profile=='screen' and row['method'] not in {'I0','I1','I2'}:
+            if self.protocol.profile=='screen' and row['method'] not in {'I0','I1','I2','I5','MASK'}:
                 self.record(kind='sampling',status='SCREEN_ONLY',reason='REFITS_RESERVED_FOR_FULL',
                             representation=row['representation'],method=row['method'],panel=row['panel'])
                 continue
@@ -846,13 +872,12 @@ class ReconstructionStudy:
                 scene = self.topology.scenarios[eid] if self.topology else None
                 settings = {**self.settings, **(self.topology.settings if scene else {}),
                             'workers': 1 if row['kind']=='fusion' else self.protocol.workers}
-                final = row['panel']=='COMMON' and row['representation'] in settings.get('final_representation_ids',[])
-                budget = self.settings['subsamples']
-                boots = settings.get('bootstrap_replicates',budget)
-                if not final:
-                    boots = min(boots,settings.get('secondary_bootstrap_replicates',20))
-                    if row['panel']=='COMMON':
-                        budget = min(budget,settings.get('secondary_subsampling_replicates',60))
+                budget, boots, comparison_group = comparison_budget(row, settings)
+                if scene is not None:
+                    scene['meta']['resampling_comparison_group'] = comparison_group
+                    scene['meta']['planned_subsampling_replicates'] = budget
+                    scene['meta']['planned_bootstrap_replicates'] = boots
+                row['resampling_comparison_group'] = comparison_group
                 for mode, requested in [('classic_bootstrap',boots),('repeated_subsampling',budget)]:
                     result = resample(mapped['community_sets'],len(self.ids),refit,
                         lambda space: analyze(space,config),settings,seed=seed,identifier=eid,
@@ -862,7 +887,8 @@ class ReconstructionStudy:
                             self.record(kind='sampling_replicate',resampling_method=mode,
                                 status={'success':'PASS','failed':'FAILED','NOT_ESTIMABLE':'NOT_ESTIMABLE'}[attempt['status']],
                                 reason=attempt['reason'],control=eid,replicate=attempt['replicate_id'],seed=attempt['seed'],
-                                n_processed=attempt['n_unique_patients'],sample_sha256=attempt['sample_sha256'])
+                                n_processed=attempt['n_unique_patients'],sample_sha256=attempt['sample_sha256'],
+                                resampling_comparison_group=comparison_group)
             except (ValueError,RuntimeError,ArithmeticError,subprocess.SubprocessError) as exc:
                 self.record(kind='sampling',status='FAILED',reason=type(exc).__name__,control=eid)
                 continue
@@ -870,7 +896,8 @@ class ReconstructionStudy:
                 status = {'success':'PASS','failed':'FAILED','NOT_ESTIMABLE':'NOT_ESTIMABLE'}[attempt['status']]
                 self.record(kind='sampling_replicate',status=status,reason=attempt['reason'],
                     control=eid,replicate=attempt['replicate_id'],seed=attempt['seed'],n_processed=attempt['n_unique_patients'],
-                    sample_sha256=attempt['sample_sha256'])
+                    resampling_method='repeated_subsampling',sample_sha256=attempt['sample_sha256'],
+                    resampling_comparison_group=comparison_group)
             for stability in result['stability']:
                 row_out = {**stability,'experiment_id':eid,'availability':stability['n_evaluable']/stability['n_requested'],
                            'match_jaccard':self.settings['match_jaccard'],'stable_threshold':self.settings['stable_threshold']}
@@ -1080,6 +1107,7 @@ class ReconstructionStudy:
             required_for_full=['validated hierarchical MFA completion','published clinical review gates'],
             clinical_metadata_assumptions=dict(unknown_applicability_eligible=self.settings['allow_unknown'],
                 observation='effective_available_after_Graph01_baseline_QC',
+                observation_evidence='available' if self.evidence is not None and not self.evidence.empty else 'unavailable',
                 temporal_evidence='available' if self.temporal is not None else 'unavailable'))
         write_json(directory/MANIFEST,report)
         return report

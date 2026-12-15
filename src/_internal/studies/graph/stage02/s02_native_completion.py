@@ -42,6 +42,18 @@ def active_columns(matrix):
         raise NotEstimable('INACTIVE_NATIVE_FACTORIAL_COLUMN:' + '|'.join(map(str, inactive)))
 
 
+def inactive_sources(bundle, selected, representation):
+    """Detect inactive whole source variables on visible cells only."""
+    raw = bundle.values
+    inactive = set(raw.columns[raw.nunique(dropna=True).lt(2)])
+    if representation != 'R4':
+        encoded = encode_completed(bundle, raw, selected)
+        bad = set(encoded.columns[encoded.nunique(dropna=True).lt(2)])
+        inactive.update(source for source, info in bundle.metadata.iterrows()
+                        if bad.intersection(info.encoded))
+    return tuple(source for source in raw if source in inactive)
+
+
 def native_completion(bundle, representation, selected, family, lab_groups, feature_to_lab, settings, seed, *, weights=None):
     if representation=='R2':
         raise NotEstimable('NO_VALIDATED_HIERARCHICAL_MFA_COMPLETION')
@@ -64,14 +76,31 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
     if not raw.isna().any().any():
         return finish_completion(bundle, raw.copy(), bundle, eligible, method='I5', seed=seed,
                                  diagnostics=[dict(event='native', reason='COMPLETE_INPUT')])
+    inactive = inactive_sources(bundle, selected, representation)
+    active = [source for source in raw if source not in inactive]
+    audit = [dict(event='native_inactive_source', feature=source,
+                  reason='INACTIVE_NATIVE_FACTORIAL_COLUMN',
+                  n_observed=int(raw[source].notna().sum()),
+                  n_visible_levels=int(raw[source].nunique()),
+                  n_unresolved=int((eligible[source] & raw[source].isna()).sum()))
+             for source in inactive]
+    if len(active)<2:
+        raise NotEstimable('INSUFFICIENT_ACTIVE_FACTORIAL_SOURCES')
+    working = bundle.slice(columns=active)
+    if not working.values.notna().any(axis=1).all():
+        raise NotEstimable('PATIENT_WITHOUT_ACTIVE_FACTORIAL_SCORES')
+    if not working.values.isna().any().any():
+        return finish_completion(bundle, raw.copy(), bundle, eligible, method='I5', seed=seed,
+                                 diagnostics=[*audit, dict(event='native', reason='COMPLETE_ACTIVE_INPUT')],
+                                 abb_excluded=inactive)
     if representation=='R4':
-        matrix = raw.copy()
+        matrix = working.values.copy()
         nominal = []
         policy = settings.get('famd_categorical_policy','NOMINAL_ONLY')
         if policy not in {'NOMINAL_ONLY','NOMINAL_BINARY'}:
             raise ValueError('INVALID_FAMD_CATEGORICAL_POLICY')
         factor_kinds = {'nominal','binary'} if policy=='NOMINAL_BINARY' else {'nominal'}
-        for i, (source, info) in enumerate(bundle.metadata.iterrows(), start=1):
+        for i, (source, info) in enumerate(working.metadata.iterrows(), start=1):
             if info.kind in factor_kinds:
                 nominal.append(i)
                 matrix[source] = raw[source].map({level: k for k,level in enumerate(info.levels)}).astype(float)
@@ -82,13 +111,16 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
         active_columns(matrix)
         method = 'FAMD'
     else:
-        encoded = encode_completed(bundle, raw, selected)
+        retained = {name for names in working.metadata.encoded for name in names}
+        selected = [name for name in selected if name in retained]
+        encoded = encode_completed(working, working.values, selected)
         active_columns(encoded)
         scenario = 'S3' if representation=='R0' else 'S4'
         # Use the historical scaler and first-singular-value balance, and
         # recover its diagonal affine transform from observed cells only.
-        transformed, _, _ = legacy.prepare_matrix(encoded, family, True, representation=='R1',
+        transformed, order, _ = legacy.prepare_matrix(encoded, family, True, representation=='R1',
                                                    lab_groups, feature_to_lab, scenario, weights=weights)
+        transformed = pd.DataFrame(transformed, index=encoded.index, columns=order).loc[:,encoded.columns].to_numpy()
         center = encoded.median()
         slope = {}
         for j, name in enumerate(encoded):
@@ -116,7 +148,7 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
     if method=='PCA':
         rebuilt = rebuilt/pd.Series(slope)+center
     completed = raw.copy()
-    for source, info in bundle.metadata.iterrows():
+    for source, info in working.metadata.iterrows():
         missing = eligible[source] & raw[source].isna()
         if not missing.any():
             continue
@@ -142,9 +174,10 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
         completed.loc[missing,source] = estimate
     last = process.stdout.strip().splitlines()[-1].split() if process.stdout.strip() else []
     return finish_completion(bundle, completed, bundle, eligible, method='I5', seed=seed,
-        diagnostics=[dict(event='native', native_method=method, inference='TRANSDUCTIVE',
+        diagnostics=[*audit, dict(event='native', native_method=method, inference='TRANSDUCTIVE',
+            n_active_sources=len(active), n_inactive_sources=len(inactive),
             rank=last[0] if len(last)>=2 else None, missmda_version=last[1] if len(last)>=2 else None,
             famd_categorical_policy=policy if method=='FAMD' else None,
             n_factor_variables=len(nominal),
             tuning_rank_max=int(last[2]) if len(last)==4 else None,
-            rank_retries=int(last[3]) if len(last)==4 else None)])
+            rank_retries=int(last[3]) if len(last)==4 else None)], abb_excluded=inactive)

@@ -18,6 +18,13 @@ KEYS = dict(nodes=['node_id','method','status','degree','robust'],
             nonedges=['node_a','node_b','distance','reason'], audit=['method','replicate_id'])
 
 
+SIZE_STRATA = ('le10','11_20','21_40','gt40')
+
+
+def node_size_stratum(size):
+    return 'le10' if size<=10 else '11_20' if size<=20 else '21_40' if size<=40 else 'gt40'
+
+
 def packed(**arrays):
     buf = io.BytesIO()
     np.savez_compressed(buf, **arrays)
@@ -176,15 +183,38 @@ class Topology:
                 status='insufficient_support',status_reason='NO_REFITS_PLANNED',n_requested=0,n_valid=0,n_evaluable=0,n_recovered=0))
                 for method in METHODS}
         stable,unstable = set(),set()
+        size_rows = defaultdict(list)
         for name,group in nodes.items():
             stats = statistics('nodes',name)
             if all(r['status']=='stable' for r in stats.values()):
                 stable.add(name)
             if any(r['status']=='unstable' for r in stats.values()):
                 unstable.add(name)
+            stratum = node_size_stratum(len(group))
+            size_rows[stratum].append(stats)
             for method,row in stats.items():
-                self.tables['nodes'].append(dict(scenario_id=sid,node_id=name,method=method,n_patients=len(group),
+                self.tables['nodes'].append(dict(scenario_id=sid,node_id=name,method=method,n_patients=len(group),size_stratum=stratum,
                     component=scene['components'][name],degree=scene['degrees'][name],robust=name in stable,**row))
+        # Nodes are overlapping descriptive units; no pooled inferential tests.
+        for stratum in SIZE_STRATA:
+            rows = size_rows[stratum]
+            prefix = 'size_'+stratum+'_'
+            both = [r for r in rows if all(v['status'] in {'stable','unstable'} for v in r.values())]
+            n_robust = sum(all(v['status']=='stable' for v in r.values()) for r in both)
+            meta.update({prefix+'n_nodes':len(rows),prefix+'n_evaluable_both':len(both),
+                         prefix+'n_robust':n_robust,prefix+'robust_fraction_evaluable':ratio(n_robust,len(both)),
+                         prefix+'n_not_classified_both':len(rows)-len(both)})
+            for method in METHODS:
+                evaluated = [r[method] for r in rows if r[method]['status'] in {'stable','unstable'}]
+                n_stable = sum(r['status']=='stable' for r in evaluated)
+                key = prefix+method+'_'
+                meta.update({key+'n_classified':len(evaluated),key+'n_stable':n_stable,
+                             key+'stable_fraction_classified':ratio(n_stable,len(evaluated)),
+                             key+'mean_recovery':pd.Series([r.get('recovery',np.nan) for r in evaluated],dtype=float).mean(),
+                             key+'mean_jaccard':pd.Series([r.get('jaccard_mean',np.nan) for r in evaluated],dtype=float).mean()})
+        meta.update(n_excluded_emitted_nodes=meta['n_emitted_nodes']-len(nodes),
+                    minimum_match_patients=self.settings.get('minimum_match_patients',3),
+                    minimum_evaluable_replicates=self.settings.get('minimum_evaluable_replicates',20))
         edge_counts = Counter()
         stable_edges = 0
         for a,b in sorted(edges):

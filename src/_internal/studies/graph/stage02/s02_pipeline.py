@@ -268,6 +268,11 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
             primary_budget=identifier in settings['final_representation_ids'] and (
                 protocol or identifier!='R3' or (mapped['covered'].mean()>=settings['minimum_mapper_coverage'] and len(mapped['communities'])>0))
             budget=int(settings['final_subsampling_replicates'] if primary_budget else settings['secondary_subsampling_replicates'])
+            topology.scenarios[identifier]['meta'].update(
+                resampling_comparison_group='PRIMARY_PAIRED' if primary_budget else 'SECONDARY_EXPLORATORY',
+                planned_subsampling_replicates=budget,
+                planned_bootstrap_replicates=(int(settings['bootstrap_replicates'] if primary_budget else min(settings['bootstrap_replicates'],settings['secondary_bootstrap_replicates']))
+                                              if settings['run_separate_classic_bootstrap_sensitivity'] else 0))
             boot=evaluate_resampling(identifier,space,mapped,budget=budget)
             qc_by_id[identifier]=boot['qc_pass']
             statuses={row['community_id']:'stable' if row['stable'] else 'provisional' if boot['qc_pass'] else 'QC_FAILED' for row in boot['stability']}
@@ -318,7 +323,16 @@ def _execute(cfg, run_dir, preflight_only, figure_dir, figure_prefix, staging):
                    n_communities=len(mapped['community_sets']),**comparison)
         comparisons.append(row); perturbations[identifier]={'space':space,'mapped':mapped}
         if fit is not None and settings['run_resampling']:
-            evaluate_resampling(identifier,space,mapped,fit=fit,budget=int(settings['secondary_subsampling_replicates']))
+            paired_control = kind=='observation_control' and identifier.split('/')[0] in {'N2a','N2b','N2c','N2d'}
+            budget = int(settings['final_subsampling_replicates'] if paired_control else settings['secondary_subsampling_replicates'])
+            if identifier in topology.scenarios:
+                meta = topology.scenarios[identifier]['meta']
+                meta.update(resampling_comparison_group='PRIMARY_PAIRED' if paired_control else 'SECONDARY_EXPLORATORY',
+                            planned_subsampling_replicates=budget,
+                            planned_bootstrap_replicates=int(settings['bootstrap_replicates']) if paired_control else 0)
+            evaluate_resampling(identifier,space,mapped,fit=fit,budget=budget)
+            if paired_control:
+                evaluate_resampling(identifier,space,mapped,fit=fit,method='classic_bootstrap',budget=int(settings['bootstrap_replicates']))
         return row
 
     if settings['run_lens_distance_sensitivity']:

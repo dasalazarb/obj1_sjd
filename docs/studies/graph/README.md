@@ -620,52 +620,82 @@ No ejecuta Mapper, refits topológicos ni Graph03. Las salidas se publican en
 `reconstruction/clinical/screen/diagnostics/` o
 `reconstruction/synthetic/smoke/diagnostics/`, sin modificar los releases.
 
-El diagnóstico clínico anterior comparó 100/300/500 iteraciones de NMF con
-tres inicializaciones. Las 300 iteraciones fueron suficientes para converger
-en los ajustes examinados; se adopta ese límite para NMF únicamente (SVD queda
-sin cambios). Smoke conserva 50. No es evidencia de superioridad clínica.
+Los diagnósticos anteriores compararon 100/300/500 iteraciones de NMF con tres
+inicializaciones, las políticas ROW_ABSTAIN y EXCLUDE_INCOMPATIBLE, y la
+codificación factorial NOMINAL_ONLY frente a NOMINAL_BINARY. Mantener los
+resultados anteriores para comparación. Se adoptan 300 iteraciones para NMF
+únicamente (SVD sin cambios) y EXCLUDE_INCOMPATIBLE como sensibilidad I2.
+Smoke conserva 50 iteraciones. La proyección excluye las coordenadas negativas
+del ajuste NNLS, conserva las observaciones originales y exige rango completo
+y suficientes coordenadas en los pacientes afectados. No hay ABB de continuas.
+El control ROW_ABSTAIN sigue disponible mediante la configuración existente.
+La cobertura recuperada no demuestra menor error ni superioridad clínica.
 
-La etapa de diagnóstico ahora compara, con el mismo presupuesto, particiones,
-semillas y máscaras, ROW_ABSTAIN (control) y EXCLUDE_INCOMPATIBLE (candidato).
-El candidato conserva la transformación y las observaciones originales,
-excluye únicamente coordenadas negativas de la proyección NNLS, y en pacientes
-afectados exige al menos el rango seleccionado en coordenadas válidas y una
-matriz de proyección de rango completo. No hay relleno marginal de continuas.
-Se vuelve a ajustar el rango en las mismas particiones internas. Se reporta
-como análisis inductivo exploratorio, no como validación independiente. El
-candidato no sustituye todavía al control en Screen/Full.
+Se adopta NOMINAL_BINARY para la imputación FAMD; NOMINAL_ONLY permanece
+disponible como control. Ordinales, conteos y puntuaciones conservan el
+tratamiento numérico previo, sin validar distancias iguales entre categorías
+ordinales. No se modifica la representación downstream. Los factores tienen
+etiquetas únicas, reversibles a niveles observados. Los errores de R se
+clasifican sin copiar datos clínicos desde stderr. Los reintentos acotados
+reducen el límite de rango únicamente para errores explícitos de rango o
+convergencia; no garantizan validez científica.
 
-I5: el intercambio con R usa etiquetas categóricas únicas por columna y una
-decodificación reversible a códigos de niveles observados. Las etiquetas
-inválidas no se convierten en faltantes para después rellenar por ABB. Se
-registra el soporte de columnas inactivas y el estadio/clase del error R,
-sin imprimir datos clínicos desde stderr. Si FAMD devuelve explícitamente
-un error de rango o convergencia durante la estimación, se reduce el límite
-de rango candidato y se repite la selección CV con la misma semilla, hasta
-un mínimo de 1; se registra el límite final y el número de reintentos.
-Los demás errores permanecen como fallos. No se eliminan variables
-inactivas silenciosamente. Un rango menor no garantiza validez científica.
+En PCA/FAMD, las variables sin variación visible (incluido un dummy inactivo
+en PCA) se excluyen únicamente del ajuste factorial como fuentes completas.
+Se preservan ejes, tipos y observaciones; sus objetivos permanecen
+UNRESOLVED sin ABB. Se informa cada fuente excluida y sus denominadores.
+No se autoriza un grafo incompleto ni se cambia el panel canónico. Si el
+subpanel activo carece de soporte mixto o de observaciones por paciente,
+se conserva el gate. R2/R3 mantienen sus estados.
 
-Se evalúa la corrección R4 con NOMINAL_ONLY (control de codificación) y
-NOMINAL_BINARY (binarias categóricas). Ordinales, conteos y puntuaciones
-conservan su tratamiento numérico anterior; esto no valida distancias
-iguales en escalas ordinales. No se modifica la representación downstream
-ni se cambia automáticamente la política de codificación predeterminada.
-Se repite la cohorte sin máscara, todas las máscaras FAMD y el escenario
-MNAR 20% de R0/R1 que no fue estimable. Smoke usa su propia rejilla.
-Paneles COMMON exactamente iguales a NATIVE se registran como equivalentes
-y no se recalculan. R2/R3 mantienen sus gates.
+La etapa diagnostics actual repite solo MNAR 20% con I0/I5 sobre los mismos
+paneles y máscaras. Los paneles COMMON exactamente equivalentes se vinculan
+a NATIVE sin repetir el ajuste. Revisar los CSV de benchmark, diagnóstico y
+manifiesto por design, diagnostic_variant, representation, panel y
+mask_sha256. No mezclar métricas transductivas con inductivas.
 
-Revisar 02_imputation_diagnostics.csv, 02_imputation_benchmark.csv y
-02_experiment_manifest.csv por design, diagnostic_variant, representation,
-panel y mask_sha256. Comparar solo los mismos objetivos y denominadores.
-COHORT_COMPLETION no tiene verdad reservada. Las métricas transductivas
-no se mezclan con las inductivas. Mantener explícitas las imputaciones ABB,
-los fallos y los objetivos sin reconstruir. Las comparaciones siguen siendo
-exploratorias. Revisar resultados antes de promover las variantes o repetir
-Screen/Full. No ejecutar Full ni Graph03 como parte de este diagnóstico.
+### Comparabilidad topológica
 
-Referencia del contrato de missMDA: Josse y Husson (2016), Journal of
-Statistical Software, 70(1), doi:10.18637/jss.v070.i01. La implementación
-imputeMFA llamada por imputeFAMD puede prefijar niveles duplicados entre
-variables; las etiquetas únicas evitan esa ambigüedad.
+Los escenarios principales de valores I0/I5 (I5 en R0/R1/R4), los valores
+COMMON principales, la fusión I0 B1/B2/B3 y sus controles de solo máscara
+usan un presupuesto PRIMARY_PAIRED: Full conserva 200 subsamplings y 100
+bootstraps, Screen aplica sus límites existentes. N2a–N2d también usan los
+dos presupuestos primarios. Las otras sensibilidades con presupuesto
+reducido se identifican como SECONDARY_EXPLORATORY. Las semillas y el orden
+basal son comunes: comparar hashes de muestras por modo e índice de réplica,
+incluidas multiplicidades. No interpretar como comparable una clasificación
+de diferente presupuesto. Los fallos R conocidos quedan registrados por
+réplica. No se relajan criterios de recuperación.
+
+I0 completa B1/B2/B3 × 0, .05, .10, .20, .30, .50, 1. Peso cero se conserva
+como geometría de fusión sin observación y se compara explícitamente con
+el espacio de valores nativo; no es alias automático del grafo nativo.
+Peso uno enlaza al control de observación correspondiente. No reutilizar
+refits entre representaciones a partir de la sola igualdad del panel
+completo. Los demás imputadores conservan su rejilla previa. No promover
+fusiones a referencia clínica basándose en estabilidad.
+
+El CSV de estabilidad incluye size_stratum (le10, 11_20, 21_40, gt40).
+La comparación de métodos incluye, por estrato, nodos totales, clasificados
+por ambos remuestreos, robustos, no clasificados, frecuencias y recuperación
+media condicionadas a clasificación. Los denominadores cero producen NA,
+no estabilidad cero. Incluye también nodos emitidos excluidos y mínimos
+de soporte. Son resúmenes descriptivos de nodos solapados, sin inferencia
+independiente ni elección retrospectiva de umbrales.
+
+El perfil de missingness distingue oportunidades documentadas sí/no y
+desconocidas, aplicabilidad, razones y estratos de protocolo y era
+calendaria de cinco años basada en la fecha ancla existente. Los estratos
+de era no identifican cambios de protocolo. Effective y sus sidecars de
+procedencia documentan disponibilidad/transformación de valores, no
+necesariamente oportunidades de colección. No traducir nulos o decisiones
+de armonización en ausencias clínicas o motivos documentados. Las fuentes
+de evidencia opcionales no configuradas permanecen indisponibles y B4/B5/B6
+conservan sus gates. No reconstruir el upstream.
+
+Ejecutar pruebas sintéticas, diagnostics focalizado y Smoke completo antes
+de revisar si procede Screen completo. No ejecutar Full ni Graph03 sin
+validación de los resultados y autorización posterior.
+
+Referencia: Josse y Husson (2016), Journal of Statistical Software, 70(1),
+doi:10.18637/jss.v070.i01.
