@@ -13,6 +13,35 @@ from src.studies.graph._baseline_preparation import DISCRETE
 from .s02_reconstruction_data import NotEstimable, encode_completed
 
 
+def runner_error(stderr):
+    """Publish only whitelisted error classes and stages, never R's raw data output."""
+    stage = 'UNKNOWN'
+    for line in stderr.splitlines():
+        if line.startswith('GRAPH02_R_STAGE:'):
+            candidate = line.split(':',1)[1].strip()
+            if candidate in {'READ','TUNE','IMPUTE','DECODE','WRITE'}:
+                stage = candidate
+    message = stderr.lower()
+    for tokens, reason in [
+        (('graph02_factor_code_invalid',), 'FACTOR_CODE_INVALID'),
+        (('fails to converge','stopped after','non-convergence'), 'NONCONVERGENCE'),
+        (('ncp is too large','insufficient factorial support'), 'RANK_SUPPORT'),
+        (('infinite or missing values','missing value where true/false needed','nan'), 'NONFINITE_INTERNAL_MATRIX'),
+        (('contrasts can be applied','only one level','single level'), 'INACTIVE_FACTOR_LEVEL'),
+        (('mixed data',), 'NO_MIXED_SUPPORT'),
+        (('subscript out of bounds','incorrect number of dimensions'), 'DIMENSION_MISMATCH'),
+    ]:
+        if any(token in message for token in tokens):
+            return f'NATIVE_FACTORIAL_RUNNER_FAILED:{stage}:{reason}'
+    return f'NATIVE_FACTORIAL_RUNNER_FAILED:{stage}:UNCLASSIFIED_R_ERROR'
+
+
+def active_columns(matrix):
+    inactive = matrix.columns[matrix.nunique(dropna=True).lt(2)]
+    if len(inactive):
+        raise NotEstimable('INACTIVE_NATIVE_FACTORIAL_COLUMN:' + '|'.join(map(str, inactive)))
+
+
 def native_completion(bundle, representation, selected, family, lab_groups, feature_to_lab, settings, seed, *, weights=None):
     if representation=='R2':
         raise NotEstimable('NO_VALIDATED_HIERARCHICAL_MFA_COMPLETION')
@@ -38,17 +67,23 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
     if representation=='R4':
         matrix = raw.copy()
         nominal = []
+        policy = settings.get('famd_categorical_policy','NOMINAL_ONLY')
+        if policy not in {'NOMINAL_ONLY','NOMINAL_BINARY'}:
+            raise ValueError('INVALID_FAMD_CATEGORICAL_POLICY')
+        factor_kinds = {'nominal','binary'} if policy=='NOMINAL_BINARY' else {'nominal'}
         for i, (source, info) in enumerate(bundle.metadata.iterrows(), start=1):
-            if info.kind=='nominal':
+            if info.kind in factor_kinds:
                 nominal.append(i)
                 matrix[source] = raw[source].map({level: k for k,level in enumerate(info.levels)}).astype(float)
         if not nominal:
             raise NotEstimable('FAMD_NO_NOMINAL_VARIABLE')
+        if len(nominal)==matrix.shape[1]:
+            raise NotEstimable('FAMD_NO_MIXED_VARIABLES')
+        active_columns(matrix)
         method = 'FAMD'
     else:
         encoded = encode_completed(bundle, raw, selected)
-        if encoded.nunique().lt(2).any():
-            raise NotEstimable('INACTIVE_NATIVE_FACTORIAL_COLUMN')
+        active_columns(encoded)
         scenario = 'S3' if representation=='R0' else 'S4'
         # Use the historical scaler and first-singular-value balance, and
         # recover its diagonal affine transform from observed cells only.
@@ -73,7 +108,7 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
             str(directory/'input.csv'), str(directory/'completed.csv'), method,
             str(1+seed%(2**31-2)), str(directory/'nominal.txt')], capture_output=True, text=True, timeout=3600)
         if process.returncode or not (directory/'completed.csv').is_file():
-            raise RuntimeError('NATIVE_FACTORIAL_RUNNER_FAILED')
+            raise RuntimeError(runner_error(process.stderr))
         rebuilt = pd.read_csv(directory/'completed.csv')
     if rebuilt.shape!=matrix.shape or tuple(rebuilt)!=tuple(matrix):
         raise ValueError('MISSMDA_COMPLETED_MATRIX_SCHEMA_MISMATCH')
@@ -87,9 +122,11 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
             continue
         if method=='FAMD':
             estimate = rebuilt.loc[missing,source].to_numpy()
-            if info.kind=='nominal':
-                codes = {i: level for i,level in enumerate(info.levels)}
-                completed.loc[missing,source] = [codes.get(code, pd.NA) for code in estimate]
+            if info.kind in factor_kinds:
+                codes = {i: level for i,level in enumerate(info.levels) if level in set(raw[source].dropna())}
+                if not all(pd.notna(code) and code in codes for code in estimate):
+                    raise RuntimeError('NATIVE_FACTORIAL_RUNNER_FAILED:DECODE:FACTOR_CODE_INVALID')
+                completed.loc[missing,source] = [codes[code] for code in estimate]
                 continue
         elif info.kind=='nominal':
             encoded_levels = list(info.encoding)
@@ -106,4 +143,8 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
     last = process.stdout.strip().splitlines()[-1].split() if process.stdout.strip() else []
     return finish_completion(bundle, completed, bundle, eligible, method='I5', seed=seed,
         diagnostics=[dict(event='native', native_method=method, inference='TRANSDUCTIVE',
-            rank=last[0] if len(last)==2 else None, missmda_version=last[1] if len(last)==2 else None)])
+            rank=last[0] if len(last)>=2 else None, missmda_version=last[1] if len(last)>=2 else None,
+            famd_categorical_policy=policy if method=='FAMD' else None,
+            n_factor_variables=len(nominal),
+            tuning_rank_max=int(last[2]) if len(last)==4 else None,
+            rank_retries=int(last[3]) if len(last)==4 else None)])

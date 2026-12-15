@@ -15,7 +15,9 @@ imputation:
   max_predictors: 15
   pmm_donors: 5
   nmf_starts: 3
-  nmf_diagnostic_iterations: [100, 300, 500]
+  nmf_iterations: 300
+  nmf_projection_policy: ROW_ABSTAIN
+  famd_categorical_policy: NOMINAL_ONLY
   nmf_min_observed: 1
   nmf_penalty: 0.10
   low_rank_ranks: [2, 3, 5, 8]
@@ -63,7 +65,7 @@ profiles:
     low_rank_shrinkage: [0.10]
     low_rank_iterations: 50
     nmf_starts: 2
-    nmf_diagnostic_iterations: [50, 100]
+    nmf_iterations: 50
     min_observations: 6
     min_class: 2
     outer_folds: 2

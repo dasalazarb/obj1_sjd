@@ -1,4 +1,5 @@
 """Focused pre-Full reconstruction checks; no Mapper or reference selection."""
+from copy import copy
 from itertools import product
 import subprocess
 
@@ -18,7 +19,7 @@ def reconstruction_attempt(study, bundle, rep, panel, method, seed, context, tar
         status, reason = 'NOT_ESTIMABLE', str(exc)
     except (ValueError, RuntimeError, ArithmeticError, subprocess.SubprocessError) as exc:
         status, reason = 'FAILED', type(exc).__name__
-        if str(exc)=='NATIVE_FACTORIAL_RUNNER_FAILED':
+        if str(exc).startswith('NATIVE_FACTORIAL_RUNNER_FAILED'):
             reason = str(exc)
     total = int(targets.to_numpy().sum())
     imputed = int((targets & result.imputed_mask).to_numpy().sum()) if result is not None else 0
@@ -42,30 +43,32 @@ def reconstruction_attempt(study, bundle, rep, panel, method, seed, context, tar
     return result
 
 
-def transductive_panel(study, rep, panel):
+def transductive_panel(study, rep, panel, *, scenarios=None, variant=None):
     """Use a fixed cohort-local panel and common artificial masks for I0 and I5."""
     bundle = study.bundle_for(study.completed, rep, panel)
     feature_id = study.feature_id(bundle)
     settings = study.settings
     print(f'Graph02 diagnostics I5 {rep}/{panel}: {len(bundle.values)} patients, '
           f'{len(bundle.values.columns)} features', flush=True)
+    variant_context = {} if variant is None else {'diagnostic_variant':variant}
     targets = bundle.eligible(settings['allow_unknown']) & ~bundle.observed
     reconstruction_attempt(study, bundle, rep, panel, 'I5',
         child_seed(study.seed, 'factorial_unmasked', rep, feature_id),
-        dict(design='COHORT_COMPLETION', scenario='UNMASKED'), targets)
-    scenarios = [('MCAR', x) for x in settings['mcar_rates']]
-    scenarios += [(scenario, x) for scenario in ('MAR','BLOCK','MNAR') for x in settings['other_rates']]
+        dict(design='COHORT_COMPLETION', scenario='UNMASKED', **variant_context), targets)
+    if scenarios is None:
+        scenarios = [('MCAR', x) for x in settings['mcar_rates']]
+        scenarios += [(scenario, x) for scenario in ('MAR','BLOCK','MNAR') for x in settings['other_rates']]
     for scenario, fraction in scenarios:
         if scenario=='MAR' and not bundle.metadata.kind.eq('continuous').any():
             study.record(kind='factorial_diagnostic', design='TRANSDUCTIVE', representation=rep,
                 panel=panel, method='I5', scenario=scenario, fraction=fraction,
-                status='NOT_ESTIMABLE', reason='NO_OBSERVABLE_MAR_COVARIATE')
+                status='NOT_ESTIMABLE', reason='NO_OBSERVABLE_MAR_COVARIATE', **variant_context)
             continue
         for repeat in range(settings['mask_repeats']):
             mask_seed = child_seed(study.seed, 'transductive_hidden', feature_id, scenario, fraction, repeat)
             hidden = artificial_mask(bundle, scenario, fraction, mask_seed) & bundle.eligible(settings['allow_unknown'])
             context = dict(design='TRANSDUCTIVE', scenario=scenario, fraction=fraction, repeat=repeat,
-                           mask_seed=mask_seed, mask_sha256=fingerprint(hidden.to_numpy().tolist()))
+                           mask_seed=mask_seed, mask_sha256=fingerprint(hidden.to_numpy().tolist()), **variant_context)
             if not hidden.to_numpy().any():
                 for method in ('I0','I5'):
                     study.record(kind='factorial_diagnostic', status='NOT_ESTIMABLE',
@@ -93,14 +96,36 @@ def transductive_panel(study, rep, panel):
 
 
 def run_diagnostics(study):
-    """Run the prespecified budget sweep; never automatically choose a method."""
-    budgets = study.settings.get('nmf_diagnostic_iterations', [100, 300, 500])
-    if not budgets or sorted(set(budgets))!=budgets or any(type(n) is not int or n<1 for n in budgets):
-        raise ValueError('INVALID_NMF_DIAGNOSTIC_BUDGETS')
-    for budget in budgets:
-        print(f'Graph02 diagnostics NMF: max iterations={budget}, starts={study.settings["nmf_starts"]}', flush=True)
-        settings = {**study.settings, 'low_rank_iterations':budget, 'nmf_diagnostic_audit':True}
+    """Validate the corrections without repeating the completed budget sweep."""
+    budget = study.settings.get('nmf_iterations', 300)
+    for policy in ('ROW_ABSTAIN','EXCLUDE_INCOMPATIBLE'):
+        print(f'Graph02 diagnostics NMF: {budget} iterations, projection={policy}', flush=True)
+        settings = {**study.settings, 'nmf_iterations':budget, 'nmf_projection_policy':policy,
+                    'nmf_diagnostic_audit':True}
         study.benchmark(settings=settings, methods=('I0','I2'),
-                        context=dict(design='INDUCTIVE_EXPLORATORY', diagnostic_budget=budget))
-    for rep, panel in product(('R0','R1','R4'), ('NATIVE','COMMON')):
-        transductive_panel(study, rep, panel)
+                        context=dict(design='INDUCTIVE_EXPLORATORY', diagnostic_budget=budget,
+                                     diagnostic_variant=policy))
+    for rep in ('R0','R1','R4'):
+        policies = ('NOMINAL_ONLY','NOMINAL_BINARY') if rep=='R4' else (None,)
+        for policy in policies:
+            worker = copy(study)
+            if policy is not None:
+                worker.settings = {**study.settings, 'famd_categorical_policy':policy}
+            variant = policy or 'PCA_SUPPORT_RECHECK'
+            # Revisit the original problematic PCA mask, while testing both
+            # FAMD policies on every prescribed mask. Smoke keeps its own grid.
+            scenarios = None if rep=='R4' or study.protocol.synthetic else [('MNAR', .20)]
+            native = study.completed[rep]
+            common = study.completed['COMMON']
+            for panel in ('NATIVE','COMMON'):
+                if (panel=='COMMON' and study.feature_id(native)==study.feature_id(common)
+                    and native.values.equals(common.values) and native.metadata.equals(common.metadata)
+                    and native.applicability.equals(common.applicability)
+                    and native.opportunity.equals(common.opportunity)
+                    and native.reasons.equals(common.reasons)
+                    and study.selected(native,study.panels[rep])==study.selected(common,study.panels[rep])):
+                    study.record(kind='factorial_diagnostic', design='PANEL_EQUIVALENCE',
+                        representation=rep, panel=panel, method='I5', diagnostic_variant=variant,
+                        status='SKIPPED_BY_GATE', reason='IDENTICAL_PANEL_TO_NATIVE')
+                    continue
+                transductive_panel(worker, rep, panel, scenarios=scenarios, variant=variant)

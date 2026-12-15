@@ -525,14 +525,15 @@ class TypedImputer:
                 model = self.low_rank[2]
                 projection_diagnostics = dict(model.diagnostics)
                 if self.settings.get('nmf_diagnostic_audit', False):
-                    z = (projection[model.span.index]-model.minimums)/model.span
-                    below = z.lt(0).any(axis=1)
-                    insufficient = z.notna().sum(axis=1).lt(model.minimum) & ~below
+                    _, _, below, insufficient, abstained, _ = model.projection_support(projection)
                     targets = (eligible & ~bundle.observed).loc[:, bundle.metadata.kind.eq('continuous')]
                     modeled = targets.loc[:, model.span.index]
+                    below_gate = below if model.projection_policy=='ROW_ABSTAIN' else np.zeros(len(below),bool)
                     projection_diagnostics.update(n_continuous_targets=int(targets.to_numpy().sum()),
-                        n_targets_below_training_minimum=int(modeled.loc[below].to_numpy().sum()),
-                        n_targets_insufficient_evidence=int(modeled.loc[insufficient].to_numpy().sum()),
+                        n_targets_with_incompatible_observation=int(modeled.loc[below].to_numpy().sum()),
+                        n_targets_below_training_minimum=int(modeled.loc[below_gate].to_numpy().sum()),
+                        n_targets_insufficient_evidence=int(modeled.loc[insufficient & ~below_gate].to_numpy().sum()),
+                        n_targets_recovered_below_minimum=int(modeled.loc[below & ~abstained].to_numpy().sum()),
                         n_targets_outside_model=int(targets.drop(columns=model.span.index).to_numpy().sum()))
                 self.diagnostics.append(dict(event='projection', **projection_diagnostics))
             for feature in estimate:

@@ -489,7 +489,7 @@ def test_nmf_diagnostic_starts_keep_identical_initializations(monkeypatch, mixed
     monkeypatch.setattr(s02_nmf, 'minimize', fail)
     raw = mixed.values[['x','y','z']]
     for budget in (100, 300):
-        model = s02_nmf.MaskedNMF(2, {**protocol.settings, 'low_rank_iterations':budget,
+        model = s02_nmf.MaskedNMF(2, {**protocol.settings, 'nmf_iterations':budget,
                                       'nmf_starts':3, 'nmf_diagnostic_audit':True}, seed=17)
         with pytest.raises(NmfFailure, match='NMF_NONCONVERGENCE'):
             model.fit(raw, [1.,1.,1.])
@@ -506,7 +506,7 @@ def test_focused_benchmark_preserves_masks_and_baseline(mixed, protocol):
     settings = {**protocol.settings, 'draws':1, 'mask_repeats':1, 'mcar_rates':[.2],
                 'other_rates':[], 'nmf_diagnostic_audit':True}
     first = benchmark(mixed, settings, 33, methods=('I0','I2'))
-    second = benchmark(mixed, {**settings, 'low_rank_iterations':100}, 33, methods=('I0','I2'))
+    second = benchmark(mixed, {**settings, 'nmf_iterations':100}, 33, methods=('I0','I2'))
     assert first[3]==second[3]
     assert {r['method'] for r in first[0]}=={'I0','I2'}
     baseline = lambda rows: [r for r in rows if r['method']=='I0']
@@ -542,3 +542,76 @@ def test_factorial_diagnostic_keeps_failed_targets_and_pairs_masks(mixed, protoc
     assert grouped.I0.equals(grouped.I5)
     assert frame.loc[frame.method.eq('I5'),'n_imputed'].sum()==0
     assert all(r['status']=='NOT_ESTIMABLE' for r in attempts if r['method']=='I5')
+
+
+def test_nmf_projection_candidate_preserves_observations_and_requires_rank():
+    from src._internal.studies.graph.stage02.s02_nmf import MaskedNMF
+
+    columns = ['a','b','c','d']
+    raw = pd.DataFrame([[-.5,.8,.3,np.nan],[-.5,.8,np.nan,np.nan],
+                        [.4,.8,.3,np.nan],[np.nan,np.nan,np.nan,np.nan]], columns=columns)
+    settings = {'nmf_iterations':300, 'low_rank_tolerance':1e-4, 'nmf_penalty':.1}
+    def model(policy):
+        fitted = MaskedNMF(2, {**settings,'nmf_projection_policy':policy}, 4)
+        fitted.minimums = pd.Series(0., index=columns)
+        fitted.span = pd.Series(1., index=columns)
+        fitted.weights = np.ones(4)
+        fitted.H = np.array([[1.,1.,0.,.7],[0.,0.,1.,.5]])
+        return fitted
+    reference = model('ROW_ABSTAIN')
+    alternative = model('EXCLUDE_INCOMPATIBLE')
+    old = reference.transform(raw)
+    new = alternative.transform(raw)
+    pd.testing.assert_frame_equal(new.where(raw.notna()),raw)
+    assert pd.isna(old.at[0,'d']) and np.isfinite(new.at[0,'d'])
+    assert pd.isna(new.at[1,'d']) and pd.isna(new.at[3,'d'])
+    pd.testing.assert_series_equal(old.loc[2],new.loc[2])
+    assert alternative.diagnostics['n_recovered_below_minimum']==1
+    # Rank-deficient remaining coordinates also cause abstention.
+    altered = alternative.H.copy()
+    alternative.H[:,2] = alternative.H[:,1]
+    assert pd.isna(alternative.transform(raw).at[0,'d'])
+    alternative.H = altered
+    assert alternative.options['maxiter']==300
+    assert alternative.state()['projection_policy']=='EXCLUDE_INCOMPATIBLE'
+
+
+def test_native_factorial_support_and_safe_error():
+    from src._internal.studies.graph.stage02.s02_native_completion import active_columns, runner_error
+
+    with pytest.raises(NotEstimable, match='INACTIVE_NATIVE_FACTORIAL_COLUMN:inactive'):
+        active_columns(pd.DataFrame({'active':[0.,1.,np.nan],'inactive':[1.,1.,np.nan]}))
+    assert runner_error('GRAPH02_R_STAGE:TUNE\nError: The algorithm fails to converge') == (
+        'NATIVE_FACTORIAL_RUNNER_FAILED:TUNE:NONCONVERGENCE')
+    assert runner_error('GRAPH02_R_STAGE:IMPUTE\nError: sensitive payload') == (
+        'NATIVE_FACTORIAL_RUNNER_FAILED:IMPUTE:UNCLASSIFIED_R_ERROR')
+
+
+@pytest.mark.parametrize('policy',['NOMINAL_ONLY','NOMINAL_BINARY'])
+def test_native_famd_shared_factor_codes_are_not_abb(mixed, protocol, policy):
+    import shutil
+    import subprocess
+
+    rscript = shutil.which('Rscript')
+    if rscript is None:
+        pytest.skip('Rscript unavailable')
+    check = subprocess.run([rscript,'--vanilla','-e',
+        'quit(status=if(requireNamespace("missMDA", quietly=TRUE)) 0 else 2)'],
+        capture_output=True, timeout=30)
+    if check.returncode:
+        pytest.skip('missMDA unavailable')
+    raw = mixed.values.copy()
+    raw['categorical2'] = pd.Series(np.where(np.arange(len(raw))%2==0,'a','b'),
+                                    index=raw.index,dtype='string')
+    raw.loc[['p4','p9'],'categorical2'] = pd.NA
+    meta = pd.concat([mixed.metadata, mixed.metadata.loc[['categorical']].rename(
+        index={'categorical':'categorical2'})])
+    bundle = make_bundle(raw,meta)
+    settings = {**protocol.settings, 'famd_categorical_policy':policy}
+    result = native_completion(bundle,'R4',[],{},{},{},settings,17)
+    pd.testing.assert_frame_equal(result.values.where(bundle.observed),raw)
+    for feature in ['categorical','categorical2'] + (['binary'] if policy=='NOMINAL_BINARY' else []):
+        hidden = ~bundle.observed[feature]
+        assert result.imputed_mask.loc[hidden,feature].all()
+        assert result.provenance.loc[hidden,feature].eq('FACTORIAL_IMPUTED').all()
+        assert result.values.loc[hidden,feature].isin(raw[feature].dropna()).all()

@@ -96,12 +96,17 @@ def load_protocol(path=DEFAULT_CONFIG, *, profile, seed=None, stage='release', s
     if set(overrides)-set(settings)-{'draws','mice_iterations','subsamples','permutations'}:
         raise ValueError('UNKNOWN_GRAPH02_PROFILE_KEY')
     settings.update(overrides)
+    settings.setdefault('nmf_iterations', settings['low_rank_iterations'])
+    settings.setdefault('nmf_projection_policy', 'ROW_ABSTAIN')
+    settings.setdefault('famd_categorical_policy', 'NOMINAL_ONLY')
     for name in ('min_observations','min_class','outer_folds','inner_folds','mask_repeats','draws','mice_iterations',
                  'forest_trees','forest_iterations','forest_leaf','pmm_donors','max_predictors','knn_k','knn_min_donors',
-                 'subsamples','permutations','low_rank_iterations','min_shared_domains','min_core_size',
+                 'subsamples','permutations','low_rank_iterations','nmf_iterations','min_shared_domains','min_core_size',
                  'min_representations','minimum_match_patients'):
         if type(settings.get(name)) is not int or settings[name]<1:
             raise ValueError('INVALID_RECONSTRUCTION_SETTING_'+name.upper())
+    if settings['nmf_projection_policy'] not in {'ROW_ABSTAIN','EXCLUDE_INCOMPATIBLE'} or settings['famd_categorical_policy'] not in {'NOMINAL_ONLY','NOMINAL_BINARY'}:
+        raise ValueError('INVALID_RECONSTRUCTION_CATEGORICAL_OR_PROJECTION_POLICY')
     for name in ('min_fraction','min_shared_weight','knn_overlap','patient_fraction','match_jaccard',
                  'stable_threshold','min_availability','minimum_success_fraction','core_threshold','min_pair_support'):
         value = settings.get(name)
@@ -272,7 +277,7 @@ class ReconstructionStudy:
 
     def record(self, *, kind, status, reason='', **fields):
         key = {k:fields[k] for k in ('representation','method','panel','draw','mask','weight','fold','scenario','repeat',
-             'fraction','replicate','parameter','control','ablation','resampling_method','design','diagnostic_budget') if k in fields}
+             'fraction','replicate','parameter','control','ablation','resampling_method','design','diagnostic_budget','diagnostic_variant') if k in fields}
         feature_set = fields.get('feature_set_id')
         if not feature_set and fields.get('panel') in self.completed:
             feature_set = self.feature_id(self.completed[fields['panel']])
@@ -414,6 +419,7 @@ class ReconstructionStudy:
 
     def attempt(self, kind, identity, build, *, reference=None, setting=None, store=True):
         started = monotonic()
+        error_detail = ''
         try:
             with warnings.catch_warnings(record=True) as captured:
                 warnings.simplefilter('always')
@@ -426,6 +432,8 @@ class ReconstructionStudy:
             status = 'PASS'
         except (NotEstimable, ResampleNotEstimable, legacy.MappingError, legacy.BlockNotEstimable) as exc:
             reason = str(exc).split(':')[0] if str(exc) else type(exc).__name__
+            if reason=='INACTIVE_NATIVE_FACTORIAL_COLUMN':
+                error_detail = str(exc).partition(':')[2]
             status = 'NOT_ESTIMABLE'
         except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError, subprocess.SubprocessError) as exc:
             # Numerical support failures in the existing representations are
@@ -434,8 +442,13 @@ class ReconstructionStudy:
             data_gate = message.startswith(('GOWER_', 'FAMD_', 'FEWER_THAN_', 'CLINICAL_MATRIX_',
                 'Representation lacks', 'No mixed source','Degenerate Mapper','S4 PCA','S3 PCA','NO_ELIGIBLE_'))
             reason = message.split(':')[0] if data_gate else type(exc).__name__
+            if message.startswith('NATIVE_FACTORIAL_RUNNER_FAILED:'):
+                reason = 'NATIVE_FACTORIAL_RUNNER_FAILED'
+                error_detail = message.partition(':')[2]
             status = 'NOT_ESTIMABLE' if data_gate else 'FAILED'
         row = self.record(kind=kind,status=status,reason=reason,seconds=monotonic()-started,**identity)
+        if error_detail:
+            row['error_detail'] = error_detail
         if status!='PASS':
             if store and kind in {'values','fusion','mask_only','observed_distance'}:
                 self.tables['coverage'].extend(
