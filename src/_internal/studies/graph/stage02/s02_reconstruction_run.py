@@ -58,7 +58,7 @@ PARQUETS = {
     'nodes':'02_mapper_nodes.parquet', 'edges':'02_mapper_edges.parquet', 'lens':'02_mapper_lens.parquet',
 }
 OWNED = {MANIFEST, *TABLES.values(), *PARQUETS.values()}
-STAGES = ('preflight','reconstruction','representations','observation','stability','release')
+STAGES = ('preflight','diagnostics','reconstruction','representations','observation','stability','release')
 
 
 @dataclass
@@ -272,7 +272,7 @@ class ReconstructionStudy:
 
     def record(self, *, kind, status, reason='', **fields):
         key = {k:fields[k] for k in ('representation','method','panel','draw','mask','weight','fold','scenario','repeat',
-             'fraction','replicate','parameter','control','ablation','resampling_method') if k in fields}
+             'fraction','replicate','parameter','control','ablation','resampling_method','design','diagnostic_budget') if k in fields}
         feature_set = fields.get('feature_set_id')
         if not feature_set and fields.get('panel') in self.completed:
             feature_set = self.feature_id(self.completed[fields['panel']])
@@ -504,7 +504,9 @@ class ReconstructionStudy:
             self.tables['geometry'].append(dict(experiment_id=eid,reference=ref_id,metric='lens_procrustes_disparity',
                                                 n_patients=len(space.lens),value=disparity))
 
-    def benchmark(self):
+    def benchmark(self, *, settings=None, methods=None, context=None):
+        settings = self.settings if settings is None else settings
+        context = {} if context is None else context
         if not self.completed['ALL'].values.shape[1]:
             self.record(kind='benchmark',status='NOT_ESTIMABLE',reason='NO_SUPPORTED_FEATURES')
             return
@@ -540,13 +542,13 @@ class ReconstructionStudy:
 
             return bundle_for(train,train), bundle_for(test,pd.concat([train,test]))
         metrics, diagnostics, attempts, masks, dependence = benchmark(
-            self.raw['ALL'],self.settings,self.seed,fold_panels=fold_panels,workers=self.protocol.workers)
-        self.tables['benchmark'].extend([*metrics,*aggregate_metrics(metrics)])
-        self.tables['diagnostics'].extend(diagnostics)
-        self.tables['hidden'].extend(masks)
-        self.tables['dependence'].extend(dependence)
+            self.raw['ALL'],settings,self.seed,fold_panels=fold_panels,workers=self.protocol.workers,methods=methods)
+        self.tables['benchmark'].extend({**row, **context} for row in [*metrics,*aggregate_metrics(metrics)])
+        self.tables['diagnostics'].extend({**row, **context} for row in diagnostics)
+        self.tables['hidden'].extend({**row, **context} for row in masks)
+        self.tables['dependence'].extend({**row, **context} for row in dependence)
         for row in attempts:
-            self.record(**row)
+            self.record(**{**row, **context})
 
     def representations(self, historical):
         self.historical = historical

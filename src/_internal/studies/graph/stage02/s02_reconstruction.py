@@ -329,7 +329,7 @@ class TypedImputer:
         filled.loc[rows, feature] = levels[predicted] if levels is not None else predicted
         return rows
 
-    def _low_rank(self, raw, rank, shrink):
+    def _low_rank(self, raw, rank, shrink, *, phase='final', inner_fold=None):
         if self.method == 'I2':
             meta = self.train.metadata.loc[raw.columns]
             weights = family_weights(meta)
@@ -340,10 +340,21 @@ class TypedImputer:
                 sizes = meta.groupby(fields,dropna=False).domain.transform('size')
                 weights = (1/(sizes*constructs*subdomains)).to_dict()
             model = MaskedNMF(rank, self.settings, self.seed)
+            started = monotonic()
+            reason = ''
             try:
                 model.fit(raw, [weights[c] for c in raw])
             except FactorFailure as exc:
-                raise NotEstimable(str(exc)) from exc
+                reason = str(exc)
+                raise NotEstimable(reason) from exc
+            finally:
+                if self.settings.get('nmf_diagnostic_audit', False):
+                    context = dict(nmf_phase=phase, inner_fold=inner_fold, n_train=len(raw),
+                                   n_continuous_features=raw.shape[1])
+                    self.diagnostics.extend({**context, **row} for row in model.start_diagnostics)
+                    self.diagnostics.append(dict(event='nmf_fit_attempt', **context, rank=rank,
+                        reason=reason, status='NOT_ESTIMABLE' if reason else 'PASS',
+                        seconds=monotonic()-started, **model.diagnostics))
             scale = raw.apply(lambda col: scales(col.dropna()))
             return model.minimums, scale, model, dict(rank=rank, estimator='nmf_regularized',
                 converged=True, **model.diagnostics)
@@ -398,16 +409,20 @@ class TypedImputer:
         for rank in sorted({min(limit, val) for val in self.settings['low_rank_ranks']}):
             for shrink in ([self.settings['nmf_penalty']] if self.method=='I2' else self.settings['low_rank_shrinkage']):
                 scores = []
-                for adjustment, test, mask in folds:
+                for inner_fold, (adjustment, test, mask) in enumerate(folds):
                     if rank>=min(adjustment.shape):
                         continue
                     try:
-                        model = self._low_rank(adjustment, rank, shrink)
+                        model = self._low_rank(adjustment, rank, shrink, phase='inner', inner_fold=inner_fold)
                     except NotEstimable:
                         continue
                     estimate = self._project(test.mask(mask), model)
                     residual = (estimate-test)/model[1]
                     scored = residual.where(mask).stack()
+                    if self.method=='I2' and self.settings.get('nmf_diagnostic_audit', False):
+                        self.diagnostics.append(dict(event='nmf_inner_projection', rank=rank, inner_fold=inner_fold,
+                            n_evaluable=int(mask.to_numpy().sum()), n_imputed=len(scored),
+                            **model[2].diagnostics))
                     if len(scored):
                         # Charge uncovered held targets a fixed loss in training-scale units.
                         missing = int(mask.to_numpy().sum())-len(scored)
@@ -507,7 +522,19 @@ class TypedImputer:
             estimate = self._project(projection, self.low_rank)
             if self.method=='I2':
                 self.diagnostics = [entry for entry in self.diagnostics if entry['event'] not in ('projection','clinical_bound')]
-                self.diagnostics.append(dict(event='projection', **self.low_rank[2].diagnostics))
+                model = self.low_rank[2]
+                projection_diagnostics = dict(model.diagnostics)
+                if self.settings.get('nmf_diagnostic_audit', False):
+                    z = (projection[model.span.index]-model.minimums)/model.span
+                    below = z.lt(0).any(axis=1)
+                    insufficient = z.notna().sum(axis=1).lt(model.minimum) & ~below
+                    targets = (eligible & ~bundle.observed).loc[:, bundle.metadata.kind.eq('continuous')]
+                    modeled = targets.loc[:, model.span.index]
+                    projection_diagnostics.update(n_continuous_targets=int(targets.to_numpy().sum()),
+                        n_targets_below_training_minimum=int(modeled.loc[below].to_numpy().sum()),
+                        n_targets_insufficient_evidence=int(modeled.loc[insufficient].to_numpy().sum()),
+                        n_targets_outside_model=int(targets.drop(columns=model.span.index).to_numpy().sum()))
+                self.diagnostics.append(dict(event='projection', **projection_diagnostics))
             for feature in estimate:
                 rows = eligible[feature] & raw[feature].isna()
                 values = estimate.loc[rows, feature].to_numpy()

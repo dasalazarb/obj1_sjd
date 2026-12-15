@@ -256,6 +256,9 @@ def test_operational_profiles_use_stable_separate_destinations(tmp_path, monkeyp
     screen = s02_reconstruction_cli.run_profile(cfg, args)
     assert screen == canonical / 'reconstruction' / 'clinical' / 'screen' / 'release'
     assert s02_reconstruction_cli.run_profile(cfg, args) == screen
+    args.stage = 'diagnostics'
+    assert s02_reconstruction_cli.run_profile(cfg, args) == screen.with_name('diagnostics')
+    args.stage = 'release'
     args.preflight_only = True
     assert s02_reconstruction_cli.run_profile(cfg, args) == screen.with_name('preflight')
     args.profile, args.preflight_only = 'full', False
@@ -471,3 +474,71 @@ def test_parallel_benchmark_matches_serial(mixed, protocol):
             left, right = left.drop(columns='seconds'), right.drop(columns='seconds')
         pd.testing.assert_frame_equal(left,right,check_exact=False,
                                      rtol=1e-9,atol=1e-10)
+
+
+def test_nmf_diagnostic_starts_keep_identical_initializations(monkeypatch, mixed, protocol):
+    from scipy.optimize import OptimizeResult
+    from src._internal.studies.graph.stage02 import s02_nmf
+    from src._internal.studies.graph.stage02.s02_missingness_registry import NotEstimable as NmfFailure
+
+    initializations = []
+    def fail(objective, initial, *, args, method, jac, bounds, options):
+        initializations.append(initial.copy())
+        return OptimizeResult(success=False, x=initial, fun=1.0, nit=options['maxiter'],
+                              status=1, message='iteration limit')
+    monkeypatch.setattr(s02_nmf, 'minimize', fail)
+    raw = mixed.values[['x','y','z']]
+    for budget in (100, 300):
+        model = s02_nmf.MaskedNMF(2, {**protocol.settings, 'low_rank_iterations':budget,
+                                      'nmf_starts':3, 'nmf_diagnostic_audit':True}, seed=17)
+        with pytest.raises(NmfFailure, match='NMF_NONCONVERGENCE'):
+            model.fit(raw, [1.,1.,1.])
+        assert len(model.start_diagnostics)==3
+        assert all(row['iterations_run']==budget and row['convergence_status']=='NMF_NONCONVERGENCE'
+                   for row in model.start_diagnostics)
+    for a, b in zip(initializations[:3],initializations[3:]):
+        np.testing.assert_array_equal(a,b)
+
+
+def test_focused_benchmark_preserves_masks_and_baseline(mixed, protocol):
+    from src._internal.studies.graph.stage02.s02_reconstruction_evaluation import benchmark
+
+    settings = {**protocol.settings, 'draws':1, 'mask_repeats':1, 'mcar_rates':[.2],
+                'other_rates':[], 'nmf_diagnostic_audit':True}
+    first = benchmark(mixed, settings, 33, methods=('I0','I2'))
+    second = benchmark(mixed, {**settings, 'low_rank_iterations':100}, 33, methods=('I0','I2'))
+    assert first[3]==second[3]
+    assert {r['method'] for r in first[0]}=={'I0','I2'}
+    baseline = lambda rows: [r for r in rows if r['method']=='I0']
+    pd.testing.assert_frame_equal(pd.DataFrame(baseline(first[0])),pd.DataFrame(baseline(second[0])))
+    assert any(row['event']=='nmf_start' for row in first[1])
+
+
+def test_factorial_diagnostic_keeps_failed_targets_and_pairs_masks(mixed, protocol):
+    from types import SimpleNamespace
+    from src._internal.studies.graph.stage02.s02_pre_full_diagnostics import transductive_panel
+
+    settings = {**protocol.settings, 'mask_repeats':1, 'mcar_rates':[.2], 'other_rates':[.2]}
+    attempts, inputs = [], []
+    tables = {'diagnostics':[], 'benchmark':[]}
+    def fit(bundle, method, draw, seed, rep, selected):
+        inputs.append((method,bundle.values.copy()))
+        if method=='I5':
+            raise NotEstimable('RSCRIPT_UNAVAILABLE')
+        return TypedImputer('I0',settings,seed).fit(bundle).transform(bundle)
+    study = SimpleNamespace(settings=settings, seed=33, tables=tables, panels={'R4':list(mixed.values)},
+        completed={'R4':mixed}, bundle_for=lambda completed,rep,panel: completed[rep],
+        feature_id=lambda bundle:'fixture', selected=lambda bundle,panel:panel, fit=fit,
+        record=lambda **row: attempts.append(row))
+    transductive_panel(study,'R4','NATIVE')
+    assert inputs[0][0]=='I5'
+    for (m0,x0),(m5,x5) in zip(inputs[1::2],inputs[2::2]):
+        assert (m0,m5)==('I0','I5')
+        pd.testing.assert_frame_equal(x0,x5)
+        assert (mixed.observed & x5.isna()).any().any()
+    frame = pd.DataFrame(tables['benchmark'])
+    assert set(frame.design)=={'TRANSDUCTIVE'}
+    grouped = frame.groupby(['scenario','mask_sha256','method']).n_evaluable.sum().unstack()
+    assert grouped.I0.equals(grouped.I5)
+    assert frame.loc[frame.method.eq('I5'),'n_imputed'].sum()==0
+    assert all(r['status']=='NOT_ESTIMABLE' for r in attempts if r['method']=='I5')
