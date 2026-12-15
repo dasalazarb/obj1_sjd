@@ -1,7 +1,19 @@
 <!doctype html><html lang="en"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'">
 <title>Mapper · Local support</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
+#guide{background:white;padding:1rem;border-radius:10px;margin-bottom:1rem}
+#groups{display:flex;flex-wrap:wrap;gap:.4rem}
+#groups button{margin:0;padding:.55rem .85rem;border-radius:20px}
+#groups [aria-pressed=true]{background:#126859;color:white;border-color:#126859}
+#choices{display:flex;flex-wrap:wrap;gap:.8rem;margin:1rem 0}
+#choices label{flex:1 1 190px;font-size:13px;font-weight:600}
+#choices select{display:block;width:100%;max-width:100%;margin:.3rem 0;font-size:14px;font-weight:400}
+#readout{border-left:4px solid #107868;background:#eff8f6;padding:.7rem 1rem}
+#readout p{margin:.25rem 0}summary{cursor:pointer;color:#476274;font-size:13px;margin-top:.6rem}
+#code{overflow-wrap:anywhere}
+
 body{margin:2rem auto;max-width:1380px;padding:0 2%;font:15px/1.45 system-ui;color:#162d3b;background:#f5f7fa}
 h1,h2{margin:.5em 0}small{color:#476274}select,input,button{font:inherit;color:inherit;background:white;border:1px solid #acbfca;border-radius:5px;padding:6px;margin:4px;max-width:95%}
 button{cursor:pointer}button:hover,.selected{background:#ffe1ad}main{display:grid;grid-template-columns:55% 45%;margin-top:1rem;background:white}section{padding:1rem;min-width:0;overflow:auto}
@@ -11,12 +23,22 @@ table{border-collapse:collapse;width:100%}td,th{padding:5px;text-align:left;bord
 <script>/*PLOTLY*/</script>
 <small>RESTRICTED · LOCAL USE ONLY</small><h1>Mapper nodes and shared patients</h1>
 <p id="status"></p>
-<label>Imputation <select id="imp"></select></label><label>Representation <select id="rep"></select></label>
-<label>Scenario <select id="scenario"></select></label><br>
-<select id="mode"><option value="repeated_subsampling">Subsampling</option><option value="classic_bootstrap">Bootstrap</option></select>
-<select id="filter"><option>All nodes</option><option>stable</option><option>unstable</option><option>isolated</option></select>
-<label>Min. support <input id="support" type="number" min="1" value="1" style="width:4em"></label>
-<label><input id="uncovered" type="checkbox" checked>Uncovered</label>
+<div id="guide">
+<h2>What would you like to explore?</h2>
+<div id="groups" role="group" aria-label="Experiment family"></div>
+<div id="choices">
+<label>Representation<select id="rep"></select></label>
+<label>Feature panel<select id="panel"></select></label>
+<label>Method<select id="imp"></select></label>
+<label>Experiment<select id="scenario"></select></label>
+</div>
+<div id="readout" aria-live="polite"><strong id="question"></strong><p id="meaning"></p><p id="counts"></p></div>
+<details><summary>Technical identifier</summary><code id="code"></code></details>
+</div>
+<label>Stability check <select id="mode"><option value="repeated_subsampling">Subsampling</option><option value="classic_bootstrap">Bootstrap</option></select></label>
+<select id="filter" aria-label="Node filter"><option>All nodes</option><option>stable</option><option>unstable</option><option>isolated</option></select>
+<label>Min. shared patients per edge <input id="support" type="number" min="1" value="1" style="width:4em"></label>
+<label><input id="uncovered" type="checkbox" checked>Show patients outside nodes</label><p id="help"></p>
 <main><section><div id="plot"></div><small>Lens coordinates · node centers are member averages. Teal indicates stable, slate indicates unstable, grey indicates limited support or QC failure. Line width shows shared membership.</small>
 <h2>Edges</h2><div id="links"></div></section>
 <section><h2 id="title">Select a node or edge</h2><p id="detail"></p><div id="people"></div><pre id="patient"></pre><div id="profile"></div></section></main>
@@ -25,13 +47,69 @@ const data=/*DATA*/, $=id=>document.getElementById(id), entries=Object.entries;
 let scene,selected='',patient='',mode;
 $('status').textContent='Reference '+data.status+' · Descriptive recovery among evaluable refits. No clinical probabilities or temporal transitions.';
 function options(id,list){$(id).replaceChildren(...list.map(([v,label])=>new Option(label,v)))}
-for(let key of ['imp','rep']){
-  options(key,[['','All'],...[...new Set(Object.values(data.scenes).map(s=>s[key]))].sort().map(v=>[v,v])]);
-  $(key).onchange=choose;
+const families={
+ values:['Clinical values','Which patients group together after filling in missing values?'],
+ mask_only:['Availability only','Do patients group together based on which measurements are available, regardless of their values?'],
+ mask_only_jaccard:['Availability overlap','How similar are the sets of measurements available for each pair of patients?'],
+ fusion:['Values + availability','How does the map change as measurement availability receives more weight?'],
+ observed_distance:['Observed pairs','How similar are patients on measurements observed for both?'],
+ parameter:['Mapper settings','How does changing the cover resolution or overlap affect the map?'],
+ ablation:['Feature removal','What changes when a block of features is removed?'],
+ delta:['Missing value shifts','How does the map respond to a shift in imputed values?']
+};
+const names={
+ R0:'Reference weighting',R1:'Balanced lab groups',R2:'Clinical domains (provisional)',R3:'Gower distance',R4:'Mixed data factor approach',
+ I0:'Median or mode',I1:'Chained equations',I2:'Regularized NMF',I3:'Random forests',I4:'Nearest neighbors',I5:'Factor reconstruction',I6:'Donor resampling',
+ NATIVE:'Features specific to this representation',COMMON:'Features shared across representations',
+ MASK:'Availability only',OBSERVED_GOWER:'Observed Gower distance',OBSERVED_DISTANCE_EQUAL_FAMILY:'Equal family weights',
+ B1:'Individual measurements',B2:'Feature families',B3:'Clinical domains'
+};
+const describe=v=>names[v]?v+' · '+names[v]:String(v).replaceAll('_',' ');
+const rows=entries(data.scenes);
+for(const [,s] of rows){
+ const parts=s.label.split(' / ');
+ s.panel??=parts[2];s.role??=parts[3];s.draw??=parts[4];
+}
+const roles=[...new Set(rows.map(([,s])=>s.role))];
+let family=roles.includes('values')?'values':roles[0];
+function variant(s){
+ const parts=[];
+ if(s.mask)parts.push(describe(s.mask));
+ if(s.weight!=null)parts.push((s.role==='observed_distance'?'Minimum shared weight ':'Availability weight ')+s.weight);
+ if(s.setting!=null)parts.push(({parameter:'Cubes / overlap ',delta:'Shift ',ablation:'Removed ' }[s.role]||'Setting ')+s.setting);
+ if(s.draw!=null && (s.role==='values'||s.role==='fusion'||Number(s.draw)>0))parts.push('Draw '+s.draw);
+ return parts.join(' · ')||'Map';
 }
 function choose(){
-  options('scenario',entries(data.scenes).filter(([k,s])=>['imp','rep'].every(f=>!$(f).value||s[f]===$(f).value)).map(([k,s])=>[k,s.label]));
-  select('');
+ $('groups').replaceChildren(...roles.map(role=>{
+   const b=button(families[role]?.[0]||describe(role),()=>{family=role;choose()});
+   b.setAttribute('aria-pressed',String(role===family));return b;
+ }));
+ let pool=rows.filter(([,s])=>s.role===family);
+ for(const field of ['rep','panel','imp']){
+   const el=$(field),old=el.value,values=[...new Set(pool.map(([,s])=>String(s[field])))].sort();
+   options(field,values.map(v=>[v,describe(v)]));
+   if(values.includes(old))el.value=old;
+   else if(field==='panel'&&values.includes('NATIVE'))el.value='NATIVE';
+   el.disabled=values.length<2;
+   el.onchange=choose;
+   pool=pool.filter(([,s])=>String(s[field])===el.value);
+ }
+ const labels=pool.map(([,s])=>variant(s));
+ options('scenario',pool.map(([k],i)=>[k,labels[i]+(labels.indexOf(labels[i])!==labels.lastIndexOf(labels[i])?' · Map '+(i+1):'')]));
+ $('scenario').disabled=pool.length<2;
+ select('');
+}
+function explain(s){
+ $('question').textContent=families[s.role]?.[1]||describe(s.role);
+ $('meaning').textContent=[names[s.rep]||describe(s.rep),names[s.panel]||describe(s.panel),names[s.imp]||describe(s.imp),$('scenario').selectedOptions[0].text].join(' • ')+
+   (s.role==='fusion'?' More weight gives availability a larger role in patient distances.':'')+
+   (['values','fusion'].includes(s.role)?' A draw is one version of the completed data.':'');
+ const nodes=entries(s.nodes).length;
+ $('counts').textContent=nodes+' nodes · '+entries(s.edges).length+' edges before filters. '+(nodes?'Select a node to see its members or an edge to see shared patients.':'No nodes were retained for this experiment.');
+ $('code').textContent=s.label;
+ $('help').textContent=(mode==='classic_bootstrap'?'Bootstrap samples patients with replacement.':'Subsampling uses smaller groups of patients without replacement.')+
+ ' Recovery counts how often a node or edge reappeared among evaluable refits. With zero evaluable refits, recovery is unknown.';
 }
 function button(text,action,active){let b=document.createElement('button');b.textContent=text;b.onclick=action;if(active)b.className='selected';return b}
 function select(key,p=''){selected=key;patient=p;render()}
@@ -42,6 +120,7 @@ function render(){
  for(const id of ['links','people','patient','detail','profile'])$(id).replaceChildren();
  $('title').textContent=selected||'Select a node or edge';
  if(!scene){Plotly.purge('plot');$('title').textContent='No compatible scenario';return}
+ explain(scene);
  let edge=scene.edges[selected],obj=edge||scene.nodes[selected],traces=[],centers={},filter=$('filter').value;
  for(let [id,n] of entries(scene.nodes)){
    if(filter==='isolated'?n.degree!==0:filter!=='All nodes'&&n[mode][0]!==filter)continue;
@@ -89,6 +168,6 @@ function profile(groups,edge){
  $('profile').append(table,'Small cells withheld. Empty or unobserved groups have no estimable contrast. Full estimates and reasons are in the restricted tables.');
 }
 for(let id of ['scenario','filter','support','uncovered'])$(id).onchange=()=>select('');
-$('mode').onchange=render;choose();
-$('plot').on('plotly_click',evt=>{let t=evt.points[0].data;t.person?select(selected,t.person):select(t.key)});
+$('mode').onchange=()=>select('');choose();
+if(scene)$('plot').on('plotly_click',evt=>{let t=evt.points[0].data;t.person?select(selected,t.person):select(t.key)});
 </script></html>
