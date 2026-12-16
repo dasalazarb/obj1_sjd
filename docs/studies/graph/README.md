@@ -699,3 +699,61 @@ validación de los resultados y autorización posterior.
 
 Referencia: Josse y Husson (2016), Journal of Statistical Software, 70(1),
 doi:10.18637/jss.v070.i01.
+
+
+## Full HPC: parallel execution and equivalence
+
+Use `sbatch src/studies/graph/run_graph_full.sbatch` from the repository root
+after validation. The launcher requests 32 CPUs, 192 GB and 96 h on norm,
+loads the existing provisioned Graph environment, and uses one BLAS/OpenMP
+thread per process. It runs only Graph02 with the canonical Full profile and
+the existing verified resume cache. No scientific parameter is changed.
+
+- Reconstruction benchmark: prepare each training-only fold and its artificial
+  masks once; distribute fold/method tasks. Evaluate every mask with one fitted
+  chain/forest before releasing it. Retain held-out predictions for pooled
+  scores. A deterministic I0 reference is recomputed within each method task;
+  reference metrics and masks are published only once.
+- Full-cohort reconstruction: preserve the draw-zero stopping rule and original
+  seeds; compute independent remaining draws in workers. Parent publishes
+  results. Reuse NATIVE/COMMON completion only on exact typed input equality
+  (values, metadata, applicability, opportunity, reasons; selected encodings
+  also checked for native factorial completion).
+- Stability: group candidate generation by representation, resampling mode
+  and ordered patient draw. Prepare the sample once across its methods and
+  weights, including bootstrap multiplicities. Reuse compatible value spaces
+  and observation distances within that task. Each fusion still constructs
+  its own distance/lens and Mapper graph. Candidate hashes, matching,
+  denominators, gates and budgets remain unchanged. Keep groups bounded by
+  representation rather than storing every representation's candidate graphs
+  simultaneously. Expected numerical/support failures retain their status;
+  unexpected group execution failures stop publication rather than hide
+  incomplete computations.
+- Independent observed-value permutations run in workers. R dependency checks
+  are cached per worker/runtime, while every required missMDA fit still runs.
+  Workers use bounded joblib batches; only the parent aggregates and publishes.
+  Full-cohort scenario construction, legacy control orchestration, matching,
+  consensus, figures and reporting retain their existing structure.
+
+No new dependencies or clinical outputs. The existing log records phase and
+group elapsed times, not estimated speedups. Run focused computational
+equivalence tests first:
+
+```bash
+source /data/salazarda/data/graph_env.sh
+"$PY" -m pytest -q tests/test_graph02_reconstruction_v2.py \
+  -k "grouped_refits_match or draw_local_preparation or parallel_benchmark or bounded_ordered_map"
+```
+
+Then run the synthetic serial/parallel release comparison:
+
+```bash
+"$PY" -m pytest -q tests/test_graph02_reconstruction_v2.py \
+  -k "parallel_smoke_equivalence"
+```
+
+Verify metrics, provenance/attempt status, masks, node and edge recovery and
+scenario denominators before Full. Timings and warning telemetry need not
+match. Tests use isolated temporary synthetic outputs; no clinical dataset
+is rebuilt. The existing clinical Screen is retained. Full is not a clinical
+reference approval, and Graph03 must not run automatically.

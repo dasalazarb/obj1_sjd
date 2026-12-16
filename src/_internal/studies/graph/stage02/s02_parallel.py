@@ -37,7 +37,7 @@ def _timed_call(function, item):
     return result, process_time() - start, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
-def ordered_map(function, items, workers=1):
+def ordered_map(function, items, workers=1, *, bounded=False):
     """Independent workers return results; only the parent aggregates/publishes."""
     global _TASK_CPU, _WORKER_RSS
     items = list(items)
@@ -48,9 +48,14 @@ def ordered_map(function, items, workers=1):
     # A spawned process is safer than forking an initialized BLAS runtime.
     # No automatic memmap of clinical arrays into shared temporary storage.
     with parallel_backend('loky', inner_max_num_threads=1):
-        results = Parallel(n_jobs=n_jobs, max_nbytes=None, pre_dispatch='n_jobs')(
-            delayed(_timed_call)(function, item) for item in items)
-    for result, cpu, rss in results:
-        _TASK_CPU += cpu
-        _WORKER_RSS = max(_WORKER_RSS, rss)
-        yield result
+        # Reuse the pool across bounded batches (also compatible with joblib 1.2).
+        # Avoid accumulating every large result in the parallel executor.
+        size = 2*n_jobs if bounded else len(items)
+        with Parallel(n_jobs=n_jobs,max_nbytes=None,pre_dispatch='n_jobs') as parallel:
+            for offset in range(0,len(items),size):
+                results = parallel(delayed(_timed_call)(function,item)
+                                   for item in items[offset:offset+size])
+                for result,cpu,rss in results:
+                    _TASK_CPU += cpu
+                    _WORKER_RSS = max(_WORKER_RSS,rss)
+                    yield result

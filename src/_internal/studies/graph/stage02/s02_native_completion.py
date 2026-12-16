@@ -1,5 +1,7 @@
 """Optional cohort-local missMDA completion, with no runtime installation."""
+from functools import lru_cache
 from pathlib import Path
+import os
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -54,6 +56,15 @@ def inactive_sources(bundle, selected, representation):
     return tuple(source for source in raw if source in inactive)
 
 
+@lru_cache(maxsize=8)
+def missmda_available(rscript, runtime):
+    """Check once per worker/runtime, never install or bypass a missing package."""
+    check = subprocess.run([rscript,'--vanilla','-e',
+        'quit(status=if(requireNamespace("missMDA", quietly=TRUE)) 0 else 2)'],
+        capture_output=True,check=False,timeout=30)
+    return check.returncode==0
+
+
 def native_completion(bundle, representation, selected, family, lab_groups, feature_to_lab, settings, seed, *, weights=None):
     if representation=='R2':
         raise NotEstimable('NO_VALIDATED_HIERARCHICAL_MFA_COMPLETION')
@@ -62,10 +73,9 @@ def native_completion(bundle, representation, selected, family, lab_groups, feat
     rscript = shutil.which('Rscript')
     if rscript is None:
         raise NotEstimable('RSCRIPT_UNAVAILABLE')
-    check = subprocess.run([rscript, '--vanilla', '-e',
-        'quit(status=if(requireNamespace("missMDA", quietly=TRUE)) 0 else 2)'],
-        capture_output=True, check=False, timeout=30)
-    if check.returncode:
+    runtime = tuple(os.environ.get(name,'') for name in
+                    ('PATH','R_HOME','R_LIBS','R_LIBS_USER','R_LIBS_SITE','LD_LIBRARY_PATH'))
+    if not missmda_available(rscript,runtime):
         raise NotEstimable('MISSMDA_UNAVAILABLE')
     raw = bundle.values
     eligible = bundle.eligible(settings['allow_unknown'])

@@ -106,90 +106,147 @@ def benchmark(bundle, settings, seed, *, fold_panels=None, workers=1, methods=No
                              reason='NO_OBSERVABLE_MAR_COVARIATE'))
     from .s02_parallel import ordered_map
 
+    # Prepare the training-only panel and artificial masks once per fold.
+    # I0 is inexpensive and deterministic; each method task computes its
+    # paired I0 prediction but only the I0 task publishes reference rows.
+    prepared = []
+    for fold,(a,b) in enumerate(KFold(folds,shuffle=True,random_state=seed).split(bundle.values)):
+        ids_train,ids_test = bundle.values.index[a],bundle.values.index[b]
+        train,test = (fold_panels(ids_train,ids_test) if fold_panels
+                      else (bundle.slice(ids_train),bundle.slice(ids_test)))
+        fold_masks = {}
+        if train.values.shape[1]:
+            for scenario,fraction in scenarios:
+                if scenario=='MAR' and not test.metadata.kind.eq('continuous').any():
+                    continue
+                for repeat in range(settings['mask_repeats']):
+                    mask_seed = child_seed(seed,'hidden',fold,scenario,fraction,repeat)
+                    hidden = artificial_mask(test,scenario,fraction,mask_seed)
+                    fold_masks[scenario,fraction,repeat] = (hidden,test.hide(hidden))
+        prepared.append((fold,train,test,fold_masks))
+
     def evaluate_fold(item):
-        fold, (a,b) = item
+        (fold,train,test,fold_masks),task_methods = item
         metrics, diagnostics, attempts, masks, dependence = [], [], [], [], []
-        ids_train, ids_test = bundle.values.index[a], bundle.values.index[b]
-        train, test = (fold_panels(ids_train,ids_test) if fold_panels
-                       else (bundle.slice(ids_train),bundle.slice(ids_test)))
+        emit_reference = task_methods[0]=='I0'
+        fit_methods = task_methods if emit_reference else ('I0',*task_methods)
         if not train.values.shape[1]:
             attempts.append(dict(kind='benchmark_fit',fold=fold,status='NOT_ESTIMABLE',
                                  reason='NO_SUPPORTED_FEATURES_IN_TRAINING_FOLD'))
             return metrics, diagnostics, attempts, masks, dependence
-        models = {}
-        for method in methods:
-            models[method] = []
+        # The former fold loop retained every fitted chain/forest for all
+        # draws. Evaluate all masks with one fitted model, then release it.
+        # Only small held-out prediction frames survive for pooled scores.
+        references = {}
+        if emit_reference:
+            for scenario,fraction in scenarios:
+                for repeat in range(settings['mask_repeats']):
+                    mask_seed = child_seed(seed,'hidden',fold,scenario,fraction,repeat)
+                    key = (scenario,fraction,repeat)
+                    if key not in fold_masks:
+                        attempts.append(dict(kind='benchmark',fold=fold,scenario=scenario,
+                            fraction=fraction,repeat=repeat,status='NOT_ESTIMABLE',
+                            reason='NO_OBSERVABLE_MAR_COVARIATE_IN_FOLD'))
+                        continue
+                    hidden,_ = fold_masks[key]
+                    context = dict(fold=fold,scenario=scenario,fraction=fraction,
+                                   repeat=repeat,mask_seed=mask_seed)
+                    for i,j in zip(*np.where(hidden)):
+                        masks.append({**context,'patient_id':test.values.index[i],
+                                      'feature':test.values.columns[j]})
+        for method in fit_methods:
+            predictions = {key:[] for key in fold_masks}
             for draw in range(settings['draws'] if method in STOCHASTIC_METHODS else 1):
-                fitted_seed = child_seed(seed, 'benchmark_fit', fold, method, draw)
+                fitted_seed = child_seed(seed,'benchmark_fit',fold,method,draw)
                 try:
-                    fit = TypedImputer(method, settings, fitted_seed).fit(train)
-                    models[method].append((draw, fit))
-                except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
-                    attempts.append(dict(kind='benchmark_fit', method=method, fold=fold, draw=draw, status='FAILED',
-                                         reason=type(exc).__name__, seed=fitted_seed))
-        for scenario, fraction in scenarios:
-            for repeat in range(settings['mask_repeats']):
-                mask_seed = child_seed(seed, 'hidden', fold, scenario, fraction, repeat)
-                if scenario=='MAR' and not test.metadata.kind.eq('continuous').any():
-                    attempts.append(dict(kind='benchmark',fold=fold,scenario=scenario,fraction=fraction,
-                        repeat=repeat,status='NOT_ESTIMABLE',reason='NO_OBSERVABLE_MAR_COVARIATE_IN_FOLD'))
+                    fitted = TypedImputer(method,settings,fitted_seed).fit(train)
+                except (ValueError,ArithmeticError,np.linalg.LinAlgError) as exc:
+                    if method!='I0' or emit_reference:
+                        attempts.append(dict(kind='benchmark_fit',method=method,fold=fold,
+                            draw=draw,status='FAILED',reason=type(exc).__name__,seed=fitted_seed))
                     continue
-                hidden = artificial_mask(test, scenario, fraction, mask_seed)
-                visible = test.hide(hidden)
-                context = dict(fold=fold, scenario=scenario, fraction=fraction, repeat=repeat, mask_seed=mask_seed)
-                for i,j in zip(*np.where(hidden)):
-                    masks.append({**context, 'patient_id':test.values.index[i], 'feature':test.values.columns[j]})
-                reference = None
-                for method, fits in models.items():
-                    predictions = []
-                    for draw, fitted in fits:
-                        identity = {**context, 'method':method, 'draw':draw, 'seed':fitted.seed}
-                        try:
-                            result = fitted.transform(visible, draw=mask_seed)
-                        except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
-                            attempts.append(dict(kind='benchmark', **identity, status='FAILED', reason=type(exc).__name__))
+                for key,(hidden,visible) in fold_masks.items():
+                    scenario,fraction,repeat = key
+                    mask_seed = child_seed(seed,'hidden',fold,scenario,fraction,repeat)
+                    context = dict(fold=fold,scenario=scenario,fraction=fraction,
+                                   repeat=repeat,mask_seed=mask_seed)
+                    identity = {**context,'method':method,'draw':draw,'seed':fitted.seed}
+                    try:
+                        result = fitted.transform(visible,draw=mask_seed)
+                    except (ValueError,ArithmeticError,np.linalg.LinAlgError) as exc:
+                        if method!='I0' or emit_reference:
+                            attempts.append(dict(kind='benchmark',**identity,status='FAILED',
+                                                 reason=type(exc).__name__))
+                        continue
+                    if method=='I0':
+                        references[key] = result.values
+                        if not emit_reference:
                             continue
-                        predictions.append(result.values)
-                        n_targets = int(hidden.to_numpy().sum())
-                        n_imputed = int((hidden & result.imputed_mask).to_numpy().sum())
-                        attempts.append(dict(kind='benchmark', **identity, status='PASS' if n_targets and n_imputed==n_targets else 'PARTIAL' if n_imputed else 'NOT_ESTIMABLE',
-                                             reason='' if n_targets and n_imputed==n_targets else
-                                                    'INCOMPLETE_HIDDEN_TARGETS' if n_targets else 'NO_EVALUABLE_HIDDEN_TARGETS',
-                                             n_evaluable=n_targets, n_imputed=n_imputed))
-                        if method=='I0':
-                            reference = result.values
-                        for prediction in _score_panel(test, train, hidden, result.values, identity, reference):
-                            feature = prediction['feature']
-                            target = hidden[feature]
-                            codes = result.provenance.loc[target, feature]
-                            abb = codes.eq('MARGINAL_ABB')
-                            prediction['strategy'] = 'FINAL'
-                            prediction['n_abb'] = int(abb.sum())
-                            prediction['n_primary'] = prediction['n_imputed']-prediction['n_abb']
-                            metrics.append(prediction)
-                            for strategy, use in [('ABB', abb), ('PRIMARY', ~abb & result.imputed_mask.loc[target,feature])]:
-                                if use.any():
-                                    score = score_target(test.values.loc[use.index[use],feature],
-                                        result.values.loc[use.index[use],feature], train.values[feature].dropna(),
-                                        test.metadata.at[feature,'kind'], test.metadata.at[feature,'levels'])
-                                    metrics.append({**identity, **score, 'feature':feature,
-                                        'domain':prediction['domain'], 'family':prediction['family'],
-                                        'type':prediction['type'], 'strategy':strategy,
-                                        'n_abb':int(use.sum()) if strategy=='ABB' else 0,
-                                        'n_primary':int(use.sum()) if strategy=='PRIMARY' else 0})
-                        if draw==0 and scenario=='MCAR' and repeat==0 and fraction==min(settings['mcar_rates'],key=lambda x:abs(x-.20)):
-                            dependence.extend(association_deltas(test,hidden,result.values,identity))
-                        diagnostics.extend({**identity, **row} for row in result.diagnostics
-                                           if row['event'] in ('transform','projection','clinical_bound') or not (repeat or scenario!=scenarios[0][0] or fraction!=scenarios[0][1]))
-                    if method in STOCHASTIC_METHODS and len(predictions)>1:
-                        metrics.extend(_score_draws(test, train, hidden, predictions,
-                            {**context,'method':method,'draw':'pooled'},reference))
+                    reference = references.get(key)
+                    if method in STOCHASTIC_METHODS:
+                        predictions[key].append(result.values)
+                    n_targets = int(hidden.to_numpy().sum())
+                    n_imputed = int((hidden & result.imputed_mask).to_numpy().sum())
+                    attempts.append(dict(kind='benchmark',**identity,
+                        status='PASS' if n_targets and n_imputed==n_targets else 'PARTIAL' if n_imputed else 'NOT_ESTIMABLE',
+                        reason='' if n_targets and n_imputed==n_targets else
+                               'INCOMPLETE_HIDDEN_TARGETS' if n_targets else 'NO_EVALUABLE_HIDDEN_TARGETS',
+                        n_evaluable=n_targets,n_imputed=n_imputed))
+                    for prediction in _score_panel(test,train,hidden,result.values,identity,reference):
+                        feature = prediction['feature']
+                        target = hidden[feature]
+                        codes = result.provenance.loc[target,feature]
+                        abb = codes.eq('MARGINAL_ABB')
+                        prediction['strategy'] = 'FINAL'
+                        prediction['n_abb'] = int(abb.sum())
+                        prediction['n_primary'] = prediction['n_imputed']-prediction['n_abb']
+                        metrics.append(prediction)
+                        for strategy,use in [('ABB',abb),('PRIMARY',~abb & result.imputed_mask.loc[target,feature])]:
+                            if use.any():
+                                score = score_target(test.values.loc[use.index[use],feature],
+                                    result.values.loc[use.index[use],feature],train.values[feature].dropna(),
+                                    test.metadata.at[feature,'kind'],test.metadata.at[feature,'levels'])
+                                metrics.append({**identity,**score,'feature':feature,
+                                    'domain':prediction['domain'],'family':prediction['family'],
+                                    'type':prediction['type'],'strategy':strategy,
+                                    'n_abb':int(use.sum()) if strategy=='ABB' else 0,
+                                    'n_primary':int(use.sum()) if strategy=='PRIMARY' else 0})
+                    if draw==0 and scenario=='MCAR' and repeat==0 and fraction==min(settings['mcar_rates'],key=lambda x:abs(x-.20)):
+                        dependence.extend(association_deltas(test,hidden,result.values,identity))
+                    diagnostics.extend({**identity,**row} for row in result.diagnostics
+                        if row['event'] in ('transform','projection','clinical_bound') or
+                           not (repeat or scenario!=scenarios[0][0] or fraction!=scenarios[0][1]))
+                del fitted
+            if method in STOCHASTIC_METHODS:
+                for key,values in predictions.items():
+                    if len(values)<=1:
+                        continue
+                    scenario,fraction,repeat = key
+                    hidden,_ = fold_masks[key]
+                    context = dict(fold=fold,scenario=scenario,fraction=fraction,repeat=repeat,
+                                   mask_seed=child_seed(seed,'hidden',fold,scenario,fraction,repeat))
+                    metrics.extend(_score_draws(test,train,hidden,values,
+                        {**context,'method':method,'draw':'pooled'},references.get(key)))
         return metrics, diagnostics, attempts, masks, dependence
 
-    tasks = enumerate(KFold(folds, shuffle=True, random_state=seed).split(bundle.values))
-    for result in ordered_map(evaluate_fold, tasks, workers):
-        for target, rows in zip((metrics, diagnostics, attempts, masks, dependence), result):
+    # Serial and parallel execution preserve the same fold/method semantics.
+    tasks = [(part,group) for part in prepared
+             for group in ((methods,) if workers<=1 else
+                           tuple((method,) for method in methods) if part[1].values.shape[1] else (('I0',),))]
+    for result in ordered_map(evaluate_fold,tasks,workers,bounded=True):
+        for target, rows in zip((metrics,diagnostics,attempts,masks,dependence),result):
             target.extend(rows)
+    # Same deterministic fold/mask/method order as the former fold-only loop.
+    # Stable sorting retains feature, draw, strategy and diagnostic order.
+    scenario_order = {key:i for i,key in enumerate(scenarios)}
+    method_order = {key:i for i,key in enumerate(methods)}
+    def output_order(row):
+        return (row.get('fold',-1),
+                -1 if row.get('kind')=='benchmark_fit' else
+                scenario_order.get((row.get('scenario'),row.get('fraction')),-1),
+                row.get('repeat',-1),method_order.get(row.get('method'),-1))
+    for target in (metrics,diagnostics,attempts,masks,dependence):
+        target.sort(key=output_order)
     attempts.extend([dict(kind='benchmark',method='I5',status='SKIPPED_BY_GATE',reason='MISSMDA_TRANSDUCTIVE_NO_INDUCTIVE_PROJECTION'),
                      dict(kind='benchmark',scenario='TEMPORAL',status='NOT_ESTIMABLE',reason='NO_VERIFIED_PRE_AGGREGATION_LINEAGE')])
     return metrics, diagnostics, attempts, masks, dependence

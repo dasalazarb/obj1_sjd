@@ -34,7 +34,8 @@ from .s02_reconstruction_evaluation import (
     aggregate_metrics, benchmark, co_membership, robust_cores, valid_membership,
 )
 from .s02_representations import build_space
-from .s02_resampling import match_sets, resample, comparison_budget
+from .s02_resampling import match_sets, resample, comparison_budget, grouped_candidates
+from .s02_parallel import ordered_map
 from .s02_missingness_registry import NotEstimable as ResampleNotEstimable
 from .s02_reporting import save_figure
 
@@ -59,6 +60,47 @@ PARQUETS = {
 }
 OWNED = {MANIFEST, *TABLES.values(), *PARQUETS.values()}
 STAGES = ('preflight','diagnostics','reconstruction','representations','observation','stability','release')
+
+
+def evaluate_attempt(build, mapper_config, store):
+    """Compute without publishing; workers never mutate shared output tables."""
+    started = monotonic()
+    error_detail = ''
+    space = geometry = mapped = None
+    captured = []
+    try:
+        with warnings.catch_warnings(record=True) as captured:
+            warnings.simplefilter('always')
+            space, geometry = build()
+            if not np.isfinite(space.lens).all() or np.ptp(space.lens,axis=0).max()==0:
+                raise NotEstimable('DEGENERATE_MAPPER_LENS')
+            mapped = analyze(space,mapper_config,audit=store)
+        reason = ''
+        status = 'PASS'
+    except (NotEstimable, ResampleNotEstimable, legacy.MappingError, legacy.BlockNotEstimable) as exc:
+        reason = str(exc).split(':')[0] if str(exc) else type(exc).__name__
+        if reason=='INACTIVE_NATIVE_FACTORIAL_COLUMN':
+            error_detail = str(exc).partition(':')[2]
+        status = 'NOT_ESTIMABLE'
+    except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError, subprocess.SubprocessError) as exc:
+        # Numerical support failures in the existing representations are
+        # reported distinctly from an unexpected implementation exception.
+        message = str(exc)
+        data_gate = message.startswith(('GOWER_', 'FAMD_', 'FEWER_THAN_', 'CLINICAL_MATRIX_',
+            'Representation lacks', 'No mixed source','Degenerate Mapper','S4 PCA','S3 PCA','NO_ELIGIBLE_'))
+        reason = message.split(':')[0] if data_gate else type(exc).__name__
+        if message.startswith('NATIVE_FACTORIAL_RUNNER_FAILED:'):
+            reason = 'NATIVE_FACTORIAL_RUNNER_FAILED'
+            error_detail = message.partition(':')[2]
+        status = 'NOT_ESTIMABLE' if data_gate else 'FAILED'
+    return (status,reason,error_detail,monotonic()-started,space,geometry,mapped,
+            '|'.join(sorted({type(w.message).__name__ for w in captured})))
+
+
+def equivalent_bundles(left, right):
+    """Exact typed inputs, not just equal feature names or counts."""
+    return all(getattr(left,name).equals(getattr(right,name)) for name in
+               ('values','metadata','applicability','opportunity','reasons'))
 
 
 def fusion_weights(method, mask, settings):
@@ -436,36 +478,10 @@ class ReconstructionStudy:
     def bundle_for(self, completed, representation, panel):
         return completed[representation] if panel=='NATIVE' else completed['COMMON']
 
-    def attempt(self, kind, identity, build, *, reference=None, setting=None, store=True):
-        started = monotonic()
-        error_detail = ''
-        try:
-            with warnings.catch_warnings(record=True) as captured:
-                warnings.simplefilter('always')
-                space, geometry = build()
-                mapper_config = setting or self.config
-                if not np.isfinite(space.lens).all() or np.ptp(space.lens,axis=0).max()==0:
-                    raise NotEstimable('DEGENERATE_MAPPER_LENS')
-                mapped = analyze(space,mapper_config,audit=store)
-            reason = ''
-            status = 'PASS'
-        except (NotEstimable, ResampleNotEstimable, legacy.MappingError, legacy.BlockNotEstimable) as exc:
-            reason = str(exc).split(':')[0] if str(exc) else type(exc).__name__
-            if reason=='INACTIVE_NATIVE_FACTORIAL_COLUMN':
-                error_detail = str(exc).partition(':')[2]
-            status = 'NOT_ESTIMABLE'
-        except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError, subprocess.SubprocessError) as exc:
-            # Numerical support failures in the existing representations are
-            # reported distinctly from an unexpected implementation exception.
-            message = str(exc)
-            data_gate = message.startswith(('GOWER_', 'FAMD_', 'FEWER_THAN_', 'CLINICAL_MATRIX_',
-                'Representation lacks', 'No mixed source','Degenerate Mapper','S4 PCA','S3 PCA','NO_ELIGIBLE_'))
-            reason = message.split(':')[0] if data_gate else type(exc).__name__
-            if message.startswith('NATIVE_FACTORIAL_RUNNER_FAILED:'):
-                reason = 'NATIVE_FACTORIAL_RUNNER_FAILED'
-                error_detail = message.partition(':')[2]
-            status = 'NOT_ESTIMABLE' if data_gate else 'FAILED'
-        row = self.record(kind=kind,status=status,reason=reason,seconds=monotonic()-started,**identity)
+    def attempt(self, kind, identity, build, *, reference=None, setting=None, store=True, evaluated=None):
+        status,reason,error_detail,seconds,space,geometry,mapped,warning_names = (
+            evaluate_attempt(build,setting or self.config,store) if evaluated is None else evaluated)
+        row = self.record(kind=kind,status=status,reason=reason,seconds=seconds,**identity)
         if error_detail:
             row['error_detail'] = error_detail
         if status!='PASS':
@@ -476,7 +492,7 @@ class ReconstructionStudy:
                     for patient in self.ids)
             return row,None
         row.update(n_processed=len(space.raw),n_features=len(space.features),
-                   warnings='|'.join(sorted({type(w.message).__name__ for w in captured})))
+                   warnings=warning_names)
         hard, _, _ = valid_membership(mapped)
         summary = dict(n_processed=len(space.raw), n_features=len(space.features), n_covered=int(mapped['covered'].sum()),
             n_assigned=int(np.isfinite(hard).sum()), coverage_eligible=float(mapped['covered'].sum()/len(self.ids)),
@@ -585,6 +601,8 @@ class ReconstructionStudy:
     def representations(self, historical):
         self.historical = historical
         cache = {}
+        cache_inputs = {}
+        worker = self.refit_worker()
         for rep, method, panel in product(REPRESENTATIONS,METHODS,('NATIVE','COMMON')):
             bundle = self.bundle_for(self.completed,rep,panel)
             raw_panel = self.bundle_for(self.raw,rep,panel)
@@ -595,7 +613,9 @@ class ReconstructionStudy:
                 row = self.record(kind='values',status='NOT_APPLICABLE',reason='GOWER_NOT_FACTORIAL',**identity,draw=0)
                 self.tables['representations'].append(row)
                 continue
-            for draw in range(self.settings['draws'] if method in STOCHASTIC_METHODS else 1):
+            pending = {}
+            total_draws = self.settings['draws'] if method in STOCHASTIC_METHODS else 1
+            for draw in range(total_draws):
                 if draw and method in {'I2','I4','I6'}:
                     previous = self.results.get((rep,method,panel,0))
                     if previous and not previous[4].provenance.eq('MARGINAL_ABB').any().any():
@@ -608,10 +628,37 @@ class ReconstructionStudy:
                     self.record(kind='values',status='PLANNED',reason='STAGE_BOUNDARY',**context)
                     continue
 
+                if draw==1 and self.protocol.workers>1:
+                    tasks = [((feature_id,method,d,rep if method=='I5' else ''),d)
+                             for d in range(1,total_draws)]
+                    tasks = [task for task in tasks if task[0] not in cache]
+                    def complete(task):
+                        key,d = task
+                        started = monotonic()
+                        try:
+                            with warnings.catch_warnings(record=True) as captured:
+                                warnings.simplefilter('always')
+                                result = worker.cached_completion(key,bundle,method,d,
+                                    child_seed(worker.seed,'values',*key),rep,selected)
+                            return key,(result,monotonic()-started,
+                                        tuple(sorted({type(w.message).__name__ for w in captured})))
+                        except (ValueError,RuntimeError,ArithmeticError,np.linalg.LinAlgError,subprocess.SubprocessError):
+                            # Re-enter the existing serial error-classification
+                            # path for failed fits rather than lose their reason.
+                            return key,None
+                    pending.update(ordered_map(complete,tasks,self.protocol.workers,bounded=True))
+                ready = pending.pop(fit_id,None)
+
                 def build():
+                    if fit_id in cache:
+                        previous, previous_selected = cache_inputs[fit_id]
+                        if not equivalent_bundles(previous,bundle) or (method=='I5' and previous_selected!=tuple(selected)):
+                            raise ValueError('RECONSTRUCTION_CACHE_INPUT_MISMATCH')
                     if fit_id not in cache:
-                        result = self.cached_completion(fit_id,bundle,method,draw,seed,rep,selected)
+                        result = (ready[0] if ready is not None else
+                                  self.cached_completion(fit_id,bundle,method,draw,seed,rep,selected))
                         cache[fit_id] = result
+                        cache_inputs[fit_id] = (bundle,tuple(selected))
                         reconstruction_id = fingerprint(self.identity,*fit_id)[:24]
                         self.tables['diagnostics'].extend(dict(reconstruction_id=reconstruction_id,**context,**{
                           k:v for k,v in item.items() if k not in context}) for item in result.diagnostics)
@@ -626,6 +673,10 @@ class ReconstructionStudy:
 
                 prior = historical.get(rep)
                 row, item = self.attempt('values',context,build,reference=prior['mapped'] if prior else None)
+                if ready is not None:
+                    row['seconds'] += ready[1]
+                    row['warnings'] = '|'.join(sorted(set(ready[2]) |
+                                              set(filter(None,row.get('warnings','').split('|')))))
                 self.tables['representations'].append(row)
                 if item:
                     self.results[rep,method,panel,draw] = (row,*item,bundle,cache[fit_id])
@@ -799,7 +850,7 @@ class ReconstructionStudy:
     def refit_worker(self):
         """Keep only the inputs needed by refits, not accumulated result tables."""
         worker = object.__new__(type(self))
-        fields = ('settings','values','baseline','registry','manifest','family','config',
+        fields = ('settings','seed','protocol','identity','cohort','values','baseline','registry','manifest','family','config',
                   'lab_frame','lab_groups','feature_to_lab','ids','evidence','temporal')
         for name in fields:
             setattr(worker, name, getattr(self, name))
@@ -809,106 +860,133 @@ class ReconstructionStudy:
             worker.preparation.master = None
         return worker
 
-    def _refit(self, positions, row, repetition_seed):
-        ids = self.ids[positions]
-        rep,method,panel = row['representation'],row['method'],row['panel']
-        # Fusion weights share the same sampled value fit. Bound memory to
-        # the current representation and imputer, even in Full.
-        identity = (rep,method,panel)
-        if getattr(self,'_fusion_key',None)!=identity:
-            self._fusion_key, self._fusion_cache = identity, {}
-        cache_key = (repetition_seed,positions.tobytes())
-        if row['kind']=='fusion' and cache_key in self._fusion_cache:
-            space,raw_rep = self._fusion_cache[cache_key]
-            return self._fuse_refit(space, raw_rep, row, ids)
-        panels,raw,completed = self.prepare(ids)
-        bundle = self.bundle_for(completed,rep,panel)
-        selection = self.selected(bundle,panels[rep])
-        try:
-            if row['kind']=='mask_only':
-                profile = self._profile(raw[rep],row['mask'],ids)
-                distance, _ = fuse_distance(None,mask_distance(profile)[0],1.)
-                return distance_space(pd.DataFrame(index=raw[rep].values.index),distance,'MASK_ONLY')[0]
-            if method=='HISTORICAL_REFERENCE':
-                raise ValueError('HISTORICAL_REFITS_RUN_IN_EXISTING_GRAPH02')
-            reconstruction = self.fit(bundle,method,0,repetition_seed,rep,selection,groups=ids)
-            space = self.native_space(rep,bundle,reconstruction,selection)
-            if row['kind']=='fusion':
-                if len(self._fusion_cache)<64:
-                    self._fusion_cache[cache_key] = space, raw[rep]
-                return self._fuse_refit(space, raw[rep], row, ids)
-            return space
-        except (NotEstimable,legacy.MappingError,legacy.BlockNotEstimable) as exc:
-            raise ResampleNotEstimable(str(exc)) from exc
+    def refit_for_draw(self, positions, repetition_seed=None):
+        """Prepare once per ordered sample, keeping multiplicities in the fit.
 
-    def _fuse_refit(self, space, raw, row, ids):
-        try:
-            profile = self._profile(raw,row['mask'],ids)
-            d, _ = fuse_distance(space.distance,mask_distance(profile)[0],row['weight'])
-            return distance_space(space.raw,d,'DISTANCE_FUSION')[0]
-        except NotEstimable as exc:
-            raise ResampleNotEstimable(str(exc)) from exc
+        The returned closure lives only within one task. Native/common fits
+        may share work only for identical typed bundles and selected encodings.
+        Fusion geometries and Mapper outputs are always scenario-specific.
+        """
+        ids = self.ids[positions]
+        seed = child_seed(self.seed,tuple(positions.tolist())) if repetition_seed is None else repetition_seed
+        prepared = None
+        spaces = {}
+        masks = {}
+
+        def fit(row):
+            nonlocal prepared
+            rep,method,panel = row['representation'],row['method'],row['panel']
+            if prepared is None:
+                prepared = self.prepare(ids)
+            panels,raw,completed = prepared
+            try:
+                def observation_matrix():
+                    key = (rep,row['mask'])
+                    if key not in masks:
+                        masks[key] = mask_distance(self._profile(raw[rep],row['mask'],ids))[0]
+                    return masks[key]
+                if row['kind']=='mask_only':
+                    distance,_ = fuse_distance(None,observation_matrix(),1.)
+                    return distance_space(pd.DataFrame(index=raw[rep].values.index),
+                                          distance,'MASK_ONLY')[0]
+                bundle = self.bundle_for(completed,rep,panel)
+                selected = self.selected(bundle,panels[rep])
+                key = (rep,method,tuple(selected))
+                entries = spaces.setdefault(key,[])
+                entry = next(((value,error) for previous,value,error in entries
+                              if equivalent_bundles(previous,bundle)),None)
+                if entry is None:
+                    try:
+                        result = self.fit(bundle,method,0,seed,rep,selected,groups=ids)
+                        space = self.native_space(rep,bundle,result,selected)
+                    except (ValueError,RuntimeError,ArithmeticError,np.linalg.LinAlgError,subprocess.SubprocessError) as exc:
+                        entries.append((bundle,None,exc))
+                        raise
+                    entries.append((bundle,space,None))
+                else:
+                    space,error = entry
+                    if error is not None:
+                        raise error
+                if row['kind']=='fusion':
+                    distance,_ = fuse_distance(space.distance,observation_matrix(),row['weight'])
+                    return distance_space(space.raw,distance,'DISTANCE_FUSION')[0]
+                return space
+            except (NotEstimable,legacy.MappingError,legacy.BlockNotEstimable) as exc:
+                raise ResampleNotEstimable(str(exc)) from exc
+        return fit
+
+    def _refit(self, positions, row, repetition_seed):
+        # Single-scenario reference path; preserve explicit seed callers.
+        return self.refit_for_draw(positions,repetition_seed)(row)
 
     def sampling(self):
         successes = [(r,m) for (rep,method,panel,draw),(r,_,m,_,_) in self.results.items()
                      if draw==0]
         successes.extend(getattr(self,'fusion',[]))
         covered_stability = {}
-        worker = self.refit_worker() if self.protocol.workers > 1 else self
+        worker = self.refit_worker()
+        cache = self.protocol.cache / 'resampling' if self.protocol.cache is not None else None
+        settings = {**self.settings, **(self.topology.settings if self.topology else {}),
+                    'workers':self.protocol.workers}
+        groups = {}
         for row,mapped in successes:
-            eid = row['experiment_id']
             if self.protocol.profile=='screen' and row['method'] not in {'I0','I1','I2','I5','MASK'}:
                 self.record(kind='sampling',status='SCREEN_ONLY',reason='REFITS_RESERVED_FOR_FULL',
                             representation=row['representation'],method=row['method'],panel=row['panel'])
                 continue
-            seed = self.seed
-            # Fusion rows intentionally retain their existing shared value-fit cache.
-            engine = self if row['kind']=='fusion' else worker
-            config = self.config
-            def refit(positions):
-                return engine._refit(positions,row,child_seed(seed,tuple(positions.tolist())))
-            cache = self.protocol.cache / 'resampling' if self.protocol.cache is not None else None
-            try:
-                scene = self.topology.scenarios[eid] if self.topology else None
-                settings = {**self.settings, **(self.topology.settings if scene else {}),
-                            'workers': 1 if row['kind']=='fusion' else self.protocol.workers}
-                budget, boots, comparison_group = comparison_budget(row, settings)
-                if scene is not None:
-                    scene['meta']['resampling_comparison_group'] = comparison_group
-                    scene['meta']['planned_subsampling_replicates'] = budget
-                    scene['meta']['planned_bootstrap_replicates'] = boots
-                row['resampling_comparison_group'] = comparison_group
-                for mode, requested in [('classic_bootstrap',boots),('repeated_subsampling',budget)]:
-                    result = resample(mapped['community_sets'],len(self.ids),refit,
-                        lambda space: analyze(space,config),settings,seed=seed,identifier=eid,
-                        method=mode,replicates=requested,cache_dir=cache,cache_key=self.identity,topology=scene)
+            eid = row['experiment_id']
+            scene = self.topology.scenarios[eid] if self.topology else None
+            budget,boots,comparison_group = comparison_budget(row,settings)
+            if scene is not None:
+                scene['meta'].update(resampling_comparison_group=comparison_group,
+                                     planned_subsampling_replicates=budget,
+                                     planned_bootstrap_replicates=boots)
+            row['resampling_comparison_group'] = comparison_group
+            # Bound parent/worker memory to one representation at a time.
+            groups.setdefault(row['representation'],[]).append((row,mapped,scene,budget,boots))
+
+        config = self.config
+        for representation,group in groups.items():
+            for mode in ('classic_bootstrap','repeated_subsampling'):
+                plans = []
+                for row,_,scene,budget,boots in group:
+                    plans.append(dict(row={k:row[k] for k in ('experiment_id','kind','representation',
+                                      'method','panel','mask','weight') if k in row},
+                                      ids=np.asarray(scene['ids'],dtype=str) if scene is not None else None,
+                                      requested=boots if mode=='classic_bootstrap' else budget))
+                print(f'Graph02 refits {representation}/{mode}: {len(plans)} scenarios, '
+                      f'{max(p["requested"] for p in plans)} draws, workers={self.protocol.workers}',flush=True)
+                started = monotonic()
+                candidates = grouped_candidates(plans,len(self.ids),worker.refit_for_draw,
+                    lambda space: analyze(space,config),settings,seed=self.seed,method=mode,
+                    cache_dir=cache,cache_key=self.identity,workers=self.protocol.workers)
+                for row,mapped,scene,budget,boots in group:
+                    eid = row['experiment_id']
+                    requested = boots if mode=='classic_bootstrap' else budget
+                    result = resample(mapped['community_sets'],len(self.ids),None,None,settings,
+                        seed=self.seed,identifier=eid,method=mode,replicates=requested,
+                        topology=scene,computed=candidates.pop(eid))
+                    for attempt in result['attempts']:
+                        self.record(kind='sampling_replicate',resampling_method=mode,
+                            status={'success':'PASS','failed':'FAILED','NOT_ESTIMABLE':'NOT_ESTIMABLE'}[attempt['status']],
+                            reason=attempt['reason'],control=eid,replicate=attempt['replicate_id'],
+                            seed=attempt['seed'],n_processed=attempt['n_unique_patients'],
+                            sample_sha256=attempt['sample_sha256'],
+                            resampling_comparison_group=row['resampling_comparison_group'])
+                    # Preserve historical community outputs: subsampling only.
                     if mode=='classic_bootstrap':
-                        for attempt in result['attempts']:
-                            self.record(kind='sampling_replicate',resampling_method=mode,
-                                status={'success':'PASS','failed':'FAILED','NOT_ESTIMABLE':'NOT_ESTIMABLE'}[attempt['status']],
-                                reason=attempt['reason'],control=eid,replicate=attempt['replicate_id'],seed=attempt['seed'],
-                                n_processed=attempt['n_unique_patients'],sample_sha256=attempt['sample_sha256'],
-                                resampling_comparison_group=comparison_group)
-            except (ValueError,RuntimeError,ArithmeticError,subprocess.SubprocessError) as exc:
-                self.record(kind='sampling',status='FAILED',reason=type(exc).__name__,control=eid)
-                continue
-            for attempt in result['attempts']:
-                status = {'success':'PASS','failed':'FAILED','NOT_ESTIMABLE':'NOT_ESTIMABLE'}[attempt['status']]
-                self.record(kind='sampling_replicate',status=status,reason=attempt['reason'],
-                    control=eid,replicate=attempt['replicate_id'],seed=attempt['seed'],n_processed=attempt['n_unique_patients'],
-                    resampling_method='repeated_subsampling',sample_sha256=attempt['sample_sha256'],
-                    resampling_comparison_group=comparison_group)
-            for stability in result['stability']:
-                row_out = {**stability,'experiment_id':eid,'availability':stability['n_evaluable']/stability['n_requested'],
-                           'match_jaccard':self.settings['match_jaccard'],'stable_threshold':self.settings['stable_threshold']}
-                row_out['stable'] &= row_out['availability']>=self.settings['min_availability']
-                row_out['stable'] &= bool(mapped['supported'][row_out['community_id']])
-                if row_out['stable']:
-                    hard,_,_ = valid_membership(mapped)
-                    covered_stability.setdefault(eid,set()).update(self.ids[hard==row_out['community_id']])
-                self.tables['stability'].append(row_out)
-            row['resampling_success_fraction'] = result['n_success']/result['n_requested']
-        self._fusion_cache = {}
+                        continue
+                    for stability in result['stability']:
+                        row_out = {**stability,'experiment_id':eid,'availability':stability['n_evaluable']/stability['n_requested'],
+                                   'match_jaccard':self.settings['match_jaccard'],'stable_threshold':self.settings['stable_threshold']}
+                        row_out['stable'] &= row_out['availability']>=self.settings['min_availability']
+                        row_out['stable'] &= bool(mapped['supported'][row_out['community_id']])
+                        if row_out['stable']:
+                            hard,_,_ = valid_membership(mapped)
+                            covered_stability.setdefault(eid,set()).update(self.ids[hard==row_out['community_id']])
+                        self.tables['stability'].append(row_out)
+                    row['resampling_success_fraction'] = result['n_success']/result['n_requested']
+                print(f'Graph02 refits {representation}/{mode} elapsed_s={monotonic()-started:.2f}',flush=True)
         for coverage in self.tables['coverage']:
             coverage['stable'] = coverage['patient_id'] in covered_stability.get(coverage['experiment_id'],())
 
@@ -938,8 +1016,9 @@ class ReconstructionStudy:
             return
         row,_,mapped,bundle,treatment = primary
         selected = self.selected(bundle,self.panels['R0'])
-        for repetition in range(self.settings['permutations']):
-            seed = child_seed(self.seed,'permutation',repetition)
+        worker = self.refit_worker()
+        def permutation(repetition):
+            seed = child_seed(worker.seed,'permutation',repetition)
             rng = np.random.default_rng(seed)
             from dataclasses import replace
             permuted = bundle.values.copy()
@@ -948,10 +1027,14 @@ class ReconstructionStudy:
                 permuted.loc[observed,feature] = rng.permutation(permuted.loc[observed,feature].to_numpy())
             permuted = replace(bundle,values=permuted)
             def build():
-                result = self.fit(permuted,'I0',0,seed,'R0',selected)
-                return self.native_space('R0',permuted,result,selected), {}
+                result = worker.fit(permuted,'I0',0,seed,'R0',selected)
+                return worker.native_space('R0',permuted,result,selected), {}
+            return repetition,seed,evaluate_attempt(build,worker.config,False)
+        for repetition,seed,evaluated in ordered_map(permutation,range(self.settings['permutations']),
+                                                     self.protocol.workers,bounded=True):
             out,_ = self.attempt('permutation',dict(representation='R0',method='I0',panel='NATIVE',
-                control='PERMUTED_OBSERVED_VALUES',replicate=repetition,seed=seed),build,reference=mapped,store=False)
+                control='PERMUTED_OBSERVED_VALUES',replicate=repetition,seed=seed),None,
+                reference=mapped,store=False,evaluated=evaluated)
             self.tables['controls'].append(out)
         for label, features in [
                                 ('SEROLOGY',[f for f in selected if self.family[f]=='SERO'])]:
@@ -1275,16 +1358,24 @@ class ReconstructionStudy:
 
     def run(self, directory, historical, old_controls, old_experiments, figure_dir, figure_prefix, mapper_grid):
         self.grid = mapper_grid
-        self.preflight()
+        def phase(name, function, *args):
+            started = monotonic()
+            print(f'Graph02 phase {name} start',flush=True)
+            try:
+                return function(*args)
+            finally:
+                print(f'Graph02 phase {name} elapsed_s={monotonic()-started:.2f}',flush=True)
+        phase('preflight',self.preflight)
         if self.protocol.includes('reconstruction'):
-            self.benchmark()
-        self.representations(historical)
+            phase('benchmark',self.benchmark)
+        phase('representations',self.representations,historical)
         if self.protocol.includes('observation'):
-            self.observation()
+            phase('observation',self.observation)
         if self.protocol.includes('stability'):
-            self.sampling()
+            phase('sampling',self.sampling)
             controls = [r for r in old_experiments if r['kind'] in {
                 'observation_control','observation_panel_sensitivity','administrative_stratum','administrative_control'}]
-            self.perturbations([*old_controls,*controls],[r for r in old_experiments if 'ablation' in r['kind']])
-            self.consensus()
-        return self.write(directory,figure_dir,figure_prefix)
+            phase('perturbations',self.perturbations,[*old_controls,*controls],
+                  [r for r in old_experiments if 'ablation' in r['kind']])
+            phase('consensus',self.consensus)
+        return phase('write',self.write,directory,figure_dir,figure_prefix)

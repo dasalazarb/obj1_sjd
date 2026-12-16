@@ -62,70 +62,115 @@ def collapse_bootstrap(space,draw):
                  space.weights,space.method,space.features),unique
 
 
+def compute_candidate(r, replicate_seed, draw, fit, map_space, *, identifier, method,
+                      cache_dir=None, cache_key='', ids=None):
+    """Fit/map a single immutable draw; reuse the existing checked candidate cache."""
+    if ids is not None:
+        cache_key += 'mapper-node-v1' + json.dumps(ids.tolist())
+    key=hashlib.sha256((cache_key+identifier+method+str(replicate_seed)+draw.tobytes().hex()).encode()).hexdigest()
+    cache=Path(cache_dir)/f'{key}.json' if cache_dir else None
+    result=None
+    if cache and cache.is_file():
+        envelope=json.loads(cache.read_text())
+        payload=json.dumps(envelope['payload'],sort_keys=True,separators=(',',':'))
+        if envelope.get('sha256')!=hashlib.sha256(payload.encode()).hexdigest():
+            raise ValueError('Resampling cache integrity failure')
+        result=envelope['payload']
+    if result is None:
+        try:
+            space=fit(draw)
+            unique=draw
+            if method=='classic_bootstrap': space,unique=collapse_bootstrap(space,draw)
+            mapped=map_space(space)
+            candidate_ids=[c for c in range(len(mapped['community_sets'])) if mapped['supported'][c]]
+            sets=[set(unique[list(mapped['community_sets'][c])].tolist()) for c in candidate_ids]
+            hard=mapped['hard']
+            valid=[i for i,h in enumerate(hard) if np.isfinite(h) and not mapped['ties'][i] and mapped['supported'][int(h)]]
+            result={'status':'success','sets':[sorted(s) for s in sets],
+                'valid_patients':[int(unique[i]) for i in valid], 'hard':[int(hard[i]) for i in valid],
+                'candidate_ids':candidate_ids}
+            if ids is not None:
+                from .s02_node_matching import graph_sets
+                result.update(nodes={k: sorted(v) for k,v in graph_sets(mapped, ids[unique]).items()},
+                              edges=list(mapped['nerve'].edges()))
+        except (legacy.MappingError,legacy.LAB.LabContractError):
+            raise
+        except NotEstimable as exc:
+            result={'status':'NOT_ESTIMABLE','reason':str(exc)}
+        except (ValueError,np.linalg.LinAlgError) as exc:
+            result={'status':'failed','reason':str(exc).split(':')[0]}
+        except subprocess.TimeoutExpired:
+            result={'status':'failed','reason':'NATIVE_FACTORIAL_TIMEOUT'}
+        except RuntimeError as exc:
+            if not str(exc).startswith('NATIVE_FACTORIAL_RUNNER_FAILED:'):
+                raise
+            result={'status':'failed','reason':str(exc)}
+        if cache:
+            cache.parent.mkdir(parents=True,exist_ok=True)
+            payload=json.dumps(result,sort_keys=True,separators=(',',':'))
+            write_json(cache,{'payload':result,'sha256':hashlib.sha256(payload.encode()).hexdigest()},atomic=True)
+    return r, replicate_seed, draw, key, result
+
+
+def grouped_candidates(plans, n, fit_for_draw, map_space, settings, *, seed, method,
+                       cache_dir=None, cache_key='', workers=1):
+    """One task per draw, one preparation/fit cache per task, scenario-specific graphs.
+
+    Plans contain only lightweight scenario identities, budgets and patient order.
+    Return candidates in replicate order; aggregation uses the unchanged resample
+    denominators, matching and recovery logic. Bound groups at the caller.
+    """
+    requested = max(plan['requested'] for plan in plans)
+    if min(plan['requested'] for plan in plans)<1:
+        raise ValueError('Invalid resampling budget')
+
+    def compute(r):
+        replicate_seed = int(seed)+r
+        draw = draw_indices(n,float(settings['patient_fraction']),replicate_seed,method)
+        refit = fit_for_draw(draw)
+        return [(plan['row']['experiment_id'],
+                 compute_candidate(r,replicate_seed,draw,lambda _:refit(plan['row']),map_space,
+                     identifier=plan['row']['experiment_id'],method=method,
+                     cache_dir=cache_dir,cache_key=cache_key,ids=plan['ids']))
+                for plan in plans if r<plan['requested']]
+
+    out = {plan['row']['experiment_id']:[] for plan in plans}
+    for batch in ordered_map(compute,range(requested),workers,bounded=True):
+        for identifier, candidate in batch:
+            out[identifier].append(candidate)
+    return out
+
+
 def resample(reference, n, fit, map_space, settings, *, seed, identifier, method='repeated_subsampling',
-             replicates=None, cache_dir=None, cache_key='', preliminary=False, topology=None):
+             replicates=None, cache_dir=None, cache_key='', preliminary=False, topology=None, computed=None):
     recovery = None
     ids = None
     if topology is not None:
-        from .s02_node_matching import Recovery, graph_sets
+        from .s02_node_matching import Recovery
         ids = np.asarray(topology['ids'], dtype=str)
         recovery = Recovery(topology['nodes'], topology['edges'], settings)
-        cache_key += 'mapper-node-v1' + json.dumps(ids.tolist())
     requested=int(replicates if replicates is not None else settings['final_subsampling_replicates'])
     if requested<1 or not 0<float(settings['patient_fraction'])<=1:
         raise ValueError('Invalid resampling budget')
     attempts=[]; matches=np.zeros(len(reference),int); evaluable=np.zeros(len(reference),int)
     pair_denom=np.zeros((n,n),int); pair_same=np.zeros((n,n),int); success=0; alignments=[]; assignments=[]
-    with_topology = recovery is not None
 
     def compute(r):
         replicate_seed=int(seed)+r
         draw=draw_indices(n,float(settings['patient_fraction']),replicate_seed,method)
-        key=hashlib.sha256((cache_key+identifier+method+str(replicate_seed)+draw.tobytes().hex()).encode()).hexdigest()
-        cache=Path(cache_dir)/f'{key}.json' if cache_dir else None
-        result=None
-        if cache and cache.is_file():
-            envelope=json.loads(cache.read_text())
-            payload=json.dumps(envelope['payload'],sort_keys=True,separators=(',',':'))
-            if envelope.get('sha256')!=hashlib.sha256(payload.encode()).hexdigest():
-                raise ValueError('Resampling cache integrity failure')
-            result=envelope['payload']
-        if result is None:
-            try:
-                space=fit(draw)
-                unique=draw
-                if method=='classic_bootstrap': space,unique=collapse_bootstrap(space,draw)
-                mapped=map_space(space)
-                candidate_ids=[c for c in range(len(mapped['community_sets'])) if mapped['supported'][c]]
-                sets=[set(unique[list(mapped['community_sets'][c])].tolist()) for c in candidate_ids]
-                hard=mapped['hard']
-                valid=[i for i,h in enumerate(hard) if np.isfinite(h) and not mapped['ties'][i] and mapped['supported'][int(h)]]
-                result={'status':'success','sets':[sorted(s) for s in sets],
-                    'valid_patients':[int(unique[i]) for i in valid], 'hard':[int(hard[i]) for i in valid],
-                    'candidate_ids':candidate_ids}
-                if with_topology:
-                    result.update(nodes={k: sorted(v) for k,v in graph_sets(mapped, ids[unique]).items()},
-                                  edges=list(mapped['nerve'].edges()))
-            except (legacy.MappingError,legacy.LAB.LabContractError):
-                raise
-            except NotEstimable as exc:
-                result={'status':'NOT_ESTIMABLE','reason':str(exc)}
-            except (ValueError,np.linalg.LinAlgError) as exc:
-                result={'status':'failed','reason':str(exc).split(':')[0]}
-            except subprocess.TimeoutExpired:
-                result={'status':'failed','reason':'NATIVE_FACTORIAL_TIMEOUT'}
-            except RuntimeError as exc:
-                if not str(exc).startswith('NATIVE_FACTORIAL_RUNNER_FAILED:'):
-                    raise
-                result={'status':'failed','reason':str(exc)}
-            if cache:
-                cache.parent.mkdir(parents=True,exist_ok=True)
-                payload=json.dumps(result,sort_keys=True,separators=(',',':'))
-                write_json(cache,{'payload':result,'sha256':hashlib.sha256(payload.encode()).hexdigest()},atomic=True)
-        return r, replicate_seed, draw, key, result
+        return compute_candidate(r,replicate_seed,draw,fit,map_space,identifier=identifier,
+                                 method=method,cache_dir=cache_dir,cache_key=cache_key,ids=ids)
 
-    for r, replicate_seed, draw, key, result in ordered_map(
-            compute, range(requested), settings.get('workers', 1)):
+    candidates = (ordered_map(compute,range(requested),settings.get('workers',1))
+                  if computed is None else computed)
+    count = 0
+    for r, replicate_seed, draw, key, result in candidates:
+        if r != count or r >= requested or replicate_seed != int(seed)+r:
+            raise ValueError('RESAMPLING_REPLICATE_ORDER_MISMATCH')
+        expected = draw_indices(n,float(settings['patient_fraction']),replicate_seed,method)
+        if not np.array_equal(draw,expected):
+            raise ValueError('RESAMPLING_DRAW_MISMATCH')
+        count += 1
         row={'representation_id':identifier,'method':method,'phase':'preliminary' if preliminary else 'final',
              'replicate_id':r,'seed':replicate_seed,'n_draws':len(draw),'n_unique_patients':len(np.unique(draw)),
              'sample_sha256':hashlib.sha256(draw.tobytes()).hexdigest(),'cache_key':key,
@@ -162,6 +207,8 @@ def resample(reference, n, fit, map_space, settings, *, seed, identifier, method
         valid_ids=np.array(result['valid_patients'],int); labels=np.array(result['hard'],int)
         pair_denom[np.ix_(valid_ids,valid_ids)]+=1
         pair_same[np.ix_(valid_ids,valid_ids)]+=(labels[:,None]==labels[None,:])
+    if count!=requested:
+        raise ValueError('RESAMPLING_REPLICATE_COUNT_MISMATCH')
     qc=success/requested>=float(settings['minimum_success_fraction'])
     rows=[]
     for c in range(len(reference)):
