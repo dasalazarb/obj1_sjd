@@ -1,0 +1,129 @@
+"""Restricted, offline clinical explorer consuming already computed Graph03 tables."""
+import json
+from pathlib import Path
+import numpy as np
+import pandas as pd
+from plotly.offline import get_plotlyjs
+from src.studies.graph._pipeline import digest,json_safe,write_json
+from ..stage02.s02_node_report import payload,static_clinical
+from ..stage02.s02_reporting import save_figure,plt
+from .s03_topology import FILES
+
+
+def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
+    root=staging['stage']
+    folder=staging.get('figures',root)
+    inventory=pd.read_csv(root/FILES['scenarios'],dtype={'scenario_id':str})
+    detailed=inventory.loc[inventory.detailed_profile.eq(True)]
+    keep=set(detailed.scenario_id)
+    chosen={k:v.loc[v.scenario_id.isin(keep)].copy() for k,v in frames.items()}
+    static_clinical(plot_rows,folder)
+    # Overview from frozen aggregate results; show only the detailed policy.
+    overview=detailed.reindex(columns=['scenario_id','experiment_family','representation',
+        'panel','imputation','mask','weight','coverage','stable_coverage','n_stable_nodes','n_nodes'])
+    overview.to_csv(folder/'03_graph_topology_overview_source.csv',index=False)
+    fig,ax=plt.subplots(figsize=(9,5),layout='constrained')
+    colors={'clinical_values':'#32669b','clinical_values_pcoa':'#64748b',
+            'clinical_observation_fusion':'#268879','availability_only':'#b47b30',
+            'observation_control':'#8665a7','historical':'#64748b'}
+    for family,part in overview.groupby('experiment_family'):
+        ax.scatter(part.coverage,part.stable_coverage,label=family.replace('_',' '),
+                   c=colors.get(family,'#64748b'),alpha=.7,s=35)
+    ax.set(xlim=(0,1.03),ylim=(0,1.03),xlabel='Patients covered / eligible',
+           ylabel='Patients in robust nodes / eligible',
+           title='Clinical and observation structures · frozen Graph02')
+    if not overview.empty:
+        ax.legend(fontsize=8,frameon=False)
+    save_figure(fig,folder,'03_graph_topology_overview')
+    data=payload(chosen,previews,baseline)
+    data['status']=descriptor['reference_status']
+    data['profile']=descriptor.get('profile','historical')
+    data['inventory']=overview.to_dict('records')
+    data['n_inventory']=len(inventory)
+    data['minimum']=minimum
+    objects=pd.read_csv(root/FILES['objects'],dtype={'scenario_id':str,'object_id':str})
+    for row in objects.loc[objects.scenario_id.isin(keep)].to_dict('records'):
+        scene=data['scenes'][row['scenario_id']]
+        object_type='nodes' if row['object_type']=='node' else 'edges'
+        item=scene[object_type][row['object_id']]
+        item['evidence']={k:row.get(k) for k in ('stability_class','edge_evidence',
+            'size_stratum','component','support_evaluable_both','single_patient_support')}
+        item['metrics']={k:v for k,v in row.items() if k.startswith(('classic_bootstrap_','repeated_subsampling_'))}
+    family=detailed.set_index('scenario_id').experiment_family.to_dict()
+    for sid,scene in data['scenes'].items():
+        scene['family']=family[sid]
+        scene['group_profiles']={k[6:]:v for k,v in scene['profiles'].items() if k.startswith('group:')}
+        scene['profiles']={k:v for k,v in scene['profiles'].items() if not k.startswith('group:')}
+        scene['observation']={}
+        scene['administrative']={}
+        scene['longitudinal']={}
+        scene['comparisons']=[]
+        # Suppress an entire edge source partition when one of its three
+        # displayed groups fails the preview support policy.
+        for eid in scene['edges']:
+            profiles=scene['profiles'].get(eid,{})
+            keys=lambda group:{tuple(r[:4]) for r in profiles.get(group,[])}
+            common=keys('A_only')&keys('shared')&keys('B_only')
+            for group in profiles:
+                profiles[group]=[r for r in profiles[group] if tuple(r[:4]) in common]
+    for name in ('observation','administrative','longitudinal'):
+        table=pd.read_csv(root/FILES[name],dtype={'scenario_id':str,'object_id':str})
+        for row in table.to_dict('records'):
+            scene=data['scenes'].get(row['scenario_id'])
+            if scene is None:
+                continue
+            key=row['object_id']; label=row['group']
+            if name=='longitudinal':
+                if 0<row['n_observed_patients']<minimum or 0<row['n_group']-row['n_observed_patients']<minimum:
+                    for field in ('n_observed_patients','n_verified_visits','n_patients_2plus',
+                                  'median_first','median_last','median_change_first_to_last','median_last_followup_years'):
+                        row[field]=None
+                    row['status']='WITHHELD'
+                    row['reason']='SMALL_OBSERVED_OR_COMPLEMENT_CELL'
+                # Do not embed individual longitudinal records.
+                scene[name].setdefault(key,{}).setdefault(label,[]).append(row)
+            else:
+                # The HTML is local restricted, but small clinical cells are
+                # still withheld. Administrative small levels and their
+                # complements are not displayed.
+                if name=='administrative' and (row['n_patients']<minimum or
+                   0<row['n_selected_baseline']-row['n_patients']<minimum):
+                    continue
+                if name=='observation':
+                    obj=scene['nodes'].get(key) or scene['edges'].get(key)
+                    if key in scene['edges']:
+                        e=scene['edges'][key]
+                        a,b=map(lambda n:set(scene['nodes'][n]['p']),(e['a'],e['b']))
+                        counts={'A_only':len(a-b),'shared':len(a&b),'B_only':len(b-a)}
+                        if min(counts.values())<minimum:
+                            continue
+                    elif obj and len(obj['p'])<minimum:
+                        continue
+                    elif obj is None and row['n_group']<minimum:
+                        continue
+                scene[name].setdefault(key,{}).setdefault(label,[]).append(row)
+    pairs=pd.read_csv(root/FILES['pairs'],dtype={'scenario_id':str,'reference_scenario':str})
+    cross=pd.read_csv(root/FILES['cross'],dtype={'scenario_id':str,'reference_scenario':str})
+    for row in pairs.to_dict('records'):
+        scene=data['scenes'].get(row['scenario_id'])
+        if scene is not None:
+            scene['comparisons'].append(row)
+    for sid,part in cross.groupby('scenario_id'):
+        if sid in data['scenes']:
+            data['scenes'][sid]['matches']=part.to_dict('records')
+    target=staging.get('reports',root)/'03_graph_node_edge_characterization.html'
+    content=json.dumps(json_safe(data),allow_nan=False,separators=(',',':')).replace('<',r'\u003c')
+    template=Path(__file__).with_name('s03_topology_explorer.html').read_text()
+    target.write_text(template.replace('/*PLOTLY*/',get_plotlyjs()).replace('/*DATA*/',content))
+    target.chmod(0o600)
+    summary=dict(scenarios=len(inventory),detailed_scenarios=len(keep),
+        reference_status=data['status'],report=target.name,
+        n_patients=int(baseline.patient_id.nunique()),n_features=int(inventory.n_features.max()),
+        n_without_nodes=int(inventory.n_nodes.eq(0).sum()),sha256=digest(target),
+        n_nodes=len(frames['nodes'])//2,n_edges=len(frames['edges'])//2,
+        clinical_values='observed_only',shareable_export_allowed=False)
+    for destination in ('logs','qc'):
+        if destination in staging:
+            write_json(staging[destination]/'03_graph_topology_summary.json',summary)
+    print(f'Graph03 Mapper {summary}',flush=True)
+    return summary

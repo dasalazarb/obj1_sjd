@@ -119,7 +119,7 @@ def test_no_reference_still_profiles_observed_members_and_window(tmp_path):
     assert set(edges.group)=={'A_only','shared','B_only'}
     shared = edges[edges.group=='shared'].set_index('role')
     assert shared.loc['N1','n_observed']==1 and shared.loc['N1','estimate']==4
-    assert shared.loc['N2','estimate']==55 and shared.loc['N2','view']=='day0_to_6_calendar_months'
+    assert shared.loc['PENDING_REVIEW','estimate']==55 and shared.loc['PENDING_REVIEW','view']=='day0_to_6_calendar_months'
     assert len(pd.read_parquet(tmp_path/'03_patient_edge_support_summary.parquet'))==10
     data = payload(frames['topology'],previews,frames['baseline_raw'])
     assert 'visit_' not in json.dumps(data)
@@ -291,3 +291,156 @@ def test_parallel_worker_limits(monkeypatch):
     assert module.resolve_workers(8)==6
     with pytest.raises(ValueError,match='WORKERS_MUST_BE_POSITIVE'):
         module.resolve_workers(0)
+
+
+def test_graph03_explicit_scenario_policy_and_source_roles():
+    from src._internal.studies.graph.stage03.s03_topology_context import scenario_inventory,comparison_plan,clinical_roles
+    def scenario(sid,role='values',rep='R0',imp='I0',panel='NATIVE',draw=0,sources=('x',),**params):
+        return dict(scenario_id=sid,representation=rep,imputation=imp,panel=panel,draw=draw,
+                    analysis_role=role,source_columns=json.dumps(sources),parameters=json.dumps(params))
+    inventory=scenario_inventory(pd.DataFrame([
+        scenario('native'),scenario('common',panel='COMMON'),
+        scenario('r1',rep='R1'),scenario('imputer',imp='I4'),
+        scenario('draw1',imp='I4',draw=1),
+        scenario('zero',role='fusion',sources=('x','y'),mask='B1',weight=0.),
+        scenario('fusion',role='fusion',sources=('x','y'),mask='B2',weight=.5),
+        scenario('fusion02',role='fusion',sources=('x','y'),mask='B2',weight=.2),
+        scenario('mask',role='mask_only',imp='MASK',sources=('x','y'),mask='B2',weight=1.),
+        scenario('N2b/control',role='observation_control',rep='N2b/control',imp='MASK',panel='SENSITIVITY',sources=()),
+    ]))
+    by_id=inventory.set_index('scenario_id')
+    assert by_id.at['zero','experiment_family']=='clinical_values_pcoa'
+    assert not by_id.at['draw1','detailed_profile'] and not by_id.at['fusion02','detailed_profile']
+    assert by_id.at['fusion','detailed_profile'] and by_id.at['N2b/control','detailed_profile']
+    plan=comparison_plan(inventory)
+    pairs=set(plan[['scenario_id','reference_scenario','comparison_type']].itertuples(index=False,name=None))
+    assert ('native','common','NATIVE_VS_COMMON') in pairs
+    assert ('r1','native','REPRESENTATION_VS_R0') in pairs
+    assert ('fusion','zero','FUSION_VS_VALUES_PCOA') in pairs
+    assert ('fusion','mask','FUSION_VS_MASK') in pairs
+    assert ('N2b/control','native','CONTROL_VS_R0_VALUES') in pairs
+    assert not plan.scenario_id.isin(['draw1','fusion02']).any()
+    sources=['x','y','derived','z','anchor']
+    paths={k:{k} for k in sources}
+    paths['derived'].add('x')
+    cfg={'anchors':[{'source_column':'anchor'}]}
+    def roles(sid):
+        row=inventory.loc[inventory.scenario_id.eq(sid)].iloc[0].to_dict()
+        return clinical_roles(row,inventory,sources,paths,cfg)
+    r=roles('fusion')
+    assert r['x']['tier']=='N1_DEFINING' and r['x']['observation_linked']
+    assert r['derived']['tier']=='N2_RELATED'
+    assert r['y']['tier']=='OBSERVATION_LINKED' and not r['y']['value_defining']
+    assert r['z']['tier']=='PENDING_REVIEW'
+    assert r['anchor']['tier']=='N3_CANDIDATE' and not r['anchor']['inferential_eligible']
+    assert roles('mask')['x']['tier']=='OBSERVATION_LINKED'
+    assert roles('N2b/control')['anchor']['tier']=='PENDING_REVIEW'
+
+
+def test_graph03_preserves_split_merge_and_unmatched():
+    from src._internal.studies.graph.stage03.s03_topology import membership_matches
+    refs={'a':set('1234'),'b':set('789'),'c':set('xy')}
+    targets={'u':set('12'),'v':set('34'),'w':set('789'),'z':set('ef')}
+    result=membership_matches(refs,targets,.5)
+    assert {(a,b,state) for a,b,_,_,_,state in result}=={
+        ('a','u','SPLIT'),('a','v','SPLIT'),('b','w','UNIQUE'),
+        ('c',None,'UNMATCHED_REFERENCE'),(None,'z','UNMATCHED_TARGET')}
+    result=membership_matches({'a':set('12'),'b':set('34')},{'u':set('1234')},.5)
+    assert all(row[-1]=='MERGE' for row in result)
+
+
+def test_graph03_topology_status_and_recurrence():
+    from src._internal.studies.graph.stage03.s03_topology_context import object_status,scenario_inventory,recurrence,patient_groups
+    f=fixture()['topology']
+    nodes=f['nodes'].copy()
+    nodes.loc[nodes.node_id.eq('A'),'status']='stable'
+    nodes.loc[nodes.node_id.eq('B'),'status']='insufficient_support'
+    result=object_status(nodes)
+    assert result['R0','A']['stability_class']=='ROBUST'
+    assert result['R0','B']['stability_class']=='INCONCLUSIVE'
+    assert result['R0','C']['stability_class']=='UNSTABLE'
+    edges=f['edges'].assign(status='stable',robust=True,support_evaluable_both=False)
+    assert object_status(edges,edge=True)['R0','A|B']['edge_evidence']=='ROBUST_SUPPORT_LIMITED'
+    comparison=pd.concat([f['comparison'],f['comparison'].assign(scenario_id='mask',
+        analysis_role='mask_only',imputation='MASK',panel='NATIVE',parameters='{"mask":"B1","weight":1}')])
+    patients=pd.concat([f['patients'],f['patients'].assign(scenario_id='mask')])
+    patients.loc[(patients.scenario_id=='mask')&(patients.patient_id=='9'),'category']='connected'
+    patients.loc[(patients.scenario_id=='R0')&(patients.patient_id=='3'),'member_stable']=True
+    r=recurrence(patients,scenario_inventory(comparison))
+    assert r.loc[r.patient_id.eq('9'),'scenarios_processed'].tolist()==[1,1]
+    assert r.loc[r.patient_id.eq('9'),'persistent_uncovered'].tolist()==[True,False]
+    groups=patient_groups(r)
+    assert '3' in groups['R0']['mixed_stability'] and '3' not in groups['R0']['unstable_only']
+
+
+def test_graph03_observation_denominators_keep_unknown():
+    from src._internal.studies.graph.stage03.s03_topology_observation import observation_engine,OBS_FIELDS
+    frames=dict(clinical_registry=pd.DataFrame([dict(source_column='x',clinical_domain='GLANDULAR')]),
+        observation_mask=pd.DataFrame(dict(patient_id=['1','2','3','4'],feature=['x']*4,
+            observed=[True,False,False,False],applicability=['APPLICABLE','UNKNOWN','NOT_APPLICABLE','APPLICABLE'],
+            missing_reason=['OBSERVED','INDETERMINATE','NOT_APPLICABLE','PROTOCOL_DESIGN'],
+            collection_opportunity=pd.array([True,None,None,False],dtype='boolean'))))
+    records=observation_engine(frames)(frozenset('1234'))
+    row=dict(zip(['domain',*OBS_FIELDS,'observed_fraction'],records[-1]))
+    assert row['domain']=='ALL' and row['n_eligible_cells']==2 and row['n_observed_cells']==1
+    assert row['n_missing_eligible_cells']==1 and row['observed_fraction']==.5
+    assert row['n_opportunity_unknown']==2 and row['n_opportunity_no']==1
+    assert row['n_not_applicable']==1 and row['n_design_or_visit_excluded']==1
+
+
+def test_graph03_verified_followup_only():
+    from types import SimpleNamespace
+    from src._internal.studies.graph.stage03.s03_topology_observation import longitudinal_profiles
+    base=pd.DataFrame(dict(patient_id=['1','2'],clinical_baseline_date=['2020-01-01']*2))
+    visits=pd.DataFrame(dict(patient_id=['1','1','2','2'],value=[2.,4.,3.,6.],
+        visit_date=pd.to_datetime(['2020-02-01','2020-09-01','2020-02-01','2020-09-01'],utc=True),
+        visit_calendar_day=pd.to_datetime(['2020-02-01','2020-09-01','2020-02-01','2020-09-01']).date,
+        time_years=[.08,.67,.08,.67]))
+    out=longitudinal_profiles([('scenario','node','members',{'1','2'})],base,
+        {'essdai__total':SimpleNamespace(reason='',observations=visits),
+         'esspri__total':SimpleNamespace(reason='UNVERIFIED_FOLLOWUP_MEASUREMENT_DATE',observations=visits)},
+        {'minimum_group_patients':2,'longitudinal_endpoints':[]})
+    a=out.loc[out.endpoint.eq('essdai__total')].set_index('window')
+    assert a.at['LONGITUDINAL_POST_INDEX','n_patients_2plus']==2
+    assert a.at['LONGITUDINAL_POST_INDEX','median_change_first_to_last']==2.5
+    assert a.at['LONGITUDINAL_POST_CHARACTERIZATION_WINDOW','n_verified_visits']==2
+    assert pd.isna(a.at['LONGITUDINAL_POST_CHARACTERIZATION_WINDOW','median_change_first_to_last'])
+    blocked=out.loc[out.endpoint.eq('esspri__total')]
+    assert blocked.status.eq('NOT_ESTIMABLE').all() and blocked.n_observed_patients.isna().all()
+
+
+def test_graph03_consolidated_report_and_parallel_profiles(tmp_path):
+    from src._internal.studies.graph.stage03.s03_topology import FILES
+    from src._internal.studies.graph.stage03.s03_topology_report import report as clinical_report
+    from src._internal.studies.graph.stage02.s02_parallel import resolve_workers
+    frames=fixture()
+    frames['topology']['comparison']=frames['topology']['comparison'].assign(
+        n_features=1,coverage=8/9,stable_coverage=0.,n_stable_nodes=0)
+    descriptor=dict(reference_status='NO_STABLE_REFERENCE',scenario_ids=['R0'],profile='screen')
+    serial=tmp_path/'serial';serial.mkdir()
+    selected={'follow':pd.DataFrame({'patient_id':['3','4'],'value':[50.,60.]})}
+    previews,plots=characterize(serial,frames,selected,{},descriptor,.5,2)
+    if resolve_workers(2)>=2:
+        parallel=tmp_path/'parallel';parallel.mkdir()
+        characterize(parallel,frames,selected,{},descriptor,.5,2,workers=2)
+        for name in FILES.values():
+            if name.endswith('.csv'):
+                assert (serial/name).read_bytes()==(parallel/name).read_bytes(),name
+            else:
+                pd.testing.assert_frame_equal(pd.read_parquet(serial/name),pd.read_parquet(parallel/name))
+    summary=clinical_report({'stage':serial},frames['topology'],descriptor,previews,plots,frames['baseline_raw'],2)
+    html=(serial/summary['report']).read_text()
+    assert 'Clinical characterization' in html and 'connect-src \'none\'' in html
+    assert '<script src=' not in html and 'visit_' not in html
+    assert summary['detailed_scenarios']==summary['scenarios']==1
+    assert summary['shareable_export_allowed'] is False
+    assert (serial/summary['report']).stat().st_mode & 0o077==0
+
+
+def test_graph03_canonical_profile_paths(monkeypatch,tmp_path):
+    from src._internal.studies.graph.stage03 import s03_release_reader as reader
+    monkeypatch.setattr(reader,'output_root',lambda cfg,stage:tmp_path)
+    for profile in ('screen','full'):
+        assert reader.canonical_release({},profile)==tmp_path/'reconstruction'/'clinical'/profile/'release'/reader.MANIFEST
+    with pytest.raises(ValueError,match='INVALID_GRAPH03_INPUT_PROFILE'):
+        reader.canonical_release({},'latest')
