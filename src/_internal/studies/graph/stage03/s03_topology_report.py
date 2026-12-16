@@ -67,13 +67,12 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
                 part=part.loc[part.object_id.eq('uncovered') & part.group.eq('uncovered')]
             else:
                 part=part.loc[part.group.eq('members')]
-            for (sid,source,statistic),block in part.groupby(
-                    ['scenario_id','source_column','statistic'],sort=False):
+            # Keep the source inventory, but never expose a categorical label
+            # that only occurs in suppressed cells.
+            for sid,source,statistic in part[
+                    ['scenario_id','source_column','statistic']].drop_duplicates().itertuples(index=False,name=None):
                 catalog=data['comparison_feature_catalog'].setdefault(sid,{})
-                entry=catalog.setdefault(source,dict(statistic=statistic,levels=[]))
-                if statistic=='proportion':
-                    entry['levels']=sorted(set(entry['levels']) |
-                                            set(block.level.dropna().astype(str)))
+                catalog.setdefault(source,dict(statistic=statistic,levels=[]))
             part=part.loc[part.n_observed.ge(minimum) &
                           (part.n_level.isna() |
                            (part.n_level.ge(minimum) &
@@ -81,6 +80,11 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
             for row in part.itertuples(index=False):
                 if pd.isna(row.estimate):
                     continue
+                if row.statistic=='proportion' and pd.notna(row.level):
+                    levels=data['comparison_feature_catalog'][row.scenario_id][row.source_column]['levels']
+                    if row.level not in levels:
+                        levels.append(row.level)
+                        levels.sort()
                 features=data['node_feature_profiles'].setdefault(row.scenario_id,{})
                 key='__uncovered__' if name=='groups' else row.object_id
                 features.setdefault(row.source_column,[]).append([
