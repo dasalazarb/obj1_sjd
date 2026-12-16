@@ -752,6 +752,19 @@ Then run the synthetic serial/parallel release comparison:
   -k "parallel_smoke_equivalence"
 ```
 
+Finally, on the authorized clinical HPC only, check a small subset of real
+refits and a paired I0/I4 benchmark without publishing any datasets:
+
+```bash
+GRAPH02_CLINICAL_EQUIVALENCE=1 "$PY" -m pytest -q tests/test_graph02_reconstruction_v2.py -k clinical_parallel_equivalence
+```
+
+This opt-in test uses the canonical input preparation and compares individual
+versus grouped refits for both resampling modes. It checks a small clinical
+benchmark with two folds, two draws and one MCAR mask. These are validation-only
+budgets, never changes to the Full profile. Keep any failing clinical test
+output local because diagnostics may contain analytic patient identifiers.
+
 Verify metrics, provenance/attempt status, masks, node and edge recovery and
 scenario denominators before Full. Timings and warning telemetry need not
 match. Tests use isolated temporary synthetic outputs; no clinical dataset
