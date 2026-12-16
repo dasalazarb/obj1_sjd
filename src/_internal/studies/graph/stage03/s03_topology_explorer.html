@@ -5,10 +5,10 @@
 <header><h1>Graph03 · Clinical characterization</h1><p id="status" class="muted"></p><p class="note">Restricted local research view — contains canonical analytic patient and episode IDs. Do not export or share. All profiles use observed clinical values, not reconstructed clinical values. Stable topology is not clinical validation. Edges are overlapping patient memberships, not temporal transitions. Counts and effects are descriptive and conditional on frozen Graph02.</p></header>
 <section><h2>1 · Select a prespecified experiment</h2><div class="controls"><label>Experiment family<select id="family"></select></label><label>Representation<select id="rep"></select></label><label>Scenario<select id="scene"></select></label></div><p id="meaning"></p><p id="activeScenario" class="muted"></p><div class="metrics" id="metrics"></div><h3 id="overviewtitle">Comparable scenarios</h3><div class="controls"><label>Overview scope<select id="overviewScope"><option value="family">Selected family and representation</option><option value="all">All detailed scenarios</option></select></label></div><div id="overview"></div><p class="muted">The selected scenario is outlined in orange. Click another point to load it. Each point represents a scenario, not an independent patient sample.</p></section>
 <section><h2>Clinical organization across scenarios</h2><p class="muted">Positive similarity means patients sharing at least one node differ less clinically than covered patients not sharing a node. Each unordered patient pair is counted once. This is exploratory, not independent validation or a significance test. Different scenarios may cover different patients; check denominators and source roles. No automatic ranking or selection.</p><div class="controls"><label>Clinical source<select id="clinicalSource"></select></label><label>Category<select id="clinicalLevel"></select></label><label>Scope<select id="clinicalScope"><option value="values">Clinical values · NATIVE</option><option value="all">All detailed scenarios (including controls)</option></select></label></div><div id="clinicalMatrix"></div><div class="scroll" id="clinicalEvidence"></div></section>
-<div class="split"><section><h2>2 · Frozen topology</h2><p id="graphcaption" class="muted"></p><div class="controls"><label>Layout<select id="layout"><option value="network">Separated network · drag nodes</option><option value="lens">Original Mapper lens</option></select></label><label>Object filter<select id="filter"><option value="all">All nodes</option><option value="ROBUST">Robust</option><option value="UNSTABLE">Unstable</option><option value="INCONCLUSIVE">Inconclusive</option></select></label><label>Minimum edge support<select id="support"><option>1</option><option>3</option><option>5</option><option>8</option></select></label></div><div class="controls"><label>Color nodes by<select id="clinicalColor"><option value="stability">Stability</option><option value="clinical">Selected clinical variable</option></select></label></div><p id="clinicalColorLegend" class="muted"></p><div class="legend"><span style="--c:#258879">Robust both modes</span><span style="--c:#b47b30">Unstable</span><span style="--c:#9aa8b4">Inconclusive</span></div><div class="controls"><button id="zoomIn">Zoom +</button><button id="zoomOut">Zoom −</button><button id="resetView">Reset layout / zoom</button><label>Node size<input type="range" id="nodeSize" min="4" max="15" value="9"></label></div><svg id="network" viewBox="0 0 900 600" aria-label="Draggable display-only network"></svg><div id="plot" hidden></div><p id="layouthelp" class="muted"></p></section>
+<div class="split"><section><h2>2 · Frozen topology</h2><p id="graphcaption" class="muted"></p><div class="controls"><button id="prevScene">← Previous scenario</button><button id="nextScene">Next scenario →</button><span id="scenePosition" class="muted"></span></div><div class="controls"><button id="prevNode">← Previous node</button><button id="nextNode">Next node →</button><button id="multiSelect" aria-pressed="false">Compare multiple nodes: off</button><button id="clearNodes">Clear selection</button><button id="includeUncovered" aria-pressed="false">Include not covered: off</button></div><p class="muted">Turn on multiple-node comparison, then click nodes to add or remove them. The last selected node remains the focus of the detail panel. Navigation resets the selection unless comparison mode is on; changing scenario always resets node selections.</p><div id="selectedNodes" class="controls"></div><div class="controls"><label>Layout<select id="layout"><option value="network">Separated network · drag nodes</option><option value="lens">Original Mapper lens</option></select></label><label>Object filter<select id="filter"><option value="all">All nodes</option><option value="ROBUST">Robust</option><option value="UNSTABLE">Unstable</option><option value="INCONCLUSIVE">Inconclusive</option></select></label><label>Minimum edge support<select id="support"><option>1</option><option>3</option><option>5</option><option>8</option></select></label></div><div class="controls"><label>Color nodes by<select id="clinicalColor"><option value="stability">Stability</option><option value="clinical">Selected clinical variable</option></select></label></div><p id="clinicalColorLegend" class="muted"></p><div class="legend"><span style="--c:#258879">Robust both modes</span><span style="--c:#b47b30">Unstable</span><span style="--c:#9aa8b4">Inconclusive</span></div><div class="controls"><button id="zoomIn">Zoom +</button><button id="zoomOut">Zoom −</button><button id="resetView">Reset layout / zoom</button><label>Node size<input type="range" id="nodeSize" min="4" max="15" value="9"></label></div><svg id="network" viewBox="0 0 900 600" aria-label="Draggable display-only network"></svg><div id="plot" hidden></div><p id="layouthelp" class="muted"></p></section>
 <section><h2>3 · Clinical object</h2><div class="tabs" id="tabs"></div><div class="controls"><label>Object<select id="object"></select></label><label id="patientlabel">Analytic patient ID<select id="person"></select></label></div><div id="detail"></div><h3>Observed profiles</h3><div class="scroll" id="profiles"></div><p class="muted">Preview of prespecified clinical markers. n/N = observed/eligible. IQR is a distribution summary, not a confidence interval. Complete profiles and withholding reasons remain in local CSVs.</p><h3>Patient detail (restricted)</h3><div id="patient"></div><label>Patient trajectory endpoint<select id="patientendpoint"></select></label><div id="patienttrajectory"></div><p class="muted">Time from the selected baseline clinical episode. The anchor date is not necessarily the original measurement date.</p></section></div>
-<section id="nodeClinicalPlots"><h2>Selected node · Individual longitudinal trajectories</h2><p id="nodeTrajectorySummary" class="muted"></p><p class="note">Observed canonical clinical episodes only. Time is relative to each patient's frozen index episode, not necessarily the original measurement date. Lines connect observed points for visual guidance; they do not represent estimated values. Restricted local view.</p><div class="split" id="nodeTrajectories"></div></section>
-<section id="nodeFeatureSection"><h2>Selected node · Compare observed clinical variables</h2><p class="muted">Compare the selected node with other nodes in the same scenario. Observed snapshot summaries include defining (N1), related (N2) and other clinical sources; roles are scenario-specific. These are not imputed input coordinates. Nodes may overlap, so differences are descriptive, not independent comparisons.</p><div class="controls"><label>Clinical variable<select id="nodeFeature"></select></label><label>Category / level<select id="nodeFeatureLevel"></select></label></div><p id="nodeFeatureNote" class="muted"></p><div id="nodeFeaturePlot"></div></section>
+<section id="nodeClinicalPlots"><h2>Selected nodes · Individual longitudinal trajectories</h2><p id="nodeTrajectorySummary" class="muted"></p><p class="note">Observed canonical clinical episodes only. Time is relative to each patient's frozen index episode, not necessarily the original measurement date. Lines connect observed points for visual guidance; they do not represent estimated values. Restricted local view.</p><div class="controls"><button id="trajectoryUncovered" aria-pressed="false">Include not covered: off</button></div><div class="split" id="nodeTrajectories"></div></section>
+<section id="nodeFeatureSection"><h2>Selected nodes · Compare observed clinical variables</h2><p class="muted">Compare the selected nodes and optionally patients not covered by the current scenario. Observed snapshot summaries include defining (N1), related (N2) and other clinical sources; roles are scenario-specific. These are not imputed input coordinates. Nodes may overlap, so differences are descriptive, not independent comparisons.</p><div class="controls"><label>Clinical variable<select id="nodeFeature"></select></label><label>Display<select id="featureScope"><option value="selected">Selected nodes</option><option value="all">All nodes</option></select></label><button id="featureUncovered" aria-pressed="false">Include not covered: off</button></div><p id="nodeFeatureNote" class="muted"></p><div id="nodeFeaturePlot"></div><div class="scroll" id="nodeFeatureTable"></div></section>
 <div class="split"><section><h2>4 · Observation process</h2><p class="muted">Fixed baseline source panel across scenarios; eligible cells exclude documented structural, protocol and visit-type exclusions. Unknown collection opportunity remains unknown.</p><div id="availabilityplot"></div><div class="scroll" id="availability"></div><h3>Administrative context</h3><div class="scroll" id="admin"></div></section><section><h2>5 · Cross-scenario agreement</h2><p class="muted">Prespecified comparisons based on patient membership. Unique correspondences may be profiled; split and merge candidates are not forced to match.</p><div class="scroll" id="pairs"></div><h3>Correspondences for selected object</h3><div class="scroll" id="matches"></div></section></div>
 <section><h2>6 · Longitudinal follow-up</h2><p class="muted">Primary technical value scenarios only, robust nodes and patient groups. Episode-anchor summaries are descriptive and are separate from strict verified measurement-date results. No progression or prediction is inferred.</p><label>Temporal basis<select id="followbasis"><option value="CLINICAL_EPISODE_ANCHOR_DESCRIPTIVE">Clinical episode anchor (descriptive)</option><option value="VERIFIED_MEASUREMENT_DATE_REQUIRED">Verified original measurement date</option></select></label><div class="scroll" id="followup"></div></section>
 <script>/*PLOTLY*/</script><script>
@@ -18,6 +18,38 @@ const desc={clinical_values:'Clinical values',historical:'Historical technical r
 const explain={clinical_values:'Clinical discovery values, with reconstruction used only for topology.',historical:'Historical comparison; not a clinically approved reference.',clinical_values_pcoa:'Same values-only distance in the fusion geometry at weight zero.',clinical_observation_fusion:'Clinical distance combined with availability distance.',availability_only:'Map uses the availability pattern, not clinical values.',observation_control:'Control structure from observation or administrative context, not a biological phenotype.'};
 const scenes=entries(data.scenes),modes=['repeated_subsampling','classic_bootstrap'],colors={ROBUST:'#258879',UNSTABLE:'#b47b30',INCONCLUSIVE:'#9aa8b4'};
 let tab='nodes',scene=null,selected='',activeId='',patientId='';
+let selectedNodes=new Set(),multiSelect=false,includeUncovered=false;
+const comparisonColors=['#0072b2','#d55e00','#009e73','#cc79a7','#e69f00','#56b4e9','#5e3c99','#8c564b'];
+const uncoveredKey='__uncovered__',uncoveredColor='#687785',sharedColor='#7856a5';
+const groupLabel=k=>k===uncoveredKey?'Not covered':k;
+const groupColor=k=>k===uncoveredKey?uncoveredColor:comparisonColors[Math.max(0,[...selectedNodes].indexOf(k))%comparisonColors.length];
+const uncoveredPatients=()=>entries(scene.patients).filter(([,v])=>v[3]==='uncovered').map(([p])=>p);
+function comparisonGroups(all=false){
+ let keys=all?Object.keys(scene.nodes):[...selectedNodes];
+ let groups=keys.filter(k=>scene.nodes[k]).map(k=>({key:k,p:[...new Set(scene.nodes[k].p)],color:groupColor(k)}));
+ if(includeUncovered)groups.push({key:uncoveredKey,p:uncoveredPatients(),color:uncoveredColor});
+ return groups;
+}
+function syncComparisonControls(){
+ for(let id of ['includeUncovered','featureUncovered','trajectoryUncovered']){
+   $(id).setAttribute('aria-pressed',String(includeUncovered));text(id,'Include not covered: '+(includeUncovered?'on':'off'));
+ }
+ $('multiSelect').setAttribute('aria-pressed',String(multiSelect));text('multiSelect','Compare multiple nodes: '+(multiSelect?'on':'off'));
+ let el=$('selectedNodes');el.replaceChildren();
+ for(let g of comparisonGroups()){
+   let b=document.createElement('button');b.textContent=groupLabel(g.key)+' · n='+g.p.length+(g.key===uncoveredKey?'':' ×');b.style.borderColor=g.color;b.style.color=g.color;
+   b.onclick=()=>{if(g.key===uncoveredKey)includeUncovered=false;else{selectedNodes.delete(g.key);if(tab==='nodes'&&selected===g.key){selected=[...selectedNodes].at(-1)||'';if(selected)$('object').value=selected;else $('object').selectedIndex=-1}}render()};el.append(b)
+ }
+ let sceneOptions=[...$('scene').options],si=sceneOptions.findIndex(o=>o.value===activeId);
+ text('scenePosition',(si+1)+' / '+sceneOptions.length+' in selected family & representation');
+ $('prevScene').disabled=si<=0;$('nextScene').disabled=si>=sceneOptions.length-1;
+ let keys=visibleNodes().map(([k])=>k),ni=keys.indexOf(selected);
+ $('prevNode').disabled=!keys.length||ni===0;$('nextNode').disabled=!keys.length||ni===keys.length-1;
+}
+function navigateScene(step){let el=$('scene'),i=el.selectedIndex+step;if(i>=0&&i<el.options.length){el.selectedIndex=i;switchScene()}}
+function navigateNode(step){let keys=visibleNodes().map(([k])=>k),i=keys.indexOf(selected);let k=keys[i<0?(step>0?0:keys.length-1):i+step];if(k)select(k,'nodes',false)}
+function toggleUncovered(){includeUncovered=!includeUncovered;render()}
+
 const patientName=p=>data.patient_ids?.[p]??p,episodeName=e=>data.episode_ids?.[e]??e;
 const plotConfig={responsive:true,scrollZoom:true,displaylogo:false};
 const savedLayouts=new Map();
@@ -30,7 +62,7 @@ function resetView(resetPositions=false){view={x:0,y:0,w:900,h:600};if(resetPosi
 function zoom(factor,point={x:view.x+view.w/2,y:view.y+view.h/2}){let w=Math.max(90,Math.min(3600,view.w*factor)),h=w*2/3;view.x=point.x-(point.x-view.x)*w/view.w;view.y=point.y-(point.y-view.y)*h/view.h;view.w=w;view.h=h;applyView()}
 function positions(){if(!savedLayouts.has(activeId)){let result={};for(const [k,p] of entries(scene.layout))result[k]=[450+365*p[0],300+235*p[1]];savedLayouts.set(activeId,result)}return savedLayouts.get(activeId)}
 function visibleNodes(){return entries(scene.nodes).filter(([,n])=>$('filter').value==='all'||n.evidence?.stability_class===$('filter').value)}
-function clinicalRows(){let source=$('clinicalSource').value,level=$('clinicalLevel').value;return (data.node_feature_profiles?.[activeId]?.[source]||[]).filter(r=>level==='__numeric__'?r[1]==='median':r[1]==='proportion'&&(r[2]??'')===level)}
+function clinicalRows(){let source=$('clinicalSource').value,level=$('clinicalLevel').value;return (data.node_feature_profiles?.[activeId]?.[source]||[]).filter(r=>r[0]!==uncoveredKey&&(level==='__numeric__'?r[1]==='median':r[1]==='proportion'&&(r[2]??'')===level))}
 function nodeColor(k,n){
  if($('clinicalColor').value!=='clinical')return colors[n.evidence?.stability_class]||'#9aa8b4';
  let rs=clinicalRows(),r=rs.find(r=>r[0]===k);if(!r)return '#cbd5e1';
@@ -70,7 +102,7 @@ function renderNetwork(){
  for(const [k,n] of nodes){
    let p=pos[k];if(!p)continue;
    let g=svgEl('g',{'data-node':k,transform:'translate('+p.join(' ')+')'});
-   let c=svgEl('circle',{r:nodeSize*Math.sqrt(n.p.length)/1.8,fill:nodeColor(k,n),stroke:k===selected?'#db6e21':'white','stroke-width':k===selected?4:1.5});
+   let c=svgEl('circle',{r:nodeSize*Math.sqrt(n.p.length)/1.8,fill:nodeColor(k,n),stroke:selectedNodes.has(k)?groupColor(k):'white','stroke-width':selectedNodes.has(k)?5:1.5});
    let title=svgEl('title');title.textContent=k+' · '+n.p.length+' patients · '+n.evidence?.stability_class+clinicalHover(k);c.append(title);
    let label=svgEl('text',{x:0,y:4,'font-size':12,'text-anchor':'middle',fill:'#142638','font-weight':600});label.textContent=n.p.length;
    g.append(c,label);g.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();let q=coords(e);drag={node:k,start:q,origin:[...pos[k]],moved:false};svg.setPointerCapture(e.pointerId)});svg.append(g);
@@ -98,16 +130,26 @@ function options(id,rows,preferred){let el=$(id);let old=el.value;el.replaceChil
 function label(s){return [s.rep,s.panel,s.imp,s.mask,s.weight!=null?'weight '+s.weight:'',s.setting,'draw '+s.draw].filter(x=>x!=null&&x!=='').join(' · ')}
 function selectFamily(preferredRep,preferredId){let rows=scenes.filter(([,s])=>s.family===$('family').value);options('rep',[...new Set(rows.map(([,s])=>s.rep))].sort().map(r=>[r,r]),preferredRep);selectRep(preferredId)}
 function selectRep(preferredId){let rows=scenes.filter(([,s])=>s.family===$('family').value&&s.rep===$('rep').value);options('scene',rows.map(([k,s])=>[k,label(s)+' · '+k]),preferredId);switchScene()}
-function switchScene(){activeId=$('scene').value;scene=data.scenes[activeId];selected='';patientId='';if(!scene)return;resetView();text('meaning',(explain[scene.family]||scene.family)+' • '+label(scene));text('activeScenario','Active scenario: '+activeId);text('graphcaption',label(scene)+' · '+activeId);renderOverview();renderTabs();refreshObjects();render()}
+function switchScene(){activeId=$('scene').value;scene=data.scenes[activeId];selected='';patientId='';selectedNodes.clear();tab='nodes';if(!scene)return;resetView();text('meaning',(explain[scene.family]||scene.family)+' • '+label(scene));text('activeScenario','Active scenario: '+activeId);text('graphcaption',label(scene)+' · '+activeId);renderOverview();renderTabs();refreshObjects();if(selected)selectedNodes.add(selected);render()}
 function renderTabs(){let el=$('tabs');el.replaceChildren();for(let [k,v] of [['nodes','Nodes'],['edges','Edges'],['groups','Patient groups']]){let b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',String(k===tab));b.onclick=()=>{tab=k;selected='';renderTabs();refreshObjects();render()};el.append(b)}}
 function refreshObjects(){if(!scene)return;let objs=tab==='groups'?entries(scene.group_profiles):entries(scene[tab]);options('object',objs.map(([k,v])=>[k,tab==='groups'?k.replaceAll('_',' '):k+' · n='+v.p.length+' · '+(v.evidence?.stability_class||'')]),selected);selected=$('object').value}
-function select(k,type){if(type)tab=type;selected=k;renderTabs();refreshObjects();render()}
+function select(k,type,toggle=true){
+ if(type)tab=type;
+ if(tab==='nodes'){
+   if(!multiSelect)selectedNodes.clear();
+   if(multiSelect&&toggle&&selectedNodes.has(k)){selectedNodes.delete(k);selected=[...selectedNodes].at(-1)||'';}
+   else{selectedNodes.add(k);selected=k}
+ }else selected=k;
+ let keep=selected;renderTabs();refreshObjects();
+ if(tab==='nodes'&&!keep){selected='';$('object').selectedIndex=-1}
+ render()
+}
 function render(){if(!scene)return;let obj=tab==='groups'?null:scene[tab][selected];let centers={},traces=[],filter=$('filter').value;const lens=$('layout').value==='lens';svg.style.display=lens?'none':'block';$('plot').hidden=!lens;$('plot').style.display=lens?'block':'none';text('layouthelp',lens?'Original frozen lens. Scroll to zoom, drag to pan or use the Plotly toolbar.':'Display-only separated network: drag nodes, drag blank space to pan, scroll to zoom. Positions do not change clinical distances, memberships, or edges.');if(!lens)renderNetwork();
  for(let [k,n] of entries(scene.nodes)){if(filter!=='all'&&n.evidence?.stability_class!==filter)continue;centers[k]=[0,1].map(i=>n.p.reduce((sum,p)=>sum+scene.patients[p][i],0)/n.p.length)}
  for(let [k,e] of entries(scene.edges)){if(!centers[e.a]||!centers[e.b]||e.p.length<Number($('support').value))continue;let xy=[0,1].map(i=>[centers[e.a][i],(centers[e.a][i]+centers[e.b][i])/2,centers[e.b][i]]),c=k===selected?'#db6e21':colors[e.evidence?.stability_class]||'#9aa8b4';traces.push({x:xy[0],y:xy[1],mode:'lines+markers',line:{color:c,width:1+Math.sqrt(e.p.length)*1.7},marker:{size:[0,9,0],color:c},text:k+' · shared '+e.p.length,hoverinfo:'text',meta:{key:k,type:'edges'}})}
- for(let [k,xy] of entries(centers)){let n=scene.nodes[k];traces.push({x:[xy[0]],y:[xy[1]],mode:'markers',marker:{size:9*Math.sqrt(n.p.length),color:nodeColor(k,n),line:{width:k===selected?4:1,color:k===selected?'#db6e21':'white'}},text:k+' · n='+n.p.length+' · '+n.evidence?.stability_class+clinicalHover(k),hoverinfo:'text',meta:{key:k,type:'nodes'}})}
- const pids=obj?.p||[];if(pids.length)traces.push({x:pids.map(p=>scene.patients[p][0]),y:pids.map(p=>scene.patients[p][1]),mode:'markers',marker:{color:'#e06b21',size:6,symbol:'diamond'},text:pids.map(p=>patientName(p)+' · '+episodeName(scene.patients[p][2])),hoverinfo:'text',customdata:pids,meta:{type:'person'}});
- const uncovered=entries(scene.patients).filter(([,v])=>v[3]==='uncovered');if(uncovered.length)traces.push({x:uncovered.map(([,v])=>v[0]),y:uncovered.map(([,v])=>v[1]),mode:'markers',marker:{color:'#687785',size:6,symbol:'x'},text:uncovered.map(([p])=>patientName(p)+' · uncovered'),hoverinfo:'text',customdata:uncovered.map(([p])=>p),meta:{type:'person'}});
+ for(let [k,xy] of entries(centers)){let n=scene.nodes[k];traces.push({x:[xy[0]],y:[xy[1]],mode:'markers',marker:{size:9*Math.sqrt(n.p.length),color:nodeColor(k,n),line:{width:selectedNodes.has(k)?5:1,color:selectedNodes.has(k)?groupColor(k):'white'}},text:k+' · n='+n.p.length+' · '+n.evidence?.stability_class+clinicalHover(k),hoverinfo:'text',meta:{key:k,type:'nodes'}})}
+ const pids=tab==='nodes'?[...new Set(comparisonGroups().filter(g=>g.key!==uncoveredKey).flatMap(g=>g.p))]:(obj?.p||[]);if(pids.length)traces.push({x:pids.map(p=>scene.patients[p][0]),y:pids.map(p=>scene.patients[p][1]),mode:'markers',marker:{color:'#e06b21',size:6,symbol:'diamond'},text:pids.map(p=>patientName(p)+' · '+episodeName(scene.patients[p][2])),hoverinfo:'text',customdata:pids,meta:{type:'person'}});
+ const uncovered=entries(scene.patients).filter(([,v])=>v[3]==='uncovered');if(includeUncovered&&uncovered.length)traces.push({x:uncovered.map(([,v])=>v[0]),y:uncovered.map(([,v])=>v[1]),mode:'markers',marker:{color:'#687785',size:6,symbol:'x'},text:uncovered.map(([p])=>patientName(p)+' · uncovered'),hoverinfo:'text',customdata:uncovered.map(([p])=>p),meta:{type:'person'}});
  if(lens)Plotly.react('plot',traces,{uirevision:activeId,dragmode:'pan',showlegend:false,margin:{l:40,r:15,t:15,b:40},xaxis:{title:'Lens 1'},yaxis:{title:'Lens 2'}},plotConfig).then(()=>{let plot=$('plot');plot.removeAllListeners('plotly_click');plot.on('plotly_click',e=>{let point=e.points[0],m=point.data.meta;if(m.type==='person'){patientId=point.customdata;refreshPatients(pids);renderPatient()}else select(m.key,m.type)})});
  let detail=$('detail');detail.replaceChildren();let p=document.createElement('p');p.className='metric';p.textContent=obj?obj.p.length+' '+(tab==='edges'?'shared patients':'patients')+' · '+(obj.evidence?.edge_evidence||obj.evidence?.stability_class||''):'Patient group · may overlap other attributes';detail.append(p);
  if(obj)for(let mode of modes){let line=document.createElement('p'),m=obj[mode]||[];line.textContent=mode.replaceAll('_',' ')+': '+fmt(m[0])+' · '+fmt(m[1])+'/'+fmt(m[2])+' evaluable · '+fmt(m[3])+' requested · mean Jaccard '+fmt(obj.metrics?.[mode+'_jaccard_mean']);detail.append(line)}
@@ -120,66 +162,81 @@ function render(){if(!scene)return;let obj=tab==='groups'?null:scene[tab][select
  table('pairs',['Design','Reference scenario','Status','Reason'],(scene.comparisons||[]).map(r=>[r.comparison_type,r.reference_scenario,r.status,r.reason]));
  table('matches',['Design','Reference','Reference node','Matched node','Jaccard','Match'],(scene.matches||[]).filter(r=>tab==='nodes'&&r.matched_node===selected).map(r=>[r.comparison_type,r.reference_scenario,r.reference_node,r.matched_node,r.jaccard,r.match_type]));
  renderFollowup();
- renderNodeTrajectories();refreshNodeFeatures();renderClinicalEvidence();
+ syncComparisonControls();renderNodeTrajectories();refreshNodeFeatures();renderClinicalEvidence();
 }
 const nodeEndpoints=[['essdai__total','ESSDAI'],['esspri__total','ESSPRI'],['pro__profad_total','PROFAD'],['pro__mdafs_global','MDAFS'],['pro__sf36_pcs','SF-36 PCS']];
 function renderNodeTrajectories(){
- const node=tab==='nodes'?scene.nodes[selected]:null;
- const host=$('nodeTrajectories');
- for(const el of Array.from(host.children))Plotly.purge(el);
+ const groups=comparisonGroups(),host=$('nodeTrajectories');
+ for(const el of host.querySelectorAll('.js-plotly-plot'))Plotly.purge(el);
  host.replaceChildren();
- text('nodeTrajectorySummary',node?selected+' · '+new Set(node.p).size+' unique member patients. All members with available observations are shown; single observations remain visible.':'Select a node to see its member trajectories.');
- if(!node)return;
- const pids=[...new Set(node.p)].sort();
+ let byPatient=new Map();
+ for(let g of groups)for(let p of g.p){if(!byPatient.has(p))byPatient.set(p,[]);byPatient.get(p).push(g.key)}
+ text('nodeTrajectorySummary',groups.length?groups.map(g=>groupLabel(g.key)+' (n='+g.p.length+')').join(' · ')+' | '+byPatient.size+' unique patients. Shared members appear once in purple; hover lists all selected memberships.':'Select nodes or include not covered to compare trajectories.');
+ if(!groups.length)return;
  for(const [endpoint,label] of nodeEndpoints){
-   const el=document.createElement('div');el.style.minWidth='0';host.append(el);
-   let traces=[],baseline=0,repeated=0,npoints=0;
-   for(const p of pids){
+   let el=document.createElement('div');el.style.minWidth='0';host.append(el);
+   let traces=[],seen=new Set(),counts=new Map(groups.map(g=>[g.key,[0,0]]));
+   for(const [p,keys] of byPatient){
      const rows=(data.episode_followup?.[p]||[]).filter(r=>r.endpoint===endpoint&&Number.isFinite(r.value)&&Number.isFinite(r.day_from_index)).sort((a,b)=>a.day_from_index-b.day_from_index);
      if(!rows.length)continue;
-     baseline+=Number(rows.some(r=>r.day_from_index===0));
-     repeated+=Number(rows.length>=2);npoints+=rows.length;
-     let color='hsl('+((pids.indexOf(p)*137.508)%360)+',55%,44%)';
-     traces.push({type:'scatter',mode:'lines+markers',name:patientName(p),showlegend:false,
+     for(let k of keys){counts.get(k)[0]++;counts.get(k)[1]+=Number(rows.length>=2)}
+     let key=keys.length>1?'__shared__':keys[0],color=key==='__shared__'?sharedColor:groupColor(key);
+     let group=key==='__shared__'?'Shared selected nodes':groupLabel(key);
+     traces.push({type:'scatter',mode:'lines+markers',name:group,legendgroup:key,showlegend:!seen.has(key),
        x:rows.map(r=>r.day_from_index/365.25),y:rows.map(r=>r.value),
-       customdata:rows.map(r=>[patientName(p),r.clinical_episode_id,r.day_from_index,r.window,selected]),
-       line:{color,width:1.4},marker:{color,size:6},opacity:.8,
-       hovertemplate:'Patient %{customdata[0]}<br>Episode %{customdata[1]}<br>Node %{customdata[4]}<br>Day %{customdata[2]}<br>Value %{y:.2f}<br>%{customdata[3]}<extra></extra>'});
+       customdata:rows.map(r=>[patientName(p),r.clinical_episode_id,r.day_from_index,r.window,keys.map(groupLabel).join(', ')]),
+       line:{color,width:1.3},marker:{color,size:5},opacity:.65,
+       hovertemplate:'Patient %{customdata[0]}<br>Episode %{customdata[1]}<br>Groups %{customdata[4]}<br>Day %{customdata[2]}<br>Value %{y:.2f}<br>%{customdata[3]}<extra></extra>'});seen.add(key);
    }
-   const title=label+' · '+traces.length+'/'+pids.length+' observed';
-   Plotly.newPlot(el,traces,{height:340,title:{text:title+'<br><sup>'+baseline+' baseline · '+repeated+' with ≥2 observations · '+npoints+' points</sup>',font:{size:15}},margin:{l:60,r:15,t:65,b:50},xaxis:{title:'Years from index episode'},yaxis:{title:label},annotations:traces.length?[]:[{text:'No observed values',xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false}]},plotConfig);
+   let summary=groups.map(g=>groupLabel(g.key)+': '+counts.get(g.key)[0]+'/'+g.p.length+' observed; '+counts.get(g.key)[1]+' repeated').join(' · ');
+   let caption=document.createElement('p');caption.className='muted';caption.textContent=summary;let plot=document.createElement('div');el.append(caption,plot);
+   Plotly.newPlot(plot,traces,{height:340,title:{text:label+' · '+traces.length+'/'+byPatient.size+' unique observed',font:{size:15}},margin:{l:60,r:15,t:45,b:65},xaxis:{title:'Years from index episode'},yaxis:{title:label},legend:{orientation:'h'},annotations:traces.length?[]:[{text:'No observed values',xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false}]},plotConfig);
  }
 }
 function refreshNodeFeatures(){
- const node=tab==='nodes'?scene.nodes[selected]:null;
- const fs=data.node_feature_profiles?.[activeId]||{};
- options('nodeFeature',node?Object.keys(fs).sort().map(k=>[k,k]):[]);
- refreshNodeFeatureLevels();
-}
-function refreshNodeFeatureLevels(){
- const rs=data.node_feature_profiles?.[activeId]?.[$('nodeFeature').value]||[];
- const levels=[...new Set(rs.map(r=>r[1]==='proportion'?(r[2]??''):'__numeric__'))];
- options('nodeFeatureLevel',levels.map(k=>[k,k==='__numeric__'?'Median and IQR':k||'Unspecified level']));
+ const fs=data.comparison_feature_catalog?.[activeId]||{};
+ options('nodeFeature',Object.keys(fs).sort().map(k=>[k,k]),$('nodeFeature').value||$('clinicalSource').value);
  renderNodeFeature();
 }
 function renderNodeFeature(){
- const el=$('nodeFeaturePlot'),node=tab==='nodes'?scene.nodes[selected]:null;
- const feature=$('nodeFeature').value,level=$('nodeFeatureLevel').value;
- let rs=(data.node_feature_profiles?.[activeId]?.[feature]||[]).filter(r=>level==='__numeric__'?r[1]==='median':r[1]==='proportion'&&(r[2]??'')===level);
- if(!node||!rs.length){
-   Plotly.purge(el);el.replaceChildren();
-   text('nodeFeatureNote',!node?'Select a node.':'No displayable clinical values for this scenario/variable. Observation-only scenarios are not clinical value maps.');return;
+ const el=$('nodeFeaturePlot'),feature=$('nodeFeature').value;
+ const catalog=data.comparison_feature_catalog?.[activeId]?.[feature];
+ const groups=comparisonGroups($('featureScope').value==='all');
+ const rs=(data.node_feature_profiles?.[activeId]?.[feature]||[]).filter(r=>groups.some(g=>g.key===r[0]));
+ const categorical=catalog?.statistic==='proportion';
+ const levels=categorical?catalog.levels:[];
+ let labels=groups.map(g=>groupLabel(g.key)),traces=[],rows=[];
+ if(!groups.length||!catalog){
+   Plotly.purge(el);el.replaceChildren();text('nodeFeatureNote','Select one or more nodes and a clinical variable.');table('nodeFeatureTable',[],[]);return;
  }
- rs=rs.slice().sort((a,b)=>a[3]-b[3]||String(a[0]).localeCompare(String(b[0])));
- const categorical=level!=='__numeric__',scale=categorical?100:1;
- const traces=[{type:'scatter',mode:'markers',x:rs.map(r=>r[3]*scale),y:rs.map(r=>r[0]),
-   marker:{size:rs.map(r=>r[0]===selected?13:8),color:rs.map(r=>r[0]===selected?'#db6e21':'#32669b')},
-   customdata:rs.map(r=>[r[6],r[7],r[4],r[5],r[0]]),
-   error_x:categorical?undefined:{type:'data',symmetric:false,array:rs.map(r=>r[5]==null?0:r[5]-r[3]),arrayminus:rs.map(r=>r[4]==null?0:r[3]-r[4]),visible:true},
-   hovertemplate:'Node %{customdata[4]}<br>Estimate %{x:.3f}'+(categorical?'%':'')+'<br>Observed %{customdata[0]} / eligible %{customdata[1]}<extra></extra>'}];
- text('nodeFeatureNote',feature+' · '+rs.length+' displayable nodes · '+(rs.some(r=>r[0]===selected)?'selected node highlighted in orange':'selected node has no displayable summary')+'. '+(categorical?'Proportion of observed values; small category cells withheld.':'Median with interquartile range (not confidence interval).'));
+ if(categorical){
+   for(let [i,level] of levels.entries()){
+     let values=groups.map(g=>rs.find(r=>r[0]===g.key&&r[1]==='proportion'&&(r[2]??'')===level));
+     traces.push({type:'bar',name:level||'Unspecified category',x:labels,y:values.map(r=>r?r[3]*100:null),
+       marker:{color:comparisonColors[i%comparisonColors.length]},
+       customdata:values.map(r=>r?[r[6],r[7],r[10]]:[null,null,null]),
+       hovertemplate:'%{x}<br>'+level+': %{y:.1f}%<br>Observed %{customdata[0]}/%{customdata[1]} eligible<br>Role %{customdata[2]}<extra></extra>'});
+   }
+   for(let g of groups)for(let level of levels){
+     let r=rs.find(r=>r[0]===g.key&&r[1]==='proportion'&&(r[2]??'')===level);
+     rows.push([groupLabel(g.key),g.p.length,level||'Unspecified',r?(100*r[3]).toFixed(1)+'%':'Withheld / unavailable',r?r[6]+'/'+r[7]:'NA',r?r[10]:'NA']);
+   }
+   text('nodeFeatureNote',feature+' · percentage of observed eligible patients per category. All categories shown together; suppressed/unavailable cells are not zero and displayed bars are not renormalized.');
+ }else{
+   for(let g of groups){
+     let r=rs.find(r=>r[0]===g.key&&r[1]==='median');
+     rows.push([groupLabel(g.key),g.p.length,r?fmt(r[3]):'Withheld / unavailable',r?fmt(r[4])+'–'+fmt(r[5]):'NA',r?r[6]+'/'+r[7]:'NA',r?r[10]:'NA']);
+     if(!r)continue;
+     traces.push({type:'scatter',mode:'markers',name:groupLabel(g.key),showlegend:false,x:[groupLabel(g.key)],y:[r[3]],
+       marker:{size:12,color:g.key===uncoveredKey?uncoveredColor:selectedNodes.has(g.key)?g.color:'#9aa8b4'},
+       error_y:{type:'data',symmetric:false,array:[r[5]-r[3]],arrayminus:[r[3]-r[4]],visible:true},
+       customdata:[[r[6],r[7],r[10]]],hovertemplate:'%{x}<br>Median %{y:.3f}<br>Observed %{customdata[0]}/%{customdata[1]} eligible<br>Role %{customdata[2]}<extra></extra>'});
+   }
+   text('nodeFeatureNote',feature+' · observed median and interquartile range (not confidence interval). Groups may overlap; no independent inference.');
+ }
+ table('nodeFeatureTable',categorical?['Group','Members','Category','Observed %','Observed / eligible','Role']:['Group','Members','Median','IQR','Observed / eligible','Role'],rows);
  if(!el._fullLayout)el.replaceChildren();
- Plotly.react(el,traces,{height:Math.min(1100,Math.max(300,rs.length*24+100)),margin:{l:120,r:25,t:20,b:60},xaxis:{title:categorical?'Observed proportion (%)':String(rs[0][8]||'Source units'),...(categorical?{range:[0,100]}:{})},yaxis:{type:'category',automargin:true},showlegend:false},plotConfig).then(()=>{el.removeAllListeners('plotly_click');el.on('plotly_click',e=>select(e.points[0].customdata[4],'nodes'))});
+ Plotly.react(el,traces,{height:400,barmode:'group',margin:{l:65,r:20,t:20,b:100},xaxis:{type:'category',categoryorder:'array',categoryarray:labels,automargin:true},yaxis:{title:categorical?'Observed proportion (%)':String(rs[0]?.[8]||'Source units'),...(categorical?{range:[0,100]}:{})},legend:{orientation:'h'},annotations:traces.length?[]:[{text:'No displayable summaries',xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false}]},plotConfig);
 }
 function refreshPatients(pids){let rest=Object.keys(scene.patients).filter(p=>!pids.includes(p));options('person',[['','Select patient'],...pids.map(p=>[p,patientName(p)+' · selected object']),...rest.map(p=>[p,patientName(p)])],patientId)}
 function renderPatient(){
@@ -198,13 +255,17 @@ function renderFollowup(){if(!scene)return;let basis=$('followbasis').value;tabl
 text('status',data.profile+' · '+data.status+' · '+scenes.length+' detailed scenarios / '+data.n_inventory+' inventoried · no clinical approval implied');
 options('family',[...new Set(scenes.map(([,s])=>s.family))].map(k=>[k,desc[k]||k]),'clinical_values');
 $('family').onchange=()=>selectFamily();$('rep').onchange=()=>selectRep();$('scene').onchange=switchScene;
-$('object').onchange=()=>{selected=$('object').value;render()};$('person').onchange=renderPatient;$('filter').onchange=render;$('support').onchange=render;
+$('object').onchange=()=>select($('object').value,tab,false);$('person').onchange=renderPatient;$('filter').onchange=render;$('support').onchange=render;
 $('layout').onchange=render;$('nodeSize').oninput=render;$('overviewScope').onchange=renderOverview;$('patientendpoint').onchange=renderTrajectory;$('followbasis').onchange=renderFollowup;
 function zoomLens(f){let l=$('plot')._fullLayout;if(!l)return;let changes={};for(let axis of ['xaxis','yaxis']){let [a,b]=l[axis].range,m=(a+b)/2;changes[axis+'.range']=[m+(a-m)*f,m+(b-m)*f]}Plotly.relayout('plot',changes)}
 $('zoomIn').onclick=()=>{if($('layout').value==='network')zoom(.8);else zoomLens(.8)};
 $('zoomOut').onclick=()=>{if($('layout').value==='network')zoom(1.25);else zoomLens(1.25)};
 $('resetView').onclick=()=>{resetView(true);if($('layout').value==='lens')Plotly.relayout('plot',{'xaxis.autorange':true,'yaxis.autorange':true});render()};
-$('nodeFeature').onchange=refreshNodeFeatureLevels;$('nodeFeatureLevel').onchange=renderNodeFeature;
+$('nodeFeature').onchange=renderNodeFeature;$('featureScope').onchange=renderNodeFeature;
+$('prevScene').onclick=()=>navigateScene(-1);$('nextScene').onclick=()=>navigateScene(1);$('prevNode').onclick=()=>navigateNode(-1);$('nextNode').onclick=()=>navigateNode(1);
+$('multiSelect').onclick=()=>{multiSelect=!multiSelect;if(!multiSelect){selectedNodes.clear();if(tab==='nodes'&&selected)selectedNodes.add(selected)}render()};
+$('clearNodes').onclick=()=>{selectedNodes.clear();if(tab==='nodes'){selected='';$('object').selectedIndex=-1}render()};
+for(let id of ['includeUncovered','featureUncovered','trajectoryUncovered'])$(id).onclick=toggleUncovered;
 clinicalSelection();
 $('clinicalSource').onchange=()=>{clinicalLevels();render()};$('clinicalLevel').onchange=render;$('clinicalScope').onchange=renderClinicalEvidence;$('clinicalColor').onchange=render;
 selectFamily();
