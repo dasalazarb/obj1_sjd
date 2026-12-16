@@ -51,27 +51,41 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
         if str(p) in aliases and aliases[str(p)] in displayed:
             data['episode_followup'][aliases[str(p)]]=part[
                 ['clinical_episode_id','endpoint','day_from_index','value','window']].to_dict('records')
-    # Reuse existing aggregate node profiles, not individual feature matrices.
-    # Include all source roles for clinical coloring; keep role explicit.
+    # Reuse the same observed snapshot summaries for nodes and the exact
+    # uncovered patient category. No individual feature matrix is embedded.
     data['node_feature_profiles']={}
-    columns=['scenario_id','object_id','view','source_column','domain','unit',
+    data['comparison_feature_catalog']={}
+    columns=['scenario_id','object_id','group','view','source_column','domain','unit',
              'role','level','statistic','n_observed','n_eligible','estimate',
              'q25','q75','n_level']
-    for part in pd.read_csv(root/FILES['nodes'],usecols=columns,
-                            dtype={'scenario_id':str,'object_id':str,'level':str},
-                            chunksize=100000,low_memory=False):
-        part=part.loc[part.scenario_id.isin(keep) & part.view.eq('snapshot') &
-                      part.n_observed.ge(minimum)]
-        part=part.loc[part.n_level.isna() |
-                      (part.n_level.ge(minimum) &
-                       (part.n_observed-part.n_level).ge(minimum))]
-        for row in part.itertuples(index=False):
-            if pd.isna(row.estimate):
-                continue
-            features=data['node_feature_profiles'].setdefault(row.scenario_id,{})
-            features.setdefault(row.source_column,[]).append([
-                row.object_id,row.statistic,row.level,row.estimate,row.q25,row.q75,
-                row.n_observed,row.n_eligible,row.unit,row.domain,row.role])
+    for name in ('nodes','groups'):
+        for part in pd.read_csv(root/FILES[name],usecols=columns,
+                                dtype={'scenario_id':str,'object_id':str,'level':str},
+                                chunksize=100000,low_memory=False):
+            part=part.loc[part.scenario_id.isin(keep) & part.view.eq('snapshot')]
+            if name=='groups':
+                part=part.loc[part.object_id.eq('uncovered') & part.group.eq('uncovered')]
+            else:
+                part=part.loc[part.group.eq('members')]
+            for (sid,source,statistic),block in part.groupby(
+                    ['scenario_id','source_column','statistic'],sort=False):
+                catalog=data['comparison_feature_catalog'].setdefault(sid,{})
+                entry=catalog.setdefault(source,dict(statistic=statistic,levels=[]))
+                if statistic=='proportion':
+                    entry['levels']=sorted(set(entry['levels']) |
+                                            set(block.level.dropna().astype(str)))
+            part=part.loc[part.n_observed.ge(minimum) &
+                          (part.n_level.isna() |
+                           (part.n_level.ge(minimum) &
+                            (part.n_observed-part.n_level).ge(minimum)))]
+            for row in part.itertuples(index=False):
+                if pd.isna(row.estimate):
+                    continue
+                features=data['node_feature_profiles'].setdefault(row.scenario_id,{})
+                key='__uncovered__' if name=='groups' else row.object_id
+                features.setdefault(row.source_column,[]).append([
+                    key,row.statistic,row.level,row.estimate,row.q25,row.q75,
+                    row.n_observed,row.n_eligible,row.unit,row.domain,row.role])
     relevance=pd.read_csv(root/FILES['clinical_relevance'],dtype={'scenario_id':str,'level':str})
     # Only adequately supported summaries enter the report; no pair identities.
     shown=relevance.loc[relevance.status.eq('DESCRIPTIVE')].copy()
