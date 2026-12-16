@@ -434,6 +434,8 @@ def test_graph03_consolidated_report_and_parallel_profiles(tmp_path):
     assert '<script src=' not in html
     # Only the restricted Graph03 report exposes original analytic keys.
     data=json.loads(html.split('const data=',1)[1].split(';\nconst $=',1)[0])
+    assert 'clinical_relevance' in data and 'renderClinicalEvidence' in html
+    assert (serial/FILES['clinical_relevance']).is_file()
     assert data['patient_ids']['P0004']=='3'
     assert data['episode_ids']['E0003']=='visit_3'
     assert set(data['scenes']['R0']['layout'])==set(data['scenes']['R0']['nodes'])
@@ -504,3 +506,31 @@ def test_graph03_episode_followup_uses_selected_index_not_original_baseline():
     assert set(data.clinical_episode_id)=={'selected','later'}
     assert data.loc[data.clinical_episode_id.eq('selected'),'day_from_index'].iloc[0]==0
     assert data.loc[data.clinical_episode_id.eq('later'),'window'].iloc[0]=='EPISODE_DAY1_TO_6M'
+
+
+def test_clinical_relevance_unique_pairs_and_missingness():
+    from src._internal.studies.graph.stage03.s03_clinical_relevance import pair_summary
+    values=np.array([1.,2.,10.,11.,np.nan,100.])
+    linked=np.zeros((6,6),dtype=bool)
+    for ids in ([0,1],[0,1],[2,3],[1,4]):
+        linked[np.ix_(ids,ids)]=True
+    covered=np.array([True,True,True,True,True,False])
+    structural=np.zeros(6,dtype=bool)
+    row=pair_summary(values,structural,linked,covered,2)
+    assert row['n_observed']==4 and row['n_covered']==5
+    assert row['n_linked_pairs']==2 and row['n_unlinked_pairs']==4
+    assert row['linked_difference']==1 and row['unlinked_difference']==9
+    assert row['relative_similarity']==pytest.approx(.8)
+    assert pair_summary(values,structural,linked,covered,5)['status']=='NOT_ESTIMABLE'
+    row=pair_summary(np.ones(6),structural,linked,covered,2)
+    assert row['reason']=='NO_CLINICAL_VARIATION'
+
+
+def test_clinical_relevance_categorical_small_cell():
+    from src._internal.studies.graph.stage03.s03_clinical_relevance import pair_summary
+    linked=np.eye(6,dtype=bool)
+    linked[:3,:3]=True
+    linked[3:,3:]=True
+    row=pair_summary(np.array([1.,0.,0.,0.,0.,0.]),np.zeros(6,dtype=bool),
+                     linked,np.ones(6,dtype=bool),2,categorical=True)
+    assert row['reason']=='SMALL_CATEGORY_OR_COMPLEMENT'
