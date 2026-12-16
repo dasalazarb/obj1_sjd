@@ -52,7 +52,7 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
             data['episode_followup'][aliases[str(p)]]=part[
                 ['clinical_episode_id','endpoint','day_from_index','value','window']].to_dict('records')
     # Reuse existing aggregate node profiles, not individual feature matrices.
-    # N1 identifies exact defining clinical value sources for this scenario.
+    # Include all source roles for clinical coloring; keep role explicit.
     data['node_feature_profiles']={}
     columns=['scenario_id','object_id','view','source_column','domain','unit',
              'role','level','statistic','n_observed','n_eligible','estimate',
@@ -61,7 +61,7 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
                             dtype={'scenario_id':str,'object_id':str,'level':str},
                             chunksize=100000,low_memory=False):
         part=part.loc[part.scenario_id.isin(keep) & part.view.eq('snapshot') &
-                      part.role.eq('N1') & part.n_observed.ge(minimum)]
+                      part.n_observed.ge(minimum)]
         part=part.loc[part.n_level.isna() |
                       (part.n_level.ge(minimum) &
                        (part.n_observed-part.n_level).ge(minimum))]
@@ -71,7 +71,27 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
             features=data['node_feature_profiles'].setdefault(row.scenario_id,{})
             features.setdefault(row.source_column,[]).append([
                 row.object_id,row.statistic,row.level,row.estimate,row.q25,row.q75,
-                row.n_observed,row.n_eligible,row.unit,row.domain])
+                row.n_observed,row.n_eligible,row.unit,row.domain,row.role])
+    relevance=pd.read_csv(root/FILES['clinical_relevance'],dtype={'scenario_id':str,'level':str})
+    # Only adequately supported summaries enter the report; no pair identities.
+    shown=relevance.loc[relevance.status.eq('DESCRIPTIVE')].copy()
+    data['clinical_relevance']=shown.to_dict('records')
+    # Static companion: same source table, no ranking or cross-source pooling.
+    markers=['essdai__total','esspri__total','pro__profad_total','pro__mdafs_global','pro__sf36_pcs']
+    focus=shown.loc[shown.source_column.isin(markers) & shown.experiment_family.eq('clinical_values') &
+                    shown.panel.eq('NATIVE') & shown.statistic.eq('median')].copy()
+    focus.to_csv(folder/'03_graph_clinical_relevance_source.csv',index=False)
+    fig,axes=plt.subplots(1,len(markers),figsize=(16,5),sharey=True,layout='constrained')
+    for ax,source in zip(axes,markers):
+        subset=focus.loc[focus.source_column.eq(source)]
+        for imp,part in subset.groupby('imputation'):
+            ax.scatter(part.relative_similarity,part.representation,label=imp,s=24,alpha=.75)
+        ax.axvline(0,color='gray',lw=.8)
+        ax.set(xlim=(-1,1),title=source.replace('__',' '),xlabel='Relative similarity')
+        if not subset.empty:
+            ax.legend(fontsize=7,frameon=False)
+    fig.suptitle('Clinical organization within frozen value scenarios · descriptive')
+    save_figure(fig,folder,'03_graph_clinical_relevance')
     data['status']=descriptor['reference_status']
     data['profile']=descriptor.get('profile','historical')
     data['inventory']=overview.to_dict('records')
