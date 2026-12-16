@@ -51,6 +51,27 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
         if str(p) in aliases and aliases[str(p)] in displayed:
             data['episode_followup'][aliases[str(p)]]=part[
                 ['clinical_episode_id','endpoint','day_from_index','value','window']].to_dict('records')
+    # Reuse existing aggregate node profiles, not individual feature matrices.
+    # N1 identifies exact defining clinical value sources for this scenario.
+    data['node_feature_profiles']={}
+    columns=['scenario_id','object_id','view','source_column','domain','unit',
+             'role','level','statistic','n_observed','n_eligible','estimate',
+             'q25','q75','n_level']
+    for part in pd.read_csv(root/FILES['nodes'],usecols=columns,
+                            dtype={'scenario_id':str,'object_id':str,'level':str},
+                            chunksize=100000,low_memory=False):
+        part=part.loc[part.scenario_id.isin(keep) & part.view.eq('snapshot') &
+                      part.role.eq('N1') & part.n_observed.ge(minimum)]
+        part=part.loc[part.n_level.isna() |
+                      (part.n_level.ge(minimum) &
+                       (part.n_observed-part.n_level).ge(minimum))]
+        for row in part.itertuples(index=False):
+            if pd.isna(row.estimate):
+                continue
+            features=data['node_feature_profiles'].setdefault(row.scenario_id,{})
+            features.setdefault(row.source_column,[]).append([
+                row.object_id,row.statistic,row.level,row.estimate,row.q25,row.q75,
+                row.n_observed,row.n_eligible,row.unit,row.domain])
     data['status']=descriptor['reference_status']
     data['profile']=descriptor.get('profile','historical')
     data['inventory']=overview.to_dict('records')
