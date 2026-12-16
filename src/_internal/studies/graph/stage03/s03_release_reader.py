@@ -10,7 +10,14 @@ RESULTS = '03_graph_results_summary.json'
 RESULTS_SCHEMA = 'graph03_current_v1'
 
 
+def canonical_release(cfg, profile='full'):
+    if profile not in {'screen','full'}:
+        raise ValueError('INVALID_GRAPH03_INPUT_PROFILE')
+    return output_root(cfg,'02') / 'reconstruction' / 'clinical' / profile / 'release' / MANIFEST
+
+
 def read_release(cfg,path=None):
+    # Programmatic historical callers retain their existing explicit contract.
     manifest,path=validate_release(path or output_root(cfg,'02') / MANIFEST)
     historical = manifest.get('schema_version') != CURRENT_SCHEMA
     from src.studies.graph._baseline_preparation import BASELINE_DEFINITION, FORBIDDEN
@@ -107,8 +114,20 @@ def read_release(cfg,path=None):
         for entry in manifest['node_release'].get('companions',{}).values():
             if digest(entry['path'])!=entry['sha256']:
                 raise ValueError('STEP10_COMPANION_MISMATCH')
-        mask = pd.read_parquet(safe_artifact(path.parent,'02_observation_mask.parquet'),
-                               columns=['patient_id','feature','applicability'])
+        mask = pd.read_parquet(safe_artifact(path.parent,'02_observation_mask.parquet'))
+        mask['patient_id'] = mask.patient_id.astype('string')
+        required = {'patient_id','feature','observed','applicability','collection_opportunity','missing_reason'}
+        if not required<=set(mask) or mask.duplicated(['patient_id','feature']).any():
+            raise ValueError('INVALID_FROZEN_OBSERVATION_MASK')
+        if set(mask.patient_id)!=ids or len(mask)!=len(ids)*mask.feature.nunique():
+            raise ValueError('INCOMPLETE_FROZEN_OBSERVATION_MASK')
+        if (not mask.observed.isin([True,False]).all()
+                or not mask.applicability.isin(['APPLICABLE','NOT_APPLICABLE','UNKNOWN']).all()
+                or not (mask.collection_opportunity.isna() | mask.collection_opportunity.isin([True,False])).all()
+                or not mask.observed.eq(mask.missing_reason.eq('OBSERVED')).all()
+                or not mask.applicability.eq('NOT_APPLICABLE').eq(mask.missing_reason.eq('NOT_APPLICABLE')).all()):
+            raise ValueError('INVALID_FROZEN_OBSERVATION_EVIDENCE')
+        frames['observation_mask'] = mask
         frames['not_applicable'] = mask.loc[mask.applicability.eq('NOT_APPLICABLE')].groupby('feature').patient_id.agg(set).to_dict()
         frames['topology'] = read_topology(path.parent,manifest['node_release'],baseline,frames['baseline_selection'])
     return manifest,path,frames
@@ -256,6 +275,14 @@ def validate_topology(tables, descriptor, baseline, selection):
                     'uncovered' if row.patient_id in episodes else 'not_eligible')
         if expected!=row.category or row.n_nodes!=node_count[key] or row.n_edges!=edge_count[key]:
             raise ValueError('TOPOLOGY_PARTITION_MISMATCH')
+    # Reconcile published dual-mode flags before interpreting them clinically.
+    for frame,key in ((nodes,'node_id'),(edges,'edge_id')):
+        if 'robust' in frame:
+            if not frame.robust.isin([True,False]).all():
+                raise ValueError('INVALID_TOPOLOGY_ROBUST_FLAG')
+            for _,part in frame.groupby(['scenario_id',key],sort=False):
+                if part.robust.nunique()!=1 or (part.robust.iloc[0] and not part.status.eq('stable').all()):
+                    raise ValueError('INCONSISTENT_TOPOLOGY_ROBUST_FLAG')
     for name, rows in [('n_nodes',nodes),('n_edges',edges)]:
         if not comparison[name].eq(rows.groupby('scenario_id').size().reindex(comparison.index,fill_value=0)/2).all():
             raise ValueError('INCOMPLETE_TOPOLOGY_COUNTS')

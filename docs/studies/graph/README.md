@@ -770,3 +770,102 @@ scenario denominators before Full. Timings and warning telemetry need not
 match. Tests use isolated temporary synthetic outputs; no clinical dataset
 is rebuilt. The existing clinical Screen is retained. Full is not a clinical
 reference approval, and Graph03 must not run automatically.
+
+
+## Graph03: consolidated node, edge and observation characterization
+
+Graph03 consumes a frozen Graph02 release. Standalone execution without
+arguments reads the canonical clinical Full manifest under
+`02_graph_representation_sensitivity/reconstruction/clinical/full/release/`.
+`--screen` reads the corresponding Screen and writes the separate
+`03_graph_community_characterization/screen/` destinations. Use
+`--preflight-only` to check the inputs without performing characterization.
+The historical `--screen-clinical-plan` remains pinned to its historical
+release and must not be used with the corrected Screen. Explicit
+`--graph02-release` remains supported. The combined study API still passes the
+exact release it just produced; no search for a latest run or automatic fallback.
+
+The exhaustive scenario and object inventories preserve the original Graph02
+identifiers, dual-mode stability, size, support and limitations. The detailed
+policy is fixed independently of all clinical outcomes: draw-zero values
+(all estimable representations, panels and imputers), historical maps,
+I0/I1 fusion at weight zero or 0.50 for B1–B3 when present, B1–B3 mask-only
+maps and the four standalone observation controls. Other settings/draws
+remain inventoried, not silently omitted. On the supplied corrected Screen
+aggregate this rule selects 133 of 958 scenarios (3,471 nodes and 7,223 edges).
+This is a policy count, not a completed clinical characterization.
+No scenario is promoted to a clinical reference.
+
+Each node/edge has its frozen robustness status and denominator, and
+profiles of observed clinical data with source-level roles. Edge A-only,
+shared and B-only groups are disjoint within the edge; different edges and
+nodes overlap. Patient categories are distinct from overlapping membership
+attributes; recurrence counts use design families rather than pooling all
+draws, masks and experimental settings. N1 is an exact defining value source,
+N2 documented related lineage, observation-linked means an availability
+input, and unreviewed sources are pending (not independent). For fusions
+the native value panel is read from its exact companion scenario, rather
+than treating the raw mask panel as N1. No scenario-specific inference is
+approved. Existing community analyses and their N3 gates remain available.
+
+The observation profile uses the same frozen source panel for all groups:
+applicability UNKNOWN is not NOT_APPLICABLE, design/visit exclusions are
+excluded from the eligible denominator, and collection opportunity remains
+yes/no/unknown. Administrative context reports anonymous protocol strata and
+five-year calendar era; it does not infer changes in measurement protocol.
+Clinical snapshot/window profiles have their own observed denominators.
+Matching plans explicitly compare NATIVE/COMMON, imputers/I0, R1–R4/R0,
+historical, native/PCoA, fusion/zero and fusion/mask, and controls/R0.
+Jaccard matching retains split/merge/unmatched candidates; only unique
+correspondences get aligned clinical differences. No forced assignment,
+pooled node-level inference or temporal meaning of edges.
+
+Existing profile, contrast and patient/support tables remain. Additive products:
+- `03_graph_topology_scenarios.csv`, `03_graph_topology_objects.csv`
+- `03_graph_topology_source_roles.csv`, `03_graph_topology_comparison_plan.csv`
+- `03_graph_topology_observation.csv`, `03_graph_topology_administrative.csv`
+- `03_graph_topology_longitudinal.csv`, `03_graph_topology_endpoint_audit.csv`
+
+Longitudinal topology descriptions use primary technical I0 draw-zero value
+maps, robust nodes and patient groups. ESSDAI/ESSPRI join the existing
+endpoint audit; no dates are approved by this change. Unverified endpoints
+are NOT_ESTIMABLE with unavailable denominators, not zero follow-up. Verified
+post-index and post-six-month-window observations provide first/last
+patient-level summaries and repeated-visit changes only with the existing
+minimum patient support. No new models, projection, prediction or Pop
+approval. Existing community longitudinal contracts are retained.
+
+The offline `03_graph_node_edge_characterization.html` has family/representation
+navigation, selectable nodes and edges, clinical profiles, availability,
+administrative context, cross-scenario correspondences and follow-up
+summaries. It embeds only bounded observed previews, aggregate rows and
+the existing restricted analytic aliases, not complete clinical matrices.
+Small display cells are withheld; all outputs require local authorized
+review and are not shareable exports. Static overview and its exact
+aggregate CSV reuse frozen values. No graph or clinical model is recalculated
+by the report.
+
+Profile calculation reuses identical patient sets and parallelizes independent
+sets and membership comparisons through the existing bounded worker utility.
+`GRAPH03_WORKERS` optionally bounds processes; default is one outside Slurm
+and the scheduler allocation inside Slurm. Only the parent writes results.
+Graph02 and the effective source are checked before/after characterization.
+No change to Graph02 code, profiles, budgets or upstream data.
+
+### Validation while Full is running
+
+Do not switch branches or pull in the live Graph02 checkout during Full.
+Use a separate temporary code worktree, with the original canonical
+`--pipeline-config` when checking the clinical Screen, so upstream source
+paths remain in the real study checkout. The synthetic tests use only invented
+data; the clinical preflight requires the authorized frozen artifacts on HPC.
+
+```bash
+"$PY" -m pytest -q tests/test_graph_node_edge_stability.py
+"$PY" -u src/studies/graph/03_graph_community_characterization.py --screen --preflight-only
+"$PY" -u src/studies/graph/03_graph_community_characterization.py --screen
+```
+
+Use the last two commands from the main checkout only after Full finishes,
+or with the original absolute pipeline-config path from the separate worktree.
+Do not interpret a successful Screen execution as approval of a Full reference.

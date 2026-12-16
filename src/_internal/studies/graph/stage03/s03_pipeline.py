@@ -7,9 +7,9 @@ import pandas as pd
 from src.studies.graph._pipeline import (monitor_graph, digest,load_pipeline,output_root,scoped_output,output_lock,stage_destinations,reporting_destinations,stage_outputs,
                          staged_artifact_paths,save_table,write_json,base_parser)
 from src.studies.graph._baseline_preparation import BASELINE_DEFINITION, FORBIDDEN
-from ..stage02.s02_contracts import CURRENT_SCHEMA as GRAPH02_SCHEMA, MANIFEST
+from ..stage02.s02_contracts import CURRENT_SCHEMA as GRAPH02_SCHEMA, MANIFEST, NODE_FILES, safe_artifact
 from .s03_topology import FILES, characterize, clinical_snapshot
-from .s03_release_reader import RESULTS, RESULTS_SCHEMA, read_release
+from .s03_release_reader import RESULTS, RESULTS_SCHEMA, read_release, canonical_release
 from .s03_n3_validation import run_n3_validation,n3_validation_qc,enforce_n3_review_gates
 from .s03_construct_validation import feature_roles,assert_independent,anchor_lineage_audit
 from .s03_profiles import profile_tables,clinical_domains,uncovered_profiles,pop_denominator_audit,clinical_marker_summaries
@@ -19,7 +19,7 @@ from .s03_baseline_window import FROZEN_SNAPSHOT, WARNING, calendar_day, policy 
 from .s03_n3_exploratory import (
     _analyze, _empty_outputs, _policy, current_source_inputs, frozen_fingerprints, write_baseline_artifacts,
 )
-from .s03_episode_audit import resolve_all_endpoints, VERSION
+from .s03_episode_audit import resolve_all_endpoints, resolve_endpoint_episodes, VERSION
 from .s03_n3_approved_view import validate_baseline
 from .s03_rare_events import rare_event_table
 from .s03_reporting import figures,characterization_figures,safe_characterization_panels
@@ -30,32 +30,63 @@ from .s03_method_context import method_context,missingness_interpretation,repres
 
 
 @monitor_graph('03')
-def run(cfg, *, graph02_release=None, root=None, preflight_only=False):
-    release = Path(graph02_release).resolve() if graph02_release else output_root(cfg, '02') / MANIFEST
+def run(cfg, *, graph02_release=None, root=None, preflight_only=False, profile=None):
+    # Explicit profile routes to one canonical release. The old Python API
+    # without a profile keeps its existing direct-root contract, including
+    # combined Graph02/03 execution. No "latest" or fallback search.
+    release = (Path(graph02_release).resolve() if graph02_release else
+               canonical_release(cfg,profile) if profile else output_root(cfg,'02')/MANIFEST)
     release_dir = release if release.is_dir() else release.parent
-    root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg, '03')
-    if preflight_only:
-        for parent in root.parents:
-            if parent.name == 'tables' and parent.parent.name == 'outputs':
-                root = parent.with_name('qc') / root.relative_to(parent)
-                break
-    destinations = reporting_destinations(root, not preflight_only)
-    if any(path.is_relative_to(source) or source.is_relative_to(path)
-           for path in destinations.values() for source in stage_destinations(release_dir).values()):
-        raise ValueError('Graph03 destination overlaps Graph02')
-    figure_prefix = Path(relpath(destinations.get('figures', root), root))
+    release_file = release/MANIFEST if release.is_dir() else release
     with ExitStack() as stack:
         if release_dir.is_dir():
             stack.enter_context(output_lock(release_dir, shared=True))
+        # Profile metadata routes output only; read_release validates all
+        # identities and checksums before any analytic work.
+        supplied = json.loads(release_file.read_text())
+        actual_profile = supplied.get('node_release',{}).get('profile')
+        if profile and actual_profile!=profile:
+            raise ValueError('GRAPH03_GRAPH02_PROFILE_MISMATCH')
+        root = scoped_output(cfg, Path(root).resolve()) if root else output_root(cfg,'03')
+        if actual_profile=='screen' and root==output_root(cfg,'03'):
+            root /= 'screen'
+        if preflight_only:
+            for parent in root.parents:
+                if parent.name == 'tables' and parent.parent.name == 'outputs':
+                    root = parent.with_name('qc') / root.relative_to(parent)
+                    break
+        destinations = reporting_destinations(root, not preflight_only)
+        if any(path.is_relative_to(source) or source.is_relative_to(path)
+               for path in destinations.values() for source in stage_destinations(release_dir).values()):
+            raise ValueError('Graph03 destination overlaps Graph02')
+        figure_prefix = Path(relpath(destinations.get('figures', root), root))
         staging = stack.enter_context(stage_outputs(
             destinations, lambda _, name: name.startswith('03_graph_') or name in FILES.values(),
             failure=('stage', '03_graph_failure.json'), completion=root / RESULTS, diagnostic=preflight_only,
             obsolete_dirs=('figures', 'logs')))
-        status = _execute(cfg, release, staging['stage'], preflight_only, graph02_release is not None,
+        status = _execute(cfg, release, staging['stage'], preflight_only,
+                          graph02_release is not None or profile is not None,
                           staging.get('figures', staging['stage']), figure_prefix, staging)
     summary = None if preflight_only else root / RESULTS
     print(f'Graph03 {status}; results: {root}')
     return {'run_dir': root, 'manifest': summary, 'execution_status': status}
+
+
+def topology_fingerprints(path,manifest):
+    """Verify consumed topology artifacts and Effective against mutation."""
+    descriptor=manifest.get('node_release')
+    if not descriptor:
+        return {}
+    names=[NODE_FILES[k] for k in ('membership','nodes','edges','support','patients','comparison')]
+    names.append('02_observation_mask.parquet')
+    hashes={name:digest(safe_artifact(path.parent,name)) for name in names}
+    for name in names[:-1]:
+        if hashes[name]!=descriptor['sha256_by_artifact'][name]:
+            raise ValueError('GRAPH03_FROZEN_TOPOLOGY_SHA_MISMATCH: '+name)
+    hashes['integrated']=digest(Path(manifest['source_inputs']['integrated']['path']))
+    if hashes['integrated']!=manifest['source_inputs']['integrated']['sha256']:
+        raise ValueError('GRAPH03_FROZEN_EFFECTIVE_SHA_MISMATCH')
+    return hashes
 
 
 def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir, figure_prefix, staging):
@@ -64,6 +95,7 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     validate_figure_policy(cfg['validation'])
     manifest,path,frames=read_release(cfg,release if explicit_release else None)
     frozen_before = frozen_fingerprints(path, manifest)
+    topology_before = topology_fingerprints(path,manifest)
     provenance={**baseline_policy().metadata(), 'graph02_release_sha256':frozen_before['release_manifest'],
                 'graph02_directory':str(path.parent),
                 'baseline_definition_id':manifest['baseline_definition_id'],'analysis_mode':manifest['study_mode'],
@@ -74,11 +106,18 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     input_qc = {**provenance, 'status': 'PASS', 'read_mode': 'published_artifacts_no_refit',
                 'missingness_sensitivity': frames['method_context_qc'],
                 'eligible_representation_ids': manifest['eligible_representation_ids']}
+    if 'topology' in frames:
+        from .s03_topology_context import scenario_inventory
+        inventory=scenario_inventory(frames['topology']['comparison'])
+        input_qc.update(graph02_profile=manifest['node_release'].get('profile'),
+            node_reference_status=manifest['node_release']['reference_status'],
+            n_topology_scenarios=len(inventory),n_detailed_scenarios=int(inventory.detailed_profile.sum()),
+            clinical_reference_approved=False,topology_hashes=topology_before)
     if (path.parent / '02_graph_failure.json').is_file():
         input_qc['graph02_last_attempt_status'] = 'FAILED_USING_LAST_COMPLETE_RESULT'
     if preflight_only:
         frozen_after = frozen_fingerprints(path, manifest)
-        if frozen_before != frozen_after:
+        if frozen_before != frozen_after or topology_before!=topology_fingerprints(path,manifest):
             raise ValueError('GRAPH02_CHANGED_DURING_PREFLIGHT')
         input_qc.update(graph02_sha256_before=frozen_before, graph02_sha256_after=frozen_after)
         write_json(run_dir / '03_graph_preflight.json', input_qc)
@@ -137,9 +176,16 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     selected = {}
     repository_root = Path(__file__).resolve().parents[5]
     window_config = _policy(repository_root)
+    # A detached code worktree may safely use the canonical pipeline config
+    # from the running study checkout. Resolve upstream source roots there,
+    # not relative to the temporary code checkout.
+    source_root=repository_root
+    configured=Path(cfg['_path']).resolve().parent
+    if configured.parts[-4:]==('src','studies','graph','configs') and (configured/'n3_auto.yaml').is_file():
+        source_root=configured.parents[3]
     if manifest['schema_version'] == GRAPH02_SCHEMA:
         source_tables, records, issues = current_source_inputs(
-            repository_root, step10=manifest['source_inputs']['integrated']['path'],
+            source_root, step10=manifest['source_inputs']['integrated']['path'],
             context=selected_source.files.get('context') if selected_source else None, step10_frame=master)
         study = dict(frozen=frames, registry=frames.get('clinical_registry', pd.DataFrame()),
                      manifest=manifest, roles=window_roles)
@@ -264,13 +310,32 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     if presentation_qc['status']=='FAILED': raise ValueError('GRAPH03_FIGURE_QC_FAILED')
     topology_summary = None
     if 'topology' in frames:
-        from ..stage02.s02_node_report import report
+        import os
+        from time import monotonic
+        from ..stage02.s02_parallel import resolve_workers,reset_worker_usage,worker_usage
+        from .s03_topology_report import report
         descriptor = manifest['node_release']
+        # Audit ESSDAI/ESSPRI without activating an unapproved date policy.
+        topology_resolutions=dict(resolutions)
+        for endpoint in ('essdai__total','esspri__total'):
+            if endpoint not in topology_resolutions:
+                topology_resolutions[endpoint]=resolve_endpoint_episodes(master,baseline,endpoint,validation)
+        workers=resolve_workers(os.environ.get('GRAPH03_WORKERS'),auto=True)
+        reset_worker_usage()
+        started=monotonic()
+        print(f'Graph03 topology characterization workers={workers}',flush=True)
         previews,plot_rows = characterize(run_dir,frames,selected,validation,descriptor,
-            cfg['experiments']['match_jaccard'],minimum_cell)
-        topology_summary = report('03',staging,frames['topology'],descriptor,previews,plot_rows,baseline)
+            cfg['experiments']['match_jaccard'],minimum_cell,
+            resolutions=topology_resolutions,workers=workers)
+        topology_summary = report(staging,frames['topology'],descriptor,previews,plot_rows,baseline,minimum_cell)
+        cpu,rss=worker_usage()
+        print(f'Graph03 topology elapsed_s={monotonic()-started:.2f} worker_task_cpu_s={cpu:.2f} '
+              f'max_individual_worker_rss_kib={rss if cpu else "N/A"}',flush=True)
+        if topology_before!=topology_fingerprints(path,manifest) or frozen_before!=frozen_fingerprints(path,manifest):
+            raise ValueError('GRAPH02_CHANGED_DURING_GRAPH03')
     (figure_dir/'03_graph_figures_README.md').write_text('Aggregate internal figures and source CSVs. Publication review is required; no automatic public export. Small cells are suppressed using the configured publication minimum.\n')
     limited=any(row['status'] not in {'COMPLETE','DESCRIPTIVE'} for row in statuses) or presentation_qc['status']!='PASS' or 'graph02_last_attempt_status' in input_qc or window_qc['status'] != 'PASS'
+    limited |= bool(topology_summary and topology_summary['reference_status']!='APPROVED')
     status='COMPLETE_WITH_LIMITATIONS' if limited else 'COMPLETE'
     (run_dir/'03_graph_results_summary.md').write_text(f'# Graph03 exploratory N1/N2 characterization\n\nEXPLORATORY: no confirmatory clinical or predictive claims.\n\nGraph02 input: {path.parent.name}.\n\nPatients: {len(baseline)}; execution: {status}. Raw observed baseline values only; no imputation or discovery refit.\n\nCommunity and time effects are conditional on estimated frozen labels; intervals do not incorporate discovery uncertainty. See validation status for every unavailable or circular hypothesis.\n\nR0 is the historical community reference; R2 clinical comparison retains the release mapping and evidence status; other eligible representations are technical comparators.\n\n'
         + evidence[['representation_id','analysis_role','clinical_mapping_status','evidence_level','limitation_reason']].to_csv(index=False)
@@ -308,9 +373,12 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     if topology_summary:
         with (run_dir/'03_graph_results_summary.md').open('a') as stream:
             stream.write(f"\n## Mapper nodes and edges\n\n{topology_summary['scenarios']} verified scenarios. "
-                         f"Node reference {topology_summary['reference_status']}. Local shared and exclusive "
+                         f"Detailed scenarios {topology_summary['detailed_scenarios']}; node reference {topology_summary['reference_status']}. Local shared and exclusive "
                          "groups are disjoint within each edge only. Clinical values are observed. "
-                         "Window measurements can postdate graph construction. No edge-level inference.\n")
+                         "Window measurements can postdate graph construction. No edge-level inference.\n"
+                         "Scenario families and comparison targets are prespecified. Observation opportunity, "
+                         "clinical profiles and topology recovery are separate evidence. "
+                         "Follow-up is descriptive and blocked without verified endpoint policies.\n")
     with (run_dir/'03_graph_events.jsonl').open('w') as stream:
         for row in statuses: stream.write(json.dumps({**provenance,**row},default=str)+'\n')
     inventory=[dict(artifact=artifact,
@@ -356,11 +424,14 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
 def main(argv=None):
     parser=base_parser(__doc__)
     parser.add_argument('--graph02-release',type=Path)
+    parser.add_argument('--screen',action='store_true',help='Read the canonical clinical Screen; write isolated Screen outputs')
     parser.add_argument('--screen-clinical-plan', action='store_true',
                         help='Analyze the prespecified frozen clinical Screen release')
     parser.add_argument('--effective-input', type=Path,
                         help='Relocated copy of the exact frozen Effective file for the Screen plan')
     args=parser.parse_args(argv)
+    if args.screen and (args.graph02_release or args.screen_clinical_plan):
+        parser.error('--screen selects the canonical Screen; do not combine with another release selector')
     if args.effective_input and not args.screen_clinical_plan:
         parser.error('--effective-input requires --screen-clinical-plan')
     cfg = load_pipeline(args.pipeline_config)
@@ -369,4 +440,5 @@ def main(argv=None):
         from .s03_screen import run as run_screen
         return run_screen(cfg['validation'], graph02_release=args.graph02_release, effective_input=args.effective_input,
                           root=args.output_dir, preflight_only=preflight)
-    return run(cfg, graph02_release=args.graph02_release, root=args.output_dir, preflight_only=preflight)
+    profile=None if args.graph02_release else 'screen' if args.screen else 'full'
+    return run(cfg, graph02_release=args.graph02_release, root=args.output_dir, preflight_only=preflight,profile=profile)
