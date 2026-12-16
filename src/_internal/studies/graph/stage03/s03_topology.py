@@ -12,6 +12,7 @@ from .s03_topology_context import scenario_inventory,object_status,comparison_pl
 from .s03_topology_observation import observation_engine,administrative_engine,longitudinal_profiles,OBS_FIELDS
 from ..stage02.s02_parallel import ordered_map
 from .s03_episode_followup import episode_profiles, FIELDS as EPISODE_FIELDS
+from .s03_clinical_relevance import evaluate as clinical_relevance, FILE as RELEVANCE_FILE
 
 FILES = {'nodes':'03_node_clinical_profiles.csv','edges':'03_edge_clinical_profiles.csv',
          'groups':'03_patient_topology_profiles.csv','contrast':'03_edge_clinical_contrasts.csv',
@@ -23,7 +24,8 @@ FILES = {'nodes':'03_node_clinical_profiles.csv','edges':'03_edge_clinical_profi
          'observation':'03_graph_topology_observation.csv','administrative':'03_graph_topology_administrative.csv',
          'longitudinal':'03_graph_topology_longitudinal.csv',
          'endpoint_audit':'03_graph_topology_endpoint_audit.csv',
-         'episode_followup':'03_graph_topology_episode_followup.parquet'}
+         'episode_followup':'03_graph_topology_episode_followup.parquet',
+         'clinical_relevance':RELEVANCE_FILE}
 FIELDS = ['scenario_id','object_id','group','view','source_column','domain','unit','role','level','statistic']
 SUMMARY = ['n_patients','n_eligible','n_not_applicable','n_observed','n_missing','estimate','q25','q75',
            'n_level','status','reason']
@@ -147,6 +149,7 @@ def profile_engine(frames, selected, validation):
     def columns(roles):
         return [(*context,roles[context[1]]['role'],level,statistic)
                 for context,level,statistic,_,_ in views]
+    columns.views=views
     columns.paths=paths
     columns.sources=sorted(paths)
     return summarize,columns
@@ -251,6 +254,8 @@ def characterize(directory, frames, selected, validation, descriptor, threshold,
             role_rows.append(dict(scenario_id=sid,source_column=source,**role))
     pd.DataFrame(role_rows,columns=['scenario_id','source_column','tier','role','value_defining',
         'observation_linked','observation_scope_known','inferential_eligible','reason']).to_csv(directory/FILES['roles'],index=False)
+    clinical_relevance(directory,detailed,groups,role_maps,columns.views,
+                       frames['baseline_raw'].patient_id,minimum)
     status, previews, plot_rows, followup_groups = [],{},[],[]
     # Prefer prespecified clinical marker panels; otherwise take a bounded
     # deterministic preview. The complete data stay in restricted tables.
