@@ -686,3 +686,163 @@ def test_node_size_strata_boundaries():
     from src._internal.studies.graph.stage02.s02_topology import node_size_stratum
     assert [node_size_stratum(n) for n in (1,10,11,20,21,40,41)]==[
         'le10','le10','11_20','11_20','21_40','21_40','gt40']
+
+
+def test_grouped_refits_match_individual_candidates(protocol):
+    """Compare candidate generation and the existing recovery denominators."""
+    import networkx as nx
+    from src._internal.studies.graph.stage02.s02_representations import Space
+    from src._internal.studies.graph.stage02.s02_resampling import grouped_candidates,resample
+    from src._internal.studies.graph.stage02.s02_parallel import resolve_workers
+    ids = np.array([f'p{i}' for i in range(12)])
+    settings = {**protocol.settings,'patient_fraction':.8,'minimum_match_patients':2,
+        'minimum_evaluable_replicates':2,'minimum_success_fraction':.5,
+        'match_jaccard':.5,'stable_threshold':.8,'workers':1}
+    reference = [set(range(7)),set(range(5,12))]
+    def scene():
+        return dict(ids=ids,nodes={'a':set(ids[:7]),'b':set(ids[5:])},
+                    edges={('a','b')},results={})
+    def space(draw,offset=0):
+        x = draw.astype(float)+offset
+        lens = np.column_stack([x,x*x])
+        distance = np.abs(x[:,None]-x[None,:])
+        return Space(pd.DataFrame({'x':x}),lens,lens,distance,pd.DataFrame(),'test',['x'])
+    def mapped(space):
+        x = space.raw.x.to_numpy()
+        a,b = set(np.flatnonzero(x<=6)),set(np.flatnonzero(x>=5))
+        hard = np.where(x<=6,0.,1.)
+        nerve = nx.Graph()
+        nerve.add_nodes_from(['a','b'])
+        if a&b:
+            nerve.add_edge('a','b')
+        return dict(community_sets=[a,b],supported=np.array([True,True]),hard=hard,
+                    ties=np.zeros(len(x),bool),nodes={'a':a,'b':b},nerve=nerve)
+    for mode in ('classic_bootstrap','repeated_subsampling'):
+        plans = [dict(row={'experiment_id':name,'offset':offset},ids=ids,requested=count)
+                 for name,offset,count in [('first',0,5),('second',1,3)]]
+        calls = []
+        def fit_for_draw(draw):
+            calls.append(draw.copy())
+            return lambda row:space(draw,row['offset'])
+        serial = grouped_candidates(plans,len(ids),fit_for_draw,mapped,settings,
+                                    seed=123,method=mode,workers=1)
+        assert len(calls)==5
+        if resolve_workers(2)>=2:
+            parallel = grouped_candidates(plans,len(ids),fit_for_draw,mapped,settings,
+                                          seed=123,method=mode,workers=2)
+            for key,rows in serial.items():
+                for a,b in zip(rows,parallel[key]):
+                    assert a[:2]==b[:2] and a[3:]==b[3:]
+                    np.testing.assert_array_equal(a[2],b[2])
+        for plan in plans:
+            row = plan['row']; name=row['experiment_id']
+            one,grouped = scene(),scene()
+            kwargs=dict(seed=123,identifier=name,method=mode,replicates=plan['requested'])
+            expected=resample(reference,len(ids),lambda draw:space(draw,row['offset']),
+                              mapped,settings,topology=one,**kwargs)
+            actual=resample(reference,len(ids),None,None,settings,topology=grouped,
+                            computed=serial[name],**kwargs)
+            for key in ('pair_denom','pair_same'):
+                np.testing.assert_array_equal(expected[key],actual[key])
+            for key in ('stability','attempts','alignments','assignments'):
+                pd.testing.assert_frame_equal(pd.DataFrame(expected[key]),pd.DataFrame(actual[key]))
+            for key in ('nodes','edges'):
+                a,b=one['results'][mode][key],grouped['results'][mode][key]
+                pd.testing.assert_frame_equal(pd.DataFrame.from_dict(a,orient='index'),
+                                              pd.DataFrame.from_dict(b,orient='index'))
+
+
+def test_draw_local_preparation_and_exact_bundle_reuse(mixed):
+    from src._internal.studies.graph.stage02.s02_reconstruction_run import ReconstructionStudy
+    from src._internal.studies.graph.stage02.s02_representations import Space
+    from src._internal.studies.graph.stage02.s02_observation_geometry import ObservationProfile
+    worker = object.__new__(ReconstructionStudy)
+    worker.ids,worker.seed = mixed.values.index,42
+    calls = {'prepare':0,'fit':0,'mask':0}
+    # Same feature names and count, but a different observed value.
+    raw = mixed.values.copy()
+    raw.iloc[0,0] += 1.
+    different = replace(mixed,values=raw)
+    def prepare(ids):
+        calls['prepare']+=1
+        return {'R0':['x','y']},{'R0':mixed},{'R0':mixed,'COMMON':mixed}
+    worker.prepare = prepare
+    worker.selected = lambda bundle,panel:panel
+    worker.fit = lambda *args,**kwargs: calls.__setitem__('fit',calls['fit']+1)
+    def native(rep,bundle,result,selected):
+        x=np.arange(len(bundle.values),dtype=float)
+        lens=np.column_stack([x,x*x])
+        d=np.abs(x[:,None]-x[None,:])
+        return Space(bundle.values,lens,lens,d,pd.DataFrame(),'test',selected)
+    worker.native_space=native
+    def profile(bundle,mask,ids):
+        calls['mask']+=1
+        observed=pd.DataFrame({'a':np.tile([0.,1.],len(ids)//2)},index=bundle.values.index)
+        return ObservationProfile(observed,observed.notna().astype(int),'test')
+    worker._profile=profile
+    row=dict(representation='R0',method='I0',kind='values',panel='NATIVE')
+    fit=worker.refit_for_draw(np.arange(len(worker.ids)))
+    fit(row);fit({**row,'panel':'COMMON'})
+    fit({**row,'kind':'fusion','mask':'B1','weight':.1})
+    fit({**row,'kind':'fusion','mask':'B1','weight':.5})
+    assert calls=={'prepare':1,'fit':1,'mask':1}
+    fit({**row,'method':'I1'})
+    assert calls['fit']==2
+    worker.prepare=lambda ids:({'R0':['x','y']},{'R0':mixed},{'R0':mixed,'COMMON':different})
+    fit=worker.refit_for_draw(np.arange(len(worker.ids)))
+    fit(row);fit({**row,'panel':'COMMON'})
+    assert calls['fit']==4
+
+
+def test_parallel_benchmark_pooled_and_prepared_once(mixed,protocol):
+    from src._internal.studies.graph.stage02.s02_parallel import resolve_workers
+    from src._internal.studies.graph.stage02.s02_reconstruction_evaluation import benchmark
+    if resolve_workers(2)<2:
+        pytest.skip('Two allocated CPU cores required')
+    settings={**protocol.settings,'outer_folds':2,'draws':2,'mcar_rates':[.2],
+              'other_rates':[],'mask_repeats':2}
+    calls=[]
+    def panels(train,test):
+        calls.append((tuple(train),tuple(test)))
+        return mixed.slice(train),mixed.slice(test)
+    with threadpool_limits(limits=1):
+        serial=benchmark(mixed,settings,101,fold_panels=panels,workers=1,methods=('I0','I4','I6'))
+        parallel=benchmark(mixed,settings,101,fold_panels=panels,workers=2,methods=('I0','I4','I6'))
+    assert len(calls)==4
+    assert calls[:2]==calls[2:]
+    assert any(row.get('draw')=='pooled' for row in serial[0])
+    for a,b in zip(serial,parallel):
+        left,right=pd.DataFrame(a),pd.DataFrame(b)
+        pd.testing.assert_frame_equal(left.drop(columns='seconds',errors='ignore'),
+                                     right.drop(columns='seconds',errors='ignore'),
+                                     check_exact=False,rtol=1e-9,atol=1e-10)
+
+
+def test_bounded_ordered_map_equivalence():
+    from src._internal.studies.graph.stage02.s02_parallel import ordered_map,resolve_workers
+    if resolve_workers(2)<2:
+        pytest.skip('Two allocated CPU cores required')
+    assert list(ordered_map(lambda x:x*x,range(11),2,bounded=True))==[x*x for x in range(11)]
+
+
+def test_parallel_smoke_equivalence(smoke_release,tmp_path):
+    """Integration check on synthetic inputs only; never write clinical outputs."""
+    from src._internal.studies.graph.stage02.s02_parallel import resolve_workers
+    if resolve_workers(2)<2:
+        pytest.skip('Two allocated CPU cores required')
+    serial,entrypoint,_=smoke_release
+    parallel=entrypoint(['--profile','smoke','--synthetic','--workers','2',
+                         '--output-dir',str(tmp_path/'parallel'),'--resume'])['manifest']
+    assert json.loads((serial.parent/'02_release_manifest.json').read_text())['source_input_sha256']==(
+        json.loads((parallel.parent/'02_release_manifest.json').read_text())['source_input_sha256'])
+    for artifact in ('02_imputation_benchmark.csv','02_imputation_diagnostics.csv',
+                     '02_experiment_manifest.csv','02_method_comparison.csv',
+                     '02_node_stability.csv','02_edge_stability.csv',
+                     '02_mask_sensitivity.csv','02_negative_controls.csv'):
+        a,b=(pd.read_csv(p.parent/artifact,low_memory=False) for p in (serial,parallel))
+        # Timings, process/warning telemetry and manifest identity are not
+        # scientific quantities. All scenario IDs and denominators must agree.
+        excluded=['seconds','warnings']
+        a,b=a.drop(columns=excluded,errors='ignore'),b.drop(columns=excluded,errors='ignore')
+        pd.testing.assert_frame_equal(a,b,check_exact=False,rtol=1e-8,atol=1e-9,
+                                     obj=artifact)
