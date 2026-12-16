@@ -11,6 +11,7 @@ from .s03_profiles import ENDPOINT_RANGES, observed_values, numeric, profile_val
 from .s03_topology_context import scenario_inventory,object_status,comparison_plan,clinical_roles,recurrence,patient_groups
 from .s03_topology_observation import observation_engine,administrative_engine,longitudinal_profiles,OBS_FIELDS
 from ..stage02.s02_parallel import ordered_map
+from .s03_episode_followup import episode_profiles, FIELDS as EPISODE_FIELDS
 
 FILES = {'nodes':'03_node_clinical_profiles.csv','edges':'03_edge_clinical_profiles.csv',
          'groups':'03_patient_topology_profiles.csv','contrast':'03_edge_clinical_contrasts.csv',
@@ -21,7 +22,8 @@ FILES = {'nodes':'03_node_clinical_profiles.csv','edges':'03_edge_clinical_profi
          'roles':'03_graph_topology_source_roles.csv','pairs':'03_graph_topology_comparison_plan.csv',
          'observation':'03_graph_topology_observation.csv','administrative':'03_graph_topology_administrative.csv',
          'longitudinal':'03_graph_topology_longitudinal.csv',
-         'endpoint_audit':'03_graph_topology_endpoint_audit.csv'}
+         'endpoint_audit':'03_graph_topology_endpoint_audit.csv',
+         'episode_followup':'03_graph_topology_episode_followup.parquet'}
 FIELDS = ['scenario_id','object_id','group','view','source_column','domain','unit','role','level','statistic']
 SUMMARY = ['n_patients','n_eligible','n_not_applicable','n_observed','n_missing','estimate','q25','q75',
            'n_level','status','reason']
@@ -209,7 +211,7 @@ def clinical_differences(sid,target,matches,groups,edges,schema,reference_schema
             yield from differences(edge.edge_id,new_id,label,left[label],right[label])
 
 
-def characterize(directory, frames, selected, validation, descriptor, threshold, minimum, *, resolutions=None, workers=1):
+def characterize(directory, frames, selected, validation, descriptor, threshold, minimum, *, resolutions=None, workers=1, episode_data=None, episode_audit=None):
     tables = frames['topology']
     inventory = scenario_inventory(tables['comparison'])
     inventory.to_csv(directory/FILES['scenarios'],index=False)
@@ -253,6 +255,8 @@ def characterize(directory, frames, selected, validation, descriptor, threshold,
     # Prefer prespecified clinical marker panels; otherwise take a bounded
     # deterministic preview. The complete data stay in restricted tables.
     markers = {r['source_column'] for r in validation.get('clinical_marker_panels',[])}
+    if markers:
+        markers |= set(ENDPOINT_RANGES)
     for row in inventory.to_dict('records'):
         sid=row['scenario_id']
         status.append(dict(scenario_id=sid,analysis_role=row['analysis_role'],
@@ -356,13 +360,26 @@ def characterize(directory, frames, selected, validation, descriptor, threshold,
             plans.loc[i,'reason']='' if plans.loc[i,'status']=='DESCRIPTIVE' else 'NO_UNIQUE_NODE_CORRESPONDENCE'
     plans.to_csv(directory/FILES['pairs'],index=False)
     pd.DataFrame(status).to_csv(directory/FILES['status'],index=False)
-    longitudinal_profiles(followup_groups,frames['baseline_raw'],resolutions or {},validation).to_csv(directory/FILES['longitudinal'],index=False)
+    strict=longitudinal_profiles(followup_groups,frames['baseline_raw'],resolutions or {},validation)
+    strict['time_basis']='VERIFIED_MEASUREMENT_DATE_REQUIRED'
+    strict['n_episode_visits']=None
+    if episode_data is None:
+        episode_data=pd.DataFrame(columns=EPISODE_FIELDS)
+    else:
+        episode=episode_profiles(followup_groups,episode_data,validation,episode_audit)
+        if not episode.empty:
+            strict=pd.concat([strict,episode],ignore_index=True)
+    strict.to_csv(directory/FILES['longitudinal'],index=False)
+    episode_data.to_parquet(directory/FILES['episode_followup'],index=False)
     endpoint_audits=[]
     for endpoint,resolution in (resolutions or {}).items():
         source=resolution.audits['temporal_source']
         counts=resolution.audits['resolution'].drop(columns=['status','reason'],errors='ignore')
         endpoint_audits.append(source.merge(counts,on='endpoint',validate='one_to_one',suffixes=('','_resolution')))
-    (pd.concat(endpoint_audits,ignore_index=True) if endpoint_audits else pd.DataFrame(columns=['endpoint','status','reason'])).to_csv(directory/FILES['endpoint_audit'],index=False)
+    audit=pd.concat(endpoint_audits,ignore_index=True) if endpoint_audits else pd.DataFrame(columns=['endpoint','status','reason'])
+    if episode_audit is not None:
+        audit=audit.merge(episode_audit,on='endpoint',how='outer',validate='one_to_one')
+    audit.to_csv(directory/FILES['endpoint_audit'],index=False)
     for path in FILES.values():
         (directory/path).chmod(0o600)
     return previews,plot_rows

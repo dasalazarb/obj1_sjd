@@ -431,7 +431,14 @@ def test_graph03_consolidated_report_and_parallel_profiles(tmp_path):
     summary=clinical_report({'stage':serial},frames['topology'],descriptor,previews,plots,frames['baseline_raw'],2)
     html=(serial/summary['report']).read_text()
     assert 'Clinical characterization' in html and 'connect-src \'none\'' in html
-    assert '<script src=' not in html and 'visit_' not in html
+    assert '<script src=' not in html
+    # Only the restricted Graph03 report exposes original analytic keys.
+    data=json.loads(html.split('const data=',1)[1].split(';\nconst $=',1)[0])
+    assert data['patient_ids']['P0004']=='3'
+    assert data['episode_ids']['E0003']=='visit_3'
+    assert set(data['scenes']['R0']['layout'])==set(data['scenes']['R0']['nodes'])
+    assert 'pointerdown' in html and 'renderOverview' in html and 'scrollZoom:true' in html
+    assert summary['identity_display']=='canonical_analytic_ids_local_only'
     assert summary['detailed_scenarios']==summary['scenarios']==1
     assert summary['shareable_export_allowed'] is False
     assert (serial/summary['report']).stat().st_mode & 0o077==0
@@ -444,3 +451,56 @@ def test_graph03_canonical_profile_paths(monkeypatch,tmp_path):
         assert reader.canonical_release({},profile)==tmp_path/'reconstruction'/'clinical'/profile/'release'/reader.MANIFEST
     with pytest.raises(ValueError,match='INVALID_GRAPH03_INPUT_PROFILE'):
         reader.canonical_release({},'latest')
+
+
+def test_graph03_episode_followup_preserves_endpoints_and_separates_time_bases():
+    from src._internal.studies.graph.stage03.s03_episode_followup import (
+        endpoint_source,episode_observations,episode_profiles,BASIS)
+    from src._internal.studies.graph.stage03.s03_episode_audit import resolve_endpoint_episodes
+    from src._internal.studies.graph.stage03.s03_topology_observation import longitudinal_profiles
+    dates=['2020-01-01','2020-02-01','2020-02-01','2020-04-01','2020-08-01','2020-09-01','2020-10-01']
+    master=pd.DataFrame(dict(patient_id=['a']*7,clinical_episode_id=list('abcdefg'),
+        clinical_anchor_date=dates,clinical_baseline_date=['2020-01-01']*7,
+        clinical_visit=[True,True,True,True,True,False,True],
+        is_clinical_baseline=[True,False,False,False,False,False,False],
+        essdai__total=[3,4,5,6,9,100,124],
+        esspri__total=[2,3,4,5,7,8,11],irrelevant=[1]*7))
+    baseline=master.iloc[[0]][['patient_id','clinical_episode_id','clinical_anchor_date','clinical_baseline_date']]
+    cfg={'date_column':'clinical_anchor_date','baseline_flag':'is_clinical_baseline',
+         'longitudinal_endpoints':['pro__sf36_pcs'],'minimum_group_patients':1,
+         'minimum_visits_per_patient':2,'temporal_resolution':{'endpoint_policies':{}}}
+    source=endpoint_source(master,cfg)
+    assert {'essdai__total','esspri__total'}<=set(source)
+    assert 'irrelevant' not in source
+    data,audit=episode_observations(source,baseline,cfg)
+    a=audit.set_index('endpoint')
+    assert a.at['essdai__total','episode_status']=='DESCRIPTIVE'
+    assert a.at['essdai__total','n_episode_same_day_excluded']==2
+    assert set(data.loc[data.endpoint.eq('essdai__total'),'clinical_episode_id'])=={'a','d','e'}
+    assert a.at['essdai__total','n_episode_followup_visits']==2
+    res=resolve_endpoint_episodes(source,baseline,'essdai__total',cfg)
+    assert res.reason=='UNVERIFIED_FOLLOWUP_MEASUREMENT_DATE'
+    groups=[('R0','node','members',{'a'})]
+    strict=longitudinal_profiles(groups,baseline,{'essdai__total':res},cfg)
+    assert strict.loc[strict.endpoint.eq('essdai__total'),'status'].eq('NOT_ESTIMABLE').all()
+    out=episode_profiles(groups,data,cfg,audit)
+    assert out.time_basis.eq(BASIS).all() and out.n_verified_visits.isna().all()
+    e=out.loc[out.endpoint.eq('essdai__total')].set_index('window')
+    assert e.at['EPISODE_POST_INDEX','n_episode_visits']==2
+    assert e.at['EPISODE_POST_INDEX','median_change_first_to_last']==3
+    assert e.at['EPISODE_POST_CHARACTERIZATION_WINDOW','n_episode_visits']==1
+    assert pd.isna(e.at['EPISODE_POST_CHARACTERIZATION_WINDOW','median_change_first_to_last'])
+    assert out.loc[out.endpoint.eq('pro__sf36_pcs'),'n_episode_visits'].isna().all()
+
+
+def test_graph03_episode_followup_uses_selected_index_not_original_baseline():
+    from src._internal.studies.graph.stage03.s03_episode_followup import episode_observations
+    master=pd.DataFrame(dict(patient_id=['a']*3,clinical_episode_id=['original','selected','later'],
+        clinical_anchor_date=['2020-01-01','2020-02-01','2020-08-01'],
+        clinical_visit=[True]*3,is_clinical_baseline=[True,False,False],
+        essdai__total=[1,2,3]))
+    baseline=master.iloc[[1]][['patient_id','clinical_episode_id','clinical_anchor_date']]
+    data,_=episode_observations(master,baseline,{'longitudinal_endpoints':[]})
+    assert set(data.clinical_episode_id)=={'selected','later'}
+    assert data.loc[data.clinical_episode_id.eq('selected'),'day_from_index'].iloc[0]==0
+    assert data.loc[data.clinical_episode_id.eq('later'),'window'].iloc[0]=='EPISODE_DAY1_TO_6M'
