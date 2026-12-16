@@ -7,7 +7,7 @@
 <section><h2>Clinical organization across scenarios</h2><p class="muted">Positive similarity means patients sharing at least one node differ less clinically than covered patients not sharing a node. Each unordered patient pair is counted once. This is exploratory, not independent validation or a significance test. Different scenarios may cover different patients; check denominators and source roles. No automatic ranking or selection.</p><div class="controls"><label>Clinical source<select id="clinicalSource"></select></label><label>Category<select id="clinicalLevel"></select></label><label>Scope<select id="clinicalScope"><option value="values">Clinical values · NATIVE</option><option value="all">All detailed scenarios (including controls)</option></select></label></div><div id="clinicalMatrix"></div><div class="scroll" id="clinicalEvidence"></div></section>
 <div class="split"><section><h2>2 · Frozen topology</h2><p id="graphcaption" class="muted"></p><div class="controls"><button id="prevScene">← Previous scenario</button><button id="nextScene">Next scenario →</button><span id="scenePosition" class="muted"></span></div><div class="controls"><button id="prevNode">← Previous node</button><button id="nextNode">Next node →</button><button id="multiSelect" aria-pressed="false">Compare multiple nodes: off</button><button id="clearNodes">Clear selection</button><button id="includeUncovered" aria-pressed="false">Include not covered: off</button></div><p class="muted">Turn on multiple-node comparison, then click nodes to add or remove them. The last selected node remains the focus of the detail panel. Not covered patients are not a Mapper node; they appear in comparison plots and in the original lens when enabled. Navigation resets the selection unless comparison mode is on; changing scenario always resets node selections.</p><div id="selectedNodes" class="controls"></div><div class="controls"><label>Layout<select id="layout"><option value="network">Separated network · drag nodes</option><option value="lens">Original Mapper lens</option></select></label><label>Object filter<select id="filter"><option value="all">All nodes</option><option value="ROBUST">Robust</option><option value="UNSTABLE">Unstable</option><option value="INCONCLUSIVE">Inconclusive</option></select></label><label>Minimum edge support<select id="support"><option>1</option><option>3</option><option>5</option><option>8</option></select></label></div><div class="controls"><label>Color nodes by<select id="clinicalColor"><option value="stability">Stability</option><option value="clinical">Selected clinical variable</option></select></label></div><p id="clinicalColorLegend" class="muted"></p><div class="legend"><span style="--c:#258879">Robust both modes</span><span style="--c:#b47b30">Unstable</span><span style="--c:#9aa8b4">Inconclusive</span></div><div class="controls"><button id="zoomIn">Zoom +</button><button id="zoomOut">Zoom −</button><button id="resetView">Reset layout / zoom</button><label>Node size<input type="range" id="nodeSize" min="4" max="15" value="9"></label></div><svg id="network" viewBox="0 0 900 600" aria-label="Draggable display-only network"></svg><div id="plot" hidden></div><p id="layouthelp" class="muted"></p></section>
 <section><h2>3 · Clinical object</h2><div class="tabs" id="tabs"></div><div class="controls"><label>Object<select id="object"></select></label><label id="patientlabel">Analytic patient ID<select id="person"></select></label></div><div id="detail"></div><h3>Observed profiles</h3><div class="scroll" id="profiles"></div><p class="muted">Preview of prespecified clinical markers. n/N = observed/eligible. IQR is a distribution summary, not a confidence interval. Complete profiles and withholding reasons remain in local CSVs.</p><h3>Patient detail (restricted)</h3><div id="patient"></div><label>Patient trajectory endpoint<select id="patientendpoint"></select></label><div id="patienttrajectory"></div><p class="muted">Time from the selected baseline clinical episode. The anchor date is not necessarily the original measurement date.</p></section></div>
-<section id="nodeClinicalPlots"><h2>Selected nodes · Individual longitudinal trajectories</h2><p id="nodeTrajectorySummary" class="muted"></p><p class="note">Observed canonical clinical episodes only. Time is relative to each patient's frozen index episode, not necessarily the original measurement date. Lines connect observed points for visual guidance; they do not represent estimated values. Restricted local view.</p><div class="controls"><button id="trajectoryUncovered" aria-pressed="false">Include not covered: off</button></div><div class="split" id="nodeTrajectories"></div></section>
+<section id="nodeClinicalPlots"><h2>Selected nodes · Longitudinal clinical profiles</h2><p id="nodeTrajectorySummary" class="muted"></p><p class="note">Observed canonical clinical episodes only. Time is relative to each patient's frozen index episode, not necessarily the original measurement date. Baseline is separate; follow-up uses fixed 12-month intervals. Each patient contributes its median observed value once per interval. Curves show the group median and shaded 25th–75th percentiles (IQR), not confidence intervals. Unsupported intervals are gaps; no interpolation or missing-value imputation. Patients may differ between intervals and may belong to multiple nodes. These are descriptive profiles, not estimates of within-patient change. Restricted local view.</p><div class="controls"><button id="trajectoryUncovered" aria-pressed="false">Include not covered: off</button><label>Display<select id="trajectoryMode"><option value="summary">Median + IQR by node</option><option value="individual">Individual trajectories</option></select></label></div><div class="split" id="nodeTrajectories"></div></section>
 <section id="nodeFeatureSection"><h2>Selected nodes · Compare observed clinical variables</h2><p class="muted">Compare the selected nodes and optionally patients not covered by the current scenario. Observed snapshot summaries include defining (N1), related (N2) and other clinical sources; roles are scenario-specific. These are not imputed input coordinates. Nodes may overlap, so differences are descriptive, not independent comparisons.</p><div class="controls"><label>Clinical variable<select id="nodeFeature"></select></label><label>Display<select id="featureScope"><option value="selected">Selected nodes</option><option value="all">All nodes</option></select></label><button id="featureUncovered" aria-pressed="false">Include not covered: off</button></div><p id="nodeFeatureNote" class="muted"></p><div id="nodeFeaturePlot"></div><div class="scroll" id="nodeFeatureTable"></div></section>
 <div class="split"><section><h2>4 · Observation process</h2><p class="muted">Fixed baseline source panel across scenarios; eligible cells exclude documented structural, protocol and visit-type exclusions. Unknown collection opportunity remains unknown.</p><div id="availabilityplot"></div><div class="scroll" id="availability"></div><h3>Administrative context</h3><div class="scroll" id="admin"></div></section><section><h2>5 · Cross-scenario agreement</h2><p class="muted">Prespecified comparisons based on patient membership. Unique correspondences may be profiled; split and merge candidates are not forced to match.</p><div class="scroll" id="pairs"></div><h3>Correspondences for selected object</h3><div class="scroll" id="matches"></div></section></div>
 <section><h2>6 · Longitudinal follow-up</h2><p class="muted">Primary technical value scenarios only, robust nodes and patient groups. Episode-anchor summaries are descriptive and are separate from strict verified measurement-date results. No progression or prediction is inferred.</p><label>Temporal basis<select id="followbasis"><option value="CLINICAL_EPISODE_ANCHOR_DESCRIPTIVE">Clinical episode anchor (descriptive)</option><option value="VERIFIED_MEASUREMENT_DATE_REQUIRED">Verified original measurement date</option></select></label><div class="scroll" id="followup"></div></section>
@@ -167,7 +167,88 @@ function render(){if(!scene)return;let obj=tab==='groups'?null:scene[tab][select
  syncComparisonControls();renderNodeTrajectories();refreshNodeFeatures();renderClinicalEvidence();
 }
 const nodeEndpoints=[['essdai__total','ESSDAI'],['esspri__total','ESSPRI'],['pro__profad_total','PROFAD'],['pro__mdafs_global','MDAFS'],['pro__sf36_pcs','SF-36 PCS']];
+// Fixed elapsed-time windows, with index day 0 kept separate.
+// 365.25 days per year, identical boundaries for every group and endpoint.
+const TRAJECTORY_YEAR_DAYS=365.25;
+function trajectoryBin(day){return day===0?0:Math.ceil(day/TRAJECTORY_YEAR_DAYS)}
+function quantile(values,q){
+ if(!values.length)return null;
+ const sorted=values.slice().sort((a,b)=>a-b),pos=(sorted.length-1)*q,lo=Math.floor(pos),hi=Math.ceil(pos);
+ return sorted[lo]+(sorted[hi]-sorted[lo])*(pos-lo);
+}
+function observedTrajectory(p,endpoint){
+ return (data.episode_followup?.[p]||[]).filter(r=>r.endpoint===endpoint&&Number.isFinite(r.value)&&Number.isFinite(r.day_from_index)&&r.day_from_index>=0);
+}
+function trajectoryGroupSummary(patients,endpoint){
+ const bins=new Map();
+ for(const p of new Set(patients)){
+   const own=new Map();
+   for(const r of observedTrajectory(p,endpoint)){
+     const bin=trajectoryBin(r.day_from_index);
+     if(!own.has(bin))own.set(bin,[]);
+     own.get(bin).push(r.value);
+   }
+   for(const [bin,values] of own){
+     if(!bins.has(bin))bins.set(bin,[]);
+     bins.get(bin).push(quantile(values,.5));
+   }
+ }
+ return bins;
+}
 function renderNodeTrajectories(){
+ if($('trajectoryMode').value==='individual'){renderIndividualNodeTrajectories();return}
+ const groups=comparisonGroups(),host=$('nodeTrajectories'),minimum=Math.max(1,Number(data.minimum)||8);
+ for(const el of host.querySelectorAll('.js-plotly-plot'))Plotly.purge(el);
+ host.replaceChildren();
+ text('nodeTrajectorySummary',groups.length?groups.map(g=>groupLabel(g.key)+' (n='+g.p.length+')').join(' · ')+' | Median and IQR. Minimum '+minimum+' observed patients per group and interval. Shared members contribute once to each node they belong to.':'Select nodes or include not covered to compare trajectories.');
+ if(!groups.length)return;
+ for(const [endpoint,label] of nodeEndpoints){
+   const el=document.createElement('div');el.style.minWidth='0';host.append(el);
+   const summaries=groups.map(g=>({g,bins:trajectoryGroupSummary(g.p,endpoint)}));
+   const available=summaries.flatMap(({bins})=>[...bins.entries()].filter(([,values])=>values.length>=minimum).map(([bin])=>bin));
+   const maxBin=Math.max(0,...available);
+   const indices=Array.from({length:maxBin+1},(_,i)=>i);
+   // Plot annual bins at their midpoint, not as measurements on a fixed date.
+   const x=indices.map(i=>i===0?0:i-.5);
+   const labels=indices.map(i=>i===0?'Index episode':(i-1)+'–'+i+' years (start exclusive, end inclusive)');
+   let traces=[],hasData=false;
+   for(const {g,bins} of summaries){
+     const stats=indices.map(i=>{
+       const values=bins.get(i)||[];
+       return values.length>=minimum?{n:values.length,q25:quantile(values,.25),median:quantile(values,.5),q75:quantile(values,.75)}:null;
+     });
+     if(!stats.some(Boolean))continue;
+     hasData=true;
+     const key=g.key,name=groupLabel(key),color=g.color,customdata=stats.map((st,i)=>st?[labels[i],st.n,g.p.length,st.q25,st.q75]:null);
+     // Draw IQR separately on contiguous supported segments so fill never
+     // bridges a missing interval. A single supported bin gets a whisker.
+     let start=0;
+     while(start<stats.length){
+       if(!stats[start]){start++;continue}
+       let end=start+1;
+       while(end<stats.length&&stats[end])end++;
+       if(end-start>1){
+         const sx=x.slice(start,end),ss=stats.slice(start,end);
+         traces.push({type:'scatter',mode:'lines',x:sx,y:ss.map(st=>st.q25),line:{width:0,color},hoverinfo:'skip',showlegend:false,legendgroup:key});
+         traces.push({type:'scatter',mode:'lines',x:sx,y:ss.map(st=>st.q75),line:{width:0,color},fill:'tonexty',fillcolor:color+'26',hoverinfo:'skip',showlegend:false,legendgroup:key});
+       }
+       start=end;
+     }
+     traces.push({type:'scatter',mode:'lines+markers',name,legendgroup:key,connectgaps:false,
+       x,y:stats.map(st=>st?st.median:null),customdata,line:{color,width:2.6},marker:{color,size:7},
+       error_y:{type:'data',symmetric:false,array:stats.map(st=>st?st.q75-st.median:null),arrayminus:stats.map(st=>st?st.median-st.q25:null),color,thickness:1,width:3,visible:true},
+       hovertemplate:name+'<br>%{customdata[0]}<br>Median %{y:.2f}<br>IQR %{customdata[3]:.2f}–%{customdata[4]:.2f}<br>Observed %{customdata[1]} / %{customdata[2]} members<extra></extra>'});
+   }
+   const caption=document.createElement('p');caption.className='muted';
+   caption.textContent=summaries.map(({g,bins})=>groupLabel(g.key)+': '+[...bins.values()].filter(v=>v.length>=minimum).length+' supported intervals').join(' · ');
+   const plot=document.createElement('div');el.append(caption,plot);
+   Plotly.newPlot(plot,traces,{height:365,title:{text:label+' · median and IQR',font:{size:15}},
+     margin:{l:60,r:15,t:45,b:65},xaxis:{title:'Years from index episode (interval midpoint)',rangemode:'tozero'},
+     yaxis:{title:label},legend:{orientation:'h',groupclick:'togglegroup'},
+     annotations:hasData?[]:[{text:'No intervals meet the minimum patient count',xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false}]},plotConfig);
+ }
+}
+function renderIndividualNodeTrajectories(){
  const groups=comparisonGroups(),host=$('nodeTrajectories');
  for(const el of host.querySelectorAll('.js-plotly-plot'))Plotly.purge(el);
  host.replaceChildren();
@@ -263,6 +344,7 @@ function zoomLens(f){let l=$('plot')._fullLayout;if(!l)return;let changes={};for
 $('zoomIn').onclick=()=>{if($('layout').value==='network')zoom(.8);else zoomLens(.8)};
 $('zoomOut').onclick=()=>{if($('layout').value==='network')zoom(1.25);else zoomLens(1.25)};
 $('resetView').onclick=()=>{resetView(true);if($('layout').value==='lens')Plotly.relayout('plot',{'xaxis.autorange':true,'yaxis.autorange':true});render()};
+$('trajectoryMode').onchange=renderNodeTrajectories;
 $('nodeFeature').onchange=renderNodeFeature;$('featureScope').onchange=renderNodeFeature;
 $('prevScene').onclick=()=>navigateScene(-1);$('nextScene').onclick=()=>navigateScene(1);$('prevNode').onclick=()=>navigateNode(-1);$('nextNode').onclick=()=>navigateNode(1);
 $('multiSelect').onclick=()=>{multiSelect=!multiSelect;if(!multiSelect){selectedNodes.clear();if(tab==='nodes'&&selected)selectedNodes.add(selected)}render()};
