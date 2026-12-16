@@ -20,6 +20,7 @@ from .s03_n3_exploratory import (
     _analyze, _empty_outputs, _policy, current_source_inputs, frozen_fingerprints, write_baseline_artifacts,
 )
 from .s03_episode_audit import resolve_all_endpoints, resolve_endpoint_episodes, VERSION
+from .s03_episode_followup import endpoint_names, endpoint_source, episode_observations
 from .s03_n3_approved_view import validate_baseline
 from .s03_rare_events import rare_event_table
 from .s03_reporting import figures,characterization_figures,safe_characterization_panels
@@ -150,6 +151,8 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
     incremental = (incremental_models(baseline,membership,roles,manifest,validation)
                    if validation.get('incremental_value', True) and validation['anchors'] else pd.DataFrame())
     master=pd.read_parquet(manifest['source_inputs']['integrated']['path'])
+    # Preserve exact requested outcomes before the discovery-only exclusion.
+    topology_source=endpoint_source(master,validation) if 'topology' in frames else None
     effective = manifest['baseline_definition_id'] == BASELINE_DEFINITION
     if effective:
         validate_baseline(baseline)
@@ -316,17 +319,17 @@ def _execute(cfg, release, run_dir, preflight_only, explicit_release, figure_dir
         from .s03_topology_report import report
         descriptor = manifest['node_release']
         # Audit ESSDAI/ESSPRI without activating an unapproved date policy.
-        topology_resolutions=dict(resolutions)
-        for endpoint in ('essdai__total','esspri__total'):
-            if endpoint not in topology_resolutions:
-                topology_resolutions[endpoint]=resolve_endpoint_episodes(master,baseline,endpoint,validation)
+        topology_resolutions={endpoint:resolve_endpoint_episodes(topology_source,baseline,endpoint,validation)
+                              for endpoint in endpoint_names(validation)}
+        episode_data,episode_audit=episode_observations(topology_source,baseline,validation)
         workers=resolve_workers(os.environ.get('GRAPH03_WORKERS'),auto=True)
         reset_worker_usage()
         started=monotonic()
         print(f'Graph03 topology characterization workers={workers}',flush=True)
         previews,plot_rows = characterize(run_dir,frames,selected,validation,descriptor,
             cfg['experiments']['match_jaccard'],minimum_cell,
-            resolutions=topology_resolutions,workers=workers)
+            resolutions=topology_resolutions,workers=workers,
+            episode_data=episode_data,episode_audit=episode_audit)
         topology_summary = report(staging,frames['topology'],descriptor,previews,plot_rows,baseline,minimum_cell)
         cpu,rss=worker_usage()
         print(f'Graph03 topology elapsed_s={monotonic()-started:.2f} worker_task_cpu_s={cpu:.2f} '

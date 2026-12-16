@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import numpy as np
+import networkx as nx
 import pandas as pd
 from plotly.offline import get_plotlyjs
 from src.studies.graph._pipeline import digest,json_safe,write_json
@@ -36,6 +37,20 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
         ax.legend(fontsize=8,frameon=False)
     save_figure(fig,folder,'03_graph_topology_overview')
     data=payload(chosen,previews,baseline)
+    # Retain Graph02's internal aliases; expose only the exact canonical
+    # analytic keys in this private Graph03 view. Never read names/MRN.
+    patient_keys=sorted(chosen['patients'].patient_id.unique())
+    episode_keys=sorted(chosen['patients'].clinical_episode_id.dropna().unique())
+    displayed=set().union(*(set(scene['patients']) for scene in data['scenes'].values()))
+    data['patient_ids']={f'P{i+1:04}':str(p) for i,p in enumerate(patient_keys) if f'P{i+1:04}' in displayed}
+    data['episode_ids']={f'E{i+1:04}':str(p) for i,p in enumerate(episode_keys)}
+    aliases={str(p):f'P{i+1:04}' for i,p in enumerate(patient_keys)}
+    visits=pd.read_parquet(root/FILES['episode_followup'])
+    data['episode_followup']={}
+    for p,part in visits.groupby('patient_id'):
+        if str(p) in aliases and aliases[str(p)] in displayed:
+            data['episode_followup'][aliases[str(p)]]=part[
+                ['clinical_episode_id','endpoint','day_from_index','value','window']].to_dict('records')
     data['status']=descriptor['reference_status']
     data['profile']=descriptor.get('profile','historical')
     data['inventory']=overview.to_dict('records')
@@ -52,6 +67,13 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
     family=detailed.set_index('scenario_id').experiment_family.to_dict()
     for sid,scene in data['scenes'].items():
         scene['family']=family[sid]
+        # Display-only force layout. The frozen lens coordinates, nodes,
+        # memberships and edges remain untouched.
+        graph=nx.Graph()
+        graph.add_nodes_from(sorted(scene['nodes']))
+        graph.add_edges_from((e['a'],e['b']) for e in scene['edges'].values())
+        scene['layout']={str(k):[float(x),float(y)] for k,(x,y) in
+                         nx.spring_layout(graph,seed=42,iterations=80).items()}
         scene['group_profiles']={k[6:]:v for k,v in scene['profiles'].items() if k.startswith('group:')}
         scene['profiles']={k:v for k,v in scene['profiles'].items() if not k.startswith('group:')}
         scene['observation']={}
@@ -76,7 +98,8 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
             if name=='longitudinal':
                 if 0<row['n_observed_patients']<minimum or 0<row['n_group']-row['n_observed_patients']<minimum:
                     for field in ('n_observed_patients','n_verified_visits','n_patients_2plus',
-                                  'median_first','median_last','median_change_first_to_last','median_last_followup_years'):
+                                  'median_first','median_last','median_change_first_to_last','median_last_followup_years',
+                                  'n_episode_visits','n_baseline_observed'):
                         row[field]=None
                     row['status']='WITHHELD'
                     row['reason']='SMALL_OBSERVED_OR_COMPLEMENT_CELL'
@@ -121,7 +144,7 @@ def report(staging,frames,descriptor,previews,plot_rows,baseline,minimum):
         n_patients=int(baseline.patient_id.nunique()),n_features=int(inventory.n_features.max()),
         n_without_nodes=int(inventory.n_nodes.eq(0).sum()),sha256=digest(target),
         n_nodes=len(frames['nodes'])//2,n_edges=len(frames['edges'])//2,
-        clinical_values='observed_only',shareable_export_allowed=False)
+        clinical_values='observed_only',identity_display='canonical_analytic_ids_local_only',shareable_export_allowed=False)
     for destination in ('logs','qc'):
         if destination in staging:
             write_json(staging[destination]/'03_graph_topology_summary.json',summary)

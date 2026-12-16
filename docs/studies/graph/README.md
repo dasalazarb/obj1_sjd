@@ -869,3 +869,44 @@ data; the clinical preflight requires the authorized frozen artifacts on HPC.
 Use the last two commands from the main checkout only after Full finishes,
 or with the original absolute pipeline-config path from the separate worktree.
 Do not interpret a successful Screen execution as approval of a Full reference.
+
+
+### Graph03 episode-anchor follow-up and local explorer
+
+The discovery exclusion remains unchanged in Graph02. Graph03 preserves a
+narrow outcome/episode projection of the exact Effective source before the
+legacy discovery-column filter. ESSDAI and ESSPRI are evaluated alongside
+the configured PROs. The existing strict measurement-date auditor and all
+clinical independence/projection/model approvals remain unchanged.
+
+Two temporal bases are deliberately separate in the longitudinal table:
+
+- `VERIFIED_MEASUREMENT_DATE_REQUIRED`: existing endpoint-specific policy;
+  unverified dates remain NOT_ESTIMABLE.
+- `CLINICAL_EPISODE_ANCHOR_DESCRIPTIVE`: observed canonical scores by the
+  clinical episode's anchor day, relative to the exact selected Graph02
+  baseline. This is not the original instrument measurement date. Exclude
+  nonclinical episodes, invalid scores/dates and ambiguous distinct episodes
+  on the same follow-up day. No arbitrary averaging or new imputation.
+  Report post-index and strictly after the selected six-calendar-month
+  window separately. First/last change requires repeated observations and
+  the configured patient support. Never label episode counts as verified
+  measurement counts.
+
+`03_graph_topology_endpoint_audit.csv` now includes the episode-level
+availability counts alongside the unchanged strict status/reason.
+`03_graph_topology_episode_followup.parquet` is restricted local data:
+only the canonical patient/episode keys, endpoint, value, relative day
+and window for the five requested/configured endpoints. The report consumes
+these same observations for individual trajectories.
+
+The clinical HTML displays the original analytic patient_id and
+clinical_episode_id (no names, MRN, extra subject-number mapping or raw
+source text). It must remain local and is not a shareable export.
+The family/representation selector filters the overview by default, with
+an explicit all-scenario option and active-scenario highlight and metrics.
+The separated network uses a deterministic, display-only spring layout
+with drag, pan, zoom, size and reset controls. The original Mapper lens
+remains selectable. Neither layout nor dragging changes memberships,
+clinical geometry, edges, stability or any analytic result. No remote
+assets or requests. Static figures do not display individual identifiers.
