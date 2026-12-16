@@ -414,6 +414,12 @@ def test_graph03_consolidated_report_and_parallel_profiles(tmp_path):
     from src._internal.studies.graph.stage03.s03_topology_report import report as clinical_report
     from src._internal.studies.graph.stage02.s02_parallel import resolve_workers
     frames=fixture()
+    frames['baseline_raw']['marker_text']=[
+        'positive','positive','negative','negative','positive',
+        'positive','negative','negative','rare_label']
+    frames['clinical_registry']=pd.concat([frames['clinical_registry'],
+        pd.DataFrame([dict(feature='marker_text',source_column='marker_text',
+                           kind='categorical')])],ignore_index=True)
     frames['topology']['comparison']=frames['topology']['comparison'].assign(
         n_features=1,coverage=8/9,stable_coverage=0.,n_stable_nodes=0)
     descriptor=dict(reference_status='NO_STABLE_REFERENCE',scenario_ids=['R0'],profile='screen')
@@ -435,6 +441,16 @@ def test_graph03_consolidated_report_and_parallel_profiles(tmp_path):
     # Only the restricted Graph03 report exposes original analytic keys.
     data=json.loads(html.split('const data=',1)[1].split(';\nconst $=',1)[0])
     assert 'clinical_relevance' in data and 'renderClinicalEvidence' in html
+    assert data['comparison_feature_catalog']['R0']['marker_text']['levels']==['negative','positive']
+    categories=data['node_feature_profiles']['R0']['marker_text']
+    assert {(r[2],r[3]) for r in categories if r[0]=='A'}=={
+        ('negative',.5),('positive',.5)}
+    assert all(r[0]!='__uncovered__' for rows in
+               data['node_feature_profiles']['R0'].values() for r in rows)
+    assert all(control in html for control in (
+        'id="multiSelect"','id="prevNode"','id="nextNode"',
+        'id="prevScene"','id="nextScene"','id="featureUncovered"',
+        'id="trajectoryUncovered"','id="nodeFeatureTable"'))
     assert (serial/FILES['clinical_relevance']).is_file()
     assert data['patient_ids']['P0004']=='3'
     assert data['episode_ids']['E0003']=='visit_3'
