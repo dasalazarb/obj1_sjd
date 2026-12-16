@@ -846,3 +846,77 @@ def test_parallel_smoke_equivalence(smoke_release,tmp_path):
         a,b=a.drop(columns=excluded,errors='ignore'),b.drop(columns=excluded,errors='ignore')
         pd.testing.assert_frame_equal(a,b,check_exact=False,rtol=1e-8,atol=1e-9,
                                      obj=artifact)
+
+
+def test_clinical_parallel_equivalence(monkeypatch,tmp_path):
+    """Opt-in local test; read the approved canonical input, publish nothing."""
+    import os
+    if os.environ.get('GRAPH02_CLINICAL_EQUIVALENCE')!='1':
+        pytest.skip('Explicit local clinical equivalence opt-in required')
+    from src._internal.studies.graph.stage02 import s02_pipeline
+    from src._internal.studies.graph.stage02.s02_reconstruction_run import ReconstructionStudy,load_protocol
+    from src._internal.studies.graph.stage02.s02_reconstruction_data import child_seed
+    from src._internal.studies.graph.stage02.s02_resampling import grouped_candidates,compute_candidate
+    from src._internal.studies.graph.stage02.s02_mapper_engine import analyze
+    from src._internal.studies.graph.stage02.s02_parallel import resolve_workers
+    if resolve_workers(2)<2:
+        pytest.skip('Two allocated CPU cores required')
+    cfg=_pipeline.load_pipeline()
+    protocol=load_protocol(profile='screen',stage='representations')
+    protocol.workers=2
+    cfg['_reconstruction']=protocol
+    # Reuse the real production input preparation, but intercept the study
+    # before publishing anything. Do not copy clinical records to pytest tmp.
+    monkeypatch.setattr(s02_pipeline,'save_table',lambda *args,**kwargs:None)
+    monkeypatch.setattr(s02_pipeline,'write_json',lambda *args,**kwargs:None)
+    checked=[]
+    def check(study,*args,**kwargs):
+        worker=study.refit_worker()
+        ids=np.asarray(study.ids,dtype=str)
+        settings=study.settings
+        config=study.config
+        specs=[('values','R0','I0','NATIVE',None,None),
+               ('values','R0','I0','COMMON',None,None),
+               ('values','R0','I4','NATIVE',None,None),
+               ('fusion','R0','I0','NATIVE','B1',.1),
+               ('fusion','R0','I0','NATIVE','B2',.5),
+               ('mask_only','R0','MASK','NATIVE','B3',1.)]
+        plans=[]
+        for i,(kind,rep,method,panel,mask,weight) in enumerate(specs):
+            row=dict(experiment_id=f'clinical_check_{i}',kind=kind,representation=rep,
+                     method=method,panel=panel,mask=mask,weight=weight)
+            plans.append(dict(row=row,ids=ids,requested=3))
+        with threadpool_limits(limits=1):
+            for mode in ('classic_bootstrap','repeated_subsampling'):
+                def mapper(space):
+                    return analyze(space,config)
+                grouped=grouped_candidates(plans,len(ids),worker.refit_for_draw,mapper,settings,
+                                           seed=study.seed,method=mode,workers=2)
+                for plan in plans:
+                    row=plan['row']
+                    for candidate in grouped[row['experiment_id']]:
+                        r,replicate_seed,draw,_,_=candidate
+                        expected=compute_candidate(r,replicate_seed,draw,
+                            lambda positions:worker._refit(positions,row,child_seed(study.seed,tuple(positions.tolist()))),
+                            mapper,identifier=row['experiment_id'],method=mode,ids=ids)
+                        assert candidate[:2]==expected[:2] and candidate[3:]==expected[3:]
+                        np.testing.assert_array_equal(candidate[2],expected[2])
+                assert all(len(grouped[p['row']['experiment_id']])==3 for p in plans)
+            # A small clinical benchmark checks the real training catalogue,
+            # shared hidden masks, paired I0 comparisons and pooled draws.
+            reduced={**settings,'outer_folds':2,'draws':2,'mcar_rates':[.2],
+                     'other_rates':[],'mask_repeats':1}
+            snapshots=[]
+            for workers in (1,2):
+                study.protocol.workers=workers
+                study.tables={name:[] for name in study.tables}
+                study.benchmark(settings=reduced,methods=('I0','I4'))
+                snapshots.append({key:pd.DataFrame(study.tables[key]).drop(columns='seconds',errors='ignore')
+                                  for key in ('benchmark','diagnostics','attempts','hidden','dependence')})
+            for key in snapshots[0]:
+                pd.testing.assert_frame_equal(snapshots[0][key],snapshots[1][key],
+                                             check_exact=False,rtol=1e-8,atol=1e-9)
+        checked.append(True)
+    monkeypatch.setattr(ReconstructionStudy,'run',check)
+    assert s02_pipeline._execute(cfg,tmp_path,False,tmp_path,Path('.'),{})=='PARTIAL_OR_EXPLORATORY'
+    assert checked==[True]
