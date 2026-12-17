@@ -5,8 +5,8 @@ import kmapper as km
 from . import s02_legacy as legacy
 
 
-def analyze(space, config, *, lens=None, distance=None, audit=False):
-    if space.legacy_rep is not None and lens is None and distance is None:
+def analyze(space, config, *, lens=None, distance=None, audit=False, epsilon=None):
+    if space.legacy_rep is not None and lens is None and distance is None and epsilon is None:
         result=legacy.analyze_mapper(space.legacy_rep,config)
         if audit:
             eps=legacy.CANON.eps_kdist(space.legacy_rep.embedding,int(config['mapper']['eps_k_neighbors']),float(config['mapper']['eps_percentile']))
@@ -23,6 +23,10 @@ def analyze(space, config, *, lens=None, distance=None, audit=False):
         positive=d[d>0]
         if not len(positive): raise ValueError('Degenerate Mapper distance')
         eps=float(np.median(positive))
+    if epsilon is not None:
+        if not np.isfinite(epsilon) or epsilon <= 0:
+            raise ValueError('INVALID_EXPLICIT_EPSILON')
+        eps = float(epsilon)
     graph=km.KeplerMapper(verbose=0).map(
         space.lens if lens is None else lens,d,precomputed=True,
         cover=km.Cover(n_cubes=int(settings['n_cubes']),perc_overlap=float(settings['perc_overlap'])),
