@@ -79,6 +79,41 @@ def panel():
     )
 
 
+def test_pilot_panel_excludes_approved_demography_without_changing_patients(panel):
+    source = "demo__age_at_baseline"
+    values = panel.bundle.values.assign(**{source: np.arange(len(panel.bundle.values), dtype=float)})
+    meta = panel.bundle.metadata.copy()
+    meta.loc[source] = dict(meta.loc["a"], encoded=(source,), construct=source,
+                            family="CLINICAL", domain="DEMOGRAPHY", subdomain="demography")
+    registry = panel.registry.copy()
+    row = dict(registry.iloc[0], feature=source, source_column=source, family="CLINICAL",
+               technical_family="CLINICAL", clinical_domain="DEMOGRAPHY",
+               derivation_group=source, subdomain="demography")
+    registry = pd.concat([registry, pd.DataFrame([row])], ignore_index=True)
+    families = {r.feature: audit.support.legacy.family_name(r.family) for r in registry.itertuples()}
+    frozen = replace(panel, bundle=make_bundle(values, meta), encoded=list(values),
+                     registry=registry, families=families)
+    clinical, excluded = audit.clinical_pilot_panel(frozen)
+    assert excluded == [source]
+    assert clinical.encoded == panel.encoded
+    assert source not in clinical.registry.feature.tolist()
+    pd.testing.assert_frame_equal(clinical.bundle.values, panel.bundle.values)
+    pd.testing.assert_frame_equal(clinical.bundle.observed, panel.bundle.observed)
+    topo.ObservedScaler.fit(clinical.bundle, panel.protocol.settings, {})
+
+
+def test_encoder_metrics_are_visible(capsys):
+    pilot.print_encoder_metrics(dict(
+        status="FAIL", seeds=[dict(mae_i0=.7, mae_e2=.8, accuracy_i0=.8, accuracy_e2=.7)],
+        mean_gain=-.14, mean_accuracy_drop=.10, mean_coverage=1.0,
+        k5_jaccard=.3, mean_r2=.5,
+    ))
+    output = capsys.readouterr().out
+    assert "MAE I0" in output and "0.7000" in output
+    assert "Availability R2" in output and "< 0.25" in output
+    assert "Encoder: FAIL" in output
+
+
 def test_permutations_preserve_mask_blocks_and_marginals(panel):
     bundle = panel.bundle
     for block in (False, True):

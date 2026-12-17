@@ -15,6 +15,7 @@ from src.studies.graph._baseline_preparation import FORBIDDEN, _flag
 from src.studies.graph._pipeline import digest, load_pipeline
 
 from .s02_contracts import NODE_FILES, resolve_sources, safe_artifact, validate_release
+from .s02_demography_ablation import exclude_demography
 from .s02_pilot_topology import availability_auc
 from .s02_reconstruction_data import encode_completed, fingerprint
 from .s02_reconstruction_run import MANIFEST, PARQUETS, TABLES
@@ -75,6 +76,31 @@ def verify_cohort(ids, manifest, row):
 
 def selected(frame):
     return frame.loc[frame.scenario_id.eq(CANDIDATE)]
+
+
+def clinical_pilot_panel(frozen):
+    """Apply the approved demographic exclusion to the actual Full COMMON panel.
+
+    The original ablation counts belong to a historical NATIVE panel. Keep
+    its approved source identities and lineage checks, not its old counts.
+    """
+    plan = json.loads(scaling.ABLATION.read_text())["ablation"]
+    meta = frozen.bundle.metadata
+    excluded = meta.index[meta.domain.eq(plan["exclude_domain"])]
+    expected = set(plan["exclude_sources"]) & set(meta.index)
+    require(set(excluded) == expected, "UNEXPECTED_DEMOGRAPHIC_SOURCES")
+    scoped = dict(
+        plan,
+        exclude_sources=sorted(expected),
+        retained_source_constructs=len(meta) - len(expected),
+    )
+    clinical = exclude_demography(frozen, scoped)
+    require(
+        len(clinical.bundle.metadata) >= 2
+        and clinical.bundle.values.index.equals(frozen.bundle.values.index),
+        "INVALID_CLINICAL_PILOT_PANEL",
+    )
+    return clinical, sorted(expected)
 
 
 def preflight(path):
@@ -220,11 +246,24 @@ def preflight(path):
     ].to_dict("records")
     correction = info["scaling"]["n_material"] > 0 or info["iqr_collapsed"] > 0
     info["paired_scaling"] = "observed" if correction else "historical"
+    # Preserve the historical replay and audit above, but use one clinical
+    # panel for every pilot representation, including the encoder.
+    clinical, excluded = clinical_pilot_panel(frozen)
+    info["pilot_panel"] = {
+        "policy": "COMMON_WITH_APPROVED_DEMOGRAPHY_EXCLUDED",
+        "excluded_sources": excluded,
+        "n_source_before": len(frozen.bundle.metadata),
+        "n_source_after": len(clinical.bundle.metadata),
+        "n_encoded_after": len(clinical.encoded),
+        "feature_set_id": fingerprint(clinical.bundle.metadata.to_dict("index")),
+    }
     if not correction:
-        return release, frozen, info, None
+        return release, clinical, info, None
     review = scaling.load_review(scaling.DEFAULT_REVIEW)
     require(review["domain_gate"]["approved"], "SCALER_REVIEW_REQUIRED")
-    return release, frozen, info, review["sources"]
+    return release, clinical, info, {
+        k: v for k, v in review["sources"].items() if k in clinical.bundle.metadata.index
+    }
 
 
 def compatible_diagnosis(manifest_sha, sources):

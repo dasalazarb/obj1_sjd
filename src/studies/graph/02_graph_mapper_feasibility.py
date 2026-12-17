@@ -85,6 +85,30 @@ def screen(panel, historical, reviews, log, audit, comparisons):
     return rows, selected
 
 
+def print_encoder_metrics(encoder):
+    """Expose the paired benchmark and gates without changing their decisions."""
+    print("\nSELF-ATTENTION GATES")
+    if not encoder or not encoder.get("seeds"):
+        print("NOT_ESTIMABLE: " + " | ".join((encoder or {}).get("reasons", ["NO_ENCODER_RESULT"])))
+        return
+    means = pd.DataFrame(encoder["seeds"]).mean(numeric_only=True)
+    metrics = [
+        ("MAE I0", means.get("mae_i0"), "paired baseline"),
+        ("MAE E2", means.get("mae_e2"), "paired candidate"),
+        ("MAE relative gain", encoder["mean_gain"], ">= 0.02"),
+        ("Accuracy I0", means.get("accuracy_i0"), "paired baseline"),
+        ("Accuracy E2", means.get("accuracy_e2"), "paired candidate"),
+        ("Accuracy drop", encoder["mean_accuracy_drop"], "<= 0.05"),
+        ("Prediction coverage", encoder["mean_coverage"], ">= 0.80"),
+        ("K5 Jaccard", encoder["k5_jaccard"], ">= 0.50"),
+        ("Availability R2", encoder["mean_r2"], "< 0.25"),
+    ]
+    for label, value, threshold in metrics:
+        number = "N/A" if pd.isna(value) else f"{value:.4f}"
+        print(f"{label:<24} {number:>10}   {threshold}")
+    print("Encoder:", encoder["status"])
+
+
 def report(path, log, rows, comparisons, profiles, temporal):
     def table(records, columns=None):
         if not records:
@@ -112,7 +136,8 @@ pre{{white-space:pre-wrap}}div{{overflow:auto;max-height:60vh}}h2{{margin-top:2e
 <h1>Mapper feasibility pilot · {escape(log["decision"])}</h1>
 <p>Exploratory only. No reference approval, external projection or automatic Full confirmation.</p>
 <div>{table(rows, ["rep", "configuration", "status", "reason", "coverage", "fragmentation", "pilot_coverage", "pilot_nodes", "pilot_edges", "epsilon", "delta", "fallback_original_rule"])}</div>
-<p>E0 and E1 share observed scaling when at least one source has a collapsed IQR or material
+<p>All pilot representations use the same clinical COMMON panel after the approved demographic exclusion.
+E0 and E1 share observed scaling when at least one source has a collapsed IQR or material
 compression (ratio below 0.90). Historical I0 is audited separately.
 I2 uses the installed regularized NMF and categorical residual bootstrap contract.
 AUC ≥ 0.70 is an availability warning without causal interpretation.
@@ -225,6 +250,11 @@ def run(cfg, *, release_path=RELEASE, output=OUTPUT):
         write_json(staging["qc"] / "refits.json", audit)
         report(staging["reports"] / "index.html", log, rows, comparisons, profiles, temporal)
         write_json(staging["qc"] / "pilot.json", log)
+    panel_info = log.get("historical", {}).get("pilot_panel")
+    if panel_info:
+        print("COMMON clinical panel:", panel_info["n_source_before"], "->", panel_info["n_source_after"],
+              "sources; excluded:", ", ".join(panel_info["excluded_sources"]) or "none")
+    print_encoder_metrics(log.get("encoder"))
     print(pd.DataFrame(rows)[["rep", "configuration", "status", "reason"]].to_string(index=False))
     print(log["decision"], dirs["reports"] / "index.html")
     return log
