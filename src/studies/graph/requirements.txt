@@ -13,3 +13,6 @@ PyYAML>=6
 pydantic>=2,<3
 pytest>=7
 plotly>=5
+
+# Optional for the masked encoder in 02_graph_mapper_feasibility.py only.
+# Install torch>=2.1 for the CPU or CUDA runtime on the compute node.
