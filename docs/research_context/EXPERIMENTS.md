@@ -29,6 +29,8 @@ Original IDs preserved: BA-NH-001 (families 01–08), BG-REP-001, BG-CC-001 (11)
 - Preserve historical alternatives, failed and null runs, model fallbacks, non-estimable denominators, changed cohorts, sensitivity/ablation controls and rationale. Never overwrite an old inference with a new cohort result.
 - This reconstruction covers accessible repository docs, upstream EDA README, selected historical commits and working-context leads. It is extensive for designs, not an exhaustive audit of all past chats, notebooks, HPC runs, archives or clinically approved findings. Economic work and full run-level history require further sources. No original clinical archive was revalidated, and no new clinical values were added to this public repo.
 
+Phase 2 review (2026-12-18): existing restricted Screen/MNAR and complete-case graph artifacts received a scoped output/decision-rule review; see [family 11](experiments/11_baseline_graph.md) and [REV-05/06](DECISIONS.md#rev-05--baseline-representations-missingness-and-stability). No new experiment or raw-input reproduction, and no newly approved clinical result. Original clinical-family releases remain to be recovered.
+
 ## Current priority: manuscript
 
 See [CONTEXT](CONTEXT.md) and [NEXT_STEPS](NEXT_STEPS.md). Begin with families 01–08 and selected Pharma analyses if relevant; verify exact releases and approved evidence before drafting Results. Baseline and longitudinal Mapper remain independent workstreams; do not promote exploratory topology or restart Full solely because an entry exists.
