@@ -31,13 +31,17 @@ Status codes: see [master register](../EXPERIMENTS.md). A design row is not a cl
 | BG-032 | Aligned scenario clinical comparisons | NATIVE/COMMON, I*/I0, R1–R4/R0, history, native/PCoA, fusion/zero/mask; unique matches only, retain split/merge/unmatched and avoid pooled dependent nodes | I; consolidated Graph03 |
 | BG-033 | Historical N3 independent endpoint investigation | 03c adjudication, 03d eligibility, 03e controlled inference, 03f dated measurement provenance, 03g readiness; archived 2026-11-24 after blocked estimator readiness | B/H; archive explicitly reports zero estimators in final audit; not null clinical association |
 | BG-034 | Smoke/Screen/Full and parallel equivalence | Synthetic Smoke separate from clinical; compare scientific outputs with timing fields excluded; preserve seeds, cache identity, masks and denominators; clinical gates separate | I; do not treat software QC as clinical confirmation |
-| BG-CC-001 | Complete-case Mapper, no imputation | Two frozen panels: fixed primary A, B selected by observed availability; all sources observed, selection audit; PC1/PC2/PCA/DBSCAN, 3×3 grid, subsampling + bootstrap, five permuted nulls, compatible vs strict criteria | I; 4aaf27e98; output review deferred |
+| BG-CC-001 | Complete-case Mapper, no imputation | Two frozen panels: fixed primary A, B selected by observed availability; all sources observed, selection audit; PC1/PC2/PCA/DBSCAN, 3×3 grid, subsampling + bootstrap, five permuted nulls, compatible vs strict criteria | I; 4aaf27e98; existing restricted output/rule review completed 2026-12-18; Full lineage and approved record pending |
 | BG-035 | Bounded feasibility pilot | Independent outcome-blind candidate clinical/encoder representation gates on frozen Graph02 cohort; no automatic selection or clinical validation | I; 359546ad1, 4c1bf372d; inspect exact config and original outputs |
 
 ## Interpretation and evidence closure
 - Each graph release has its own cohort, input hash and scenario registry; a stable historical community is not a finding for a later Screen/Full release. Do not compare unlike budgets or geometry. Topological coverage, stability and clinical relevance are different.
 - Retrieve restricted release manifest, replication and experiment registry, imputation and missingness diagnostics, node/edge stability, nulls, selection summaries and clinical profiles. All member-level files remain restricted. Record unsuccessful/non-estimable fits even when no graph is emitted.
 - Graph03 archived N3 can be reopened only with independent, dated evidence and explicit clinical approval; Graph04 disabled. BG-CC compatible/strict criteria are purely technical. Current manuscript priority defers further Mapper search.
+
+## 2026-12-18 scientific review
+- BG-028/BG-034: restricted Screen and focused diagnostic snapshots reviewed, including available release metadata and checksums. These are not an approved Full clinical release. The original NMF/FAMD comparisons and paired Full evidence remain required for method promotion.
+- BG-CC-001: existing saved technical decision tables reviewed against implemented compatible/strict rules; no new graph, resampling or fitting. Restricted outcome not transcribed here. Upstream source reproducibility and disclosure approval remain outstanding. See [REV-05/06](../DECISIONS.md#rev-05--baseline-representations-missingness-and-stability). This review does not authorize further runs or downstream inference.
 
 ## Sources
 - [Graph guide](../../studies/graph/README.md)
