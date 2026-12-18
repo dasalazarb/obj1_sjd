@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only, local ESSDAI v2 trajectory explorer with episode-level POP colors."""
+"""Local ESSDAI v2 and exploratory ESSPRI trajectories with episode-level POP colors."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -32,10 +32,11 @@ COLORS = {**{f"Pop{k}": v for k, v in PALETTE_POP.items() if k in (1, 2, 3)},
 POP = "pop__status"
 ESSDAI = "essdai__total"
 ESSPRI = "esspri__total"
+DATE = "clinical_anchor_date"
 
 
 def make_payload(integrated, patterns, eligibility, sequence):
-    """Consume already validated v2 data; never assign a new pattern or POP."""
+    """Preserve protected ESSDAI v2 groups; build separate exploratory ESSPRI groups."""
     required = KEYS + [POP, ESSPRI]
     if set(required) - set(integrated):
         raise ContractError("Effective input lacks canonical POP or ESSPRI columns")
@@ -85,7 +86,96 @@ def make_payload(integrated, patterns, eligibility, sequence):
         raise ContractError("missing eligible trajectory")
     total = int(eligibility.patient_id.nunique())
     return dict(patients=patients, labels=LABELS, colors=COLORS, thresholds=thresholds,
-                total=total, insufficient=total-len(patients), missing_pop=missing_pop)
+                total=total, insufficient=total-len(patients), missing_pop=missing_pop,
+                esspri=make_esspri_view(integrated, total, thresholds))
+
+
+def esspri_pattern(scores, threshold):
+    """Same excursion/reversion rule as Step 13 v2, for observed ESSPRI only.
+
+    Round differences at numerical precision (not clinical score precision) so
+    a mean of thirds cannot miss an exactly inclusive boundary by float noise.
+    """
+    delta = [round(float(score) - float(scores[0]), 10) for score in scores[1:]]
+    if not delta:
+        raise ContractError("ESSPRI pattern requires at least two distinct dates")
+    up = down = up_reverted = down_reverted = False
+    for value in delta:
+        up_reverted |= up and value < threshold
+        down_reverted |= down and value > -threshold
+        up |= value >= threshold
+        down |= value <= -threshold
+    if len(scores) >= 3 and ((up and down) or up_reverted or down_reverted):
+        return "intermittent_observed"
+    if up:
+        return "worsening_observed"
+    if down:
+        return "improvement_observed"
+    return "within_threshold_observed"
+
+
+def make_esspri_view(integrated, total, thresholds):
+    """Explore all valid ESSPRI episodes independently of ESSDAI eligibility.
+
+    Use the official date when its ESSPRI is observed, else first strictly
+    later observed ESSPRI. Same-date follow-up ties use last canonical episode
+    ID, matching the Step 13 v2 primary policy. No scores or POP are imputed.
+    """
+    required = KEYS + [DATE, "clinical_baseline_date", "is_clinical_baseline", ESSDAI, ESSPRI, POP]
+    if set(required) - set(integrated):
+        raise ContractError("Effective input lacks ESSPRI trajectory fields")
+    x = integrated[required].copy()
+    for col in (DATE, "clinical_baseline_date"):
+        x[col] = pd.to_datetime(x[col], errors="raise")
+    values = pd.to_numeric(x[ESSPRI], errors="coerce")
+    if (x[ESSPRI].notna() & values.isna()).any() or not values.dropna().between(0, 10).all():
+        raise ContractError("invalid canonical ESSPRI (expected 0–10)")
+    x[ESSPRI] = values.astype(float)
+    x = x.sort_values(["patient_id", DATE, "clinical_episode_id"], kind="stable")
+    patients = []
+    missing_pop = 0
+    discordant_dates = 0
+    if x.patient_id.nunique() != total:
+        raise ContractError("ESSPRI cohort differs from official Step 13 universe")
+    for pid, g in x.groupby("patient_id", sort=True):
+        official = g.loc[g.is_clinical_baseline.eq(True)]
+        if len(official) != 1:
+            raise ContractError("ESSPRI requires one official baseline episode")
+        bd = official["clinical_baseline_date"].iloc[0]
+        if pd.isna(bd):
+            continue
+        after = g.loc[g[ESSPRI].notna() & g[DATE].gt(bd)]
+        discordant_dates += int(after.groupby(DATE)[ESSPRI].nunique().gt(1).sum())
+        rows = after.drop_duplicates(DATE, keep="last")
+        has_official = official[ESSPRI].notna().iloc[0]
+        if has_official:
+            rows = pd.concat([official, rows])
+        if len(rows) < 2:
+            continue
+        scores = rows[ESSPRI].tolist()
+        first = rows[DATE].iloc[0]
+        visits = []
+        for row in rows.to_dict("records"):
+            pop = row[POP]
+            if pd.isna(pop):
+                missing_pop += 1
+                pop = "Unclassifiable"
+            if pop not in COLORS:
+                raise ContractError("unexpected canonical POP label; inspect Effective contract")
+            essdai = None if pd.isna(row[ESSDAI]) else float(row[ESSDAI])
+            if essdai is not None and not math.isfinite(essdai):
+                raise ContractError("invalid ESSDAI companion value")
+            visits.append(dict(t=(row[DATE]-first).days/365.25,
+                               delta=round(float(row[ESSPRI])-scores[0], 10),
+                               esspri=float(row[ESSPRI]), essdai=essdai, pop=str(pop),
+                               episode=str(row["clinical_episode_id"]),
+                               date=row[DATE].date().isoformat()))
+        patients.append(dict(id=str(pid), patterns={str(k): esspri_pattern(scores,k) for k in thresholds},
+                             visits=visits, index_source="official_baseline" if has_official else
+                             "first_observed_after_official_baseline"))
+    return dict(patients=patients, total=total, insufficient=total-len(patients),
+                missing_pop=missing_pop, thresholds=thresholds, labels=LABELS, colors=COLORS,
+                discordant_followup_dates=discordant_dates)
 
 
 def render_html(payload):
@@ -111,14 +201,21 @@ def summary(payload):
 def publish(payload, root):
     paths = {
         "tables": root / "outputs/tables/block_A" / STEM / "13_essdai_pop_summary.csv",
+        "esspri_tables": root / "outputs/tables/block_A" / STEM / "13_esspri_pop_summary.csv",
         "qc": root / "outputs/qc/block_A" / STEM / "13_essdai_pop_qc.csv",
         "reports": root / "outputs/reports/block_A" / STEM / f"{STEM}.html",
     }
+    pri = payload["esspri"]
     qc = pd.DataFrame([dict(check="manifest_and_protected_contract", status="PASS", n=0),
                        dict(check="missing_published_pop_selected_dates", status="WARN" if payload["missing_pop"] else "PASS",
                             n=payload["missing_pop"]),
-                       dict(check="insufficient_essdai_observations", status="INFO", n=payload["insufficient"])])
-    contents = {"tables": summary(payload).to_csv(index=False), "qc": qc.to_csv(index=False),
+                       dict(check="insufficient_essdai_observations", status="INFO", n=payload["insufficient"]),
+                       dict(check="insufficient_esspri_observations", status="INFO", n=pri["insufficient"]),
+                       dict(check="missing_published_pop_esspri_dates", status="WARN" if pri["missing_pop"] else "PASS", n=pri["missing_pop"]),
+                       dict(check="discordant_esspri_followup_dates_last_episode_selected",
+                            status="WARN" if pri["discordant_followup_dates"] else "PASS", n=pri["discordant_followup_dates"])])
+    contents = {"tables": summary(payload).to_csv(index=False),
+                "esspri_tables": summary(pri).to_csv(index=False), "qc": qc.to_csv(index=False),
                 "reports": render_html(payload)}
     # Prepare all files privately before replacing any previous valid outputs.
     staged = {}
@@ -174,13 +271,17 @@ def main():
         paths = publish(payload, ROOT)
         print(f"Patients={payload['total']} | eligible={len(payload['patients'])} | insufficient={payload['insufficient']}")
         print(f"Displayed selected dates={sum(len(p['visits']) for p in payload['patients'])} | variables=ESSDAI, ESSPRI, POP")
-        print("Tables=1 | Figures=0 | Reports=1 | QC=1")
+        pri = payload["esspri"]
+        print(f"ESSPRI eligible={len(pri['patients'])} | insufficient={pri['insufficient']} | selected dates={sum(len(p['visits']) for p in pri['patients'])}")
+        print("Tables=2 | Figures=0 | Reports=1 | QC=1")
         for area, path in paths.items():
             print(f"{area}: {path}")
         print("Restricted local outputs only; do not publish or commit.")
-        status = "WARNING" if payload["missing_pop"] else "SUCCESS"
-        if payload["missing_pop"]:
+        status = "WARNING" if payload["missing_pop"] or pri["missing_pop"] or pri["discordant_followup_dates"] else "SUCCESS"
+        if payload["missing_pop"] or pri["missing_pop"]:
             print("WARNING: missing published POP shown as Unclassifiable; no imputation.")
+        if pri["discordant_followup_dates"]:
+            print("WARNING: discordant ESSPRI follow-up dates; last canonical episode selected.")
     except Exception as exc:
         print(f"FAILED: {type(exc).__name__}; verify canonical inputs and Step 13 v2 manifest.", file=sys.stderr)
         # Do not print potential patient identifiers in terminal diagnostics.
@@ -193,3 +294,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
