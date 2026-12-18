@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>ESSDAI · POP trajectory explorer</title>
+<title>ESSDAI &amp; ESSPRI · POP trajectory explorer</title>
 <style>
 :root{font-family:system-ui,-apple-system,sans-serif;color:#182b3a;background:#f3f6f8;line-height:1.5;font-size:14px}
 *{box-sizing:border-box}body{margin:0}main{max-width:1500px;margin:auto;padding:32px}
@@ -15,7 +15,14 @@ header{display:flex;justify-content:space-between;align-items:flex-start;gap:18p
 label,.control-title{display:block;font-weight:650;font-size:12px;color:#405566;margin-bottom:5px}
 button,input,select{font:inherit;border:1px solid #bdccd6;border-radius:6px;background:white;color:#243c50;padding:8px 11px}
 button{cursor:pointer}button[aria-pressed=true]{background:#21435d;color:white;border-color:#21435d}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #69a6cc}
-#patient{min-width:190px}input[type=range]{padding:0;width:150px;vertical-align:middle}
+#patient{min-width:190px}
+.segmented{display:inline-flex;gap:4px}
+.nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:white;border:1px solid #dce4e9;border-radius:10px;padding:10px 14px;margin:12px 0}
+.nav label{margin:0}.nav button{padding:6px 10px}.nav select{padding:6px 8px}.nav .axis-range{margin-left:auto;color:#526675;font-size:12px}
+.nav-help{font-size:12px;color:#526675;margin:2px 0 12px}
+.plot{touch-action:none;user-select:none}.plot.pan{cursor:grab}.plot.zoom{cursor:crosshair}.plot.dragging{cursor:grabbing}
+.selection-box{fill:#497ca6;fill-opacity:.15;stroke:#35698f;stroke-dasharray:4 3;pointer-events:none}
+.metric-note{font-size:13px;margin:8px 0 10px;color:#405566}
 .stats{display:flex;gap:28px;flex-wrap:wrap;padding:13px 18px;margin:0 0 15px}
 .stat{min-width:110px}.stat strong{font-size:24px;display:block;line-height:1.15}.stat span{color:#526675;font-size:12px}
 .legend{display:flex;gap:20px;flex-wrap:wrap;align-items:center;padding:8px 2px}
@@ -33,20 +40,30 @@ svg{width:100%;height:auto;display:block;overflow:visible}.axis{stroke:#8798a6;s
 </style>
 </head>
 <body><main>
-<header><div><h1>ESSDAI · POP trajectory explorer</h1><p>Observed patterns v2 — systemic activity and visit-level clinical states</p></div><span class="private">Restricted · local use only</span></header>
+<header><div><h1>ESSDAI &amp; ESSPRI · POP trajectory explorer</h1><p>Systemic activity, patient-reported symptoms and visit-level clinical states</p></div><span class="private">Restricted · local use only</span></header>
 <div class="controls">
- <div><span class="control-title">Absolute change threshold</span><div id="thresholds"></div></div>
+ <div><span class="control-title">Measure</span><div class="segmented" id="metrics"></div></div>
+ <div><span class="control-title">Absolute change threshold</span><div class="segmented" id="thresholds"></div></div>
  <div><label for="pop">Patient filter · ever observed in</label><select id="pop"><option value="All">All POP states</option></select></div>
  <div><label for="patient">Highlight analytical patient</label><select id="patient"><option value="">All patients</option></select></div>
- <div><label for="window">Follow-up window: <span id="windowLabel"></span></label><input id="window" type="range" min="0" max="100" value="100" aria-label="Follow-up window"></div>
- <button id="reset">Reset view</button>
+ <button id="reset">Reset all</button>
 </div>
+<p class="metric-note" id="metricNote"></p>
 <div class="stats" id="stats" aria-live="polite"></div>
 <div class="legend" id="legend"></div>
 <p id="filterNote">POP filtering keeps the entire observed trajectory for matching patients; counts are unique patients.</p>
+<div class="nav" aria-label="Chart navigation">
+ <span class="control-title" style="margin:0">Navigate charts</span>
+ <div class="segmented" id="modes"><button id="pan" aria-pressed="true" title="Drag to move the visible axes">Pan</button><button id="boxzoom" aria-pressed="false" title="Drag a rectangle to zoom">Box zoom</button></div>
+ <label for="zoomAxes">Axes</label><select id="zoomAxes"><option value="both">X + Y</option><option value="x">X only</option><option value="y">Y only</option></select>
+ <button id="zoomin" aria-label="Zoom in" title="Zoom in">+</button><button id="zoomout" aria-label="Zoom out" title="Zoom out">−</button>
+ <button id="resetAxes">Reset axes</button>
+ <span class="axis-range" id="axisRange" aria-live="polite"></span>
+</div>
+<p class="nav-help">Scroll over a chart to zoom at the cursor. Drag to pan, or choose Box zoom and drag a rectangle. The four panels use the same axes; pan within the full data range after zooming.</p>
 <div class="grid" id="panels"></div>
 <section class="details"><h2>Selected trajectory</h2><p id="detailText">Hover a line for the analytical patient ID. Click a line or visit to inspect its observed measurements.</p><div id="visitTable"></div></section>
-<footer>Retrospective observed patterns, not prospective phenotypes. Paths connect distinct observed ESSDAI dates; no activity or POP is inferred between assessments. Dashed paths have only two dates and provide provisional direction only. Visits without valid selected ESSDAI are not shown. Do not share, upload, or commit this report.</footer>
+<footer>Retrospective observed patterns, not prospective phenotypes. Paths connect distinct observed dates for the selected measure; no activity or POP is inferred between assessments. Dashed paths have only two dates and provide provisional direction only. ESSPRI uses separate eligible patients and a measure-specific index. Δ3/Δ5 for ESSPRI are exploratory cutoffs, not validated clinical response definitions. Do not share, upload, or commit this report.</footer>
 </main>
 <div class="tooltip" id="tooltip" hidden></div>
 <script id="payload" type="application/json">__EXPLORER_PAYLOAD__</script>
@@ -58,51 +75,160 @@ const el=(tag,txt,parent)=>{const n=document.createElement(tag);if(txt!==undefin
 const svg=(tag,attrs,parent)=>{const n=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(parent)parent.append(n);return n};
 const num=x=>x===null?"Missing":Number(x).toLocaleString("en-US",{maximumFractionDigits:2});
 const sign=x=>x>0?"+"+num(x):num(x);
-let threshold=data.thresholds[0], selected="", pop="All";
-const patients=data.patients, allVisits=patients.flatMap(p=>p.visits);
-const xmax=Math.max(1,Math.ceil(Math.max(0,...allVisits.map(v=>v.t))));
-const extent=Math.max(5,...allVisits.map(v=>Math.abs(v.delta)));
-const ymax=Math.ceil(extent/5)*5;
+let threshold=data.thresholds[0], selected="", pop="All", metric="ESSDAI";
+const viewData={ESSDAI:data, ESSPRI:data.esspri};
+let patients=data.patients, mode="pan", axes="both", full, view, drag=null, suppressClick=false;
+const L=64,R=600,T=17,B=258;
+function limits(){
+ const allVisits=patients.flatMap(p=>p.visits);
+ const xmax=Math.max(1,Math.ceil(allVisits.reduce((m,v)=>Math.max(m,v.t),0)));
+ const extent=allVisits.reduce((m,v)=>Math.max(m,Math.abs(v.delta)),5);
+ const ymax=metric==="ESSPRI"?10:Math.ceil(extent/5)*5;
+ return {x0:0,x1:xmax,y0:-ymax,y1:ymax};
+}
+function resetView(){full=limits();view={...full}}
+resetView();
+// Constrain navigation to the initial data domain and prevent degenerate ranges.
+function bounded(lo,hi,min,max,minSpan){
+ const width=Math.min(max-min,Math.max(minSpan,hi-lo));
+ const middle=(lo+hi)/2;
+ const left=Math.max(min,Math.min(max-width,middle-width/2));
+ return [left,left+width];
+}
+function setView(next){
+ const [x0,x1]=bounded(next.x0,next.x1,full.x0,full.x1,0.025);
+ const [y0,y1]=bounded(next.y0,next.y1,full.y0,full.y1,0.2);
+ view={x0,x1,y0,y1};
+}
+function zoom(factor,fx=.5,fy=.5){
+ const next={...view};
+ if(axes!=="y"){
+  const x=view.x0+(view.x1-view.x0)*fx;
+  next.x0=x+(view.x0-x)*factor;next.x1=x+(view.x1-x)*factor;
+ }
+ if(axes!=="x"){
+  const y=view.y1-(view.y1-view.y0)*fy;
+  next.y0=y+(view.y0-y)*factor;next.y1=y+(view.y1-y)*factor;
+ }
+ setView(next);draw();
+}
+function xy(chart,e){
+ const point=chart.createSVGPoint();point.x=e.clientX;point.y=e.clientY;
+ const transformed=point.matrixTransform(chart.getScreenCTM().inverse());
+ return {x:transformed.x,y:transformed.y};
+}
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+function inside(p){return p.x>=L&&p.x<=R&&p.y>=T&&p.y<=B}
+function setMode(value){
+ mode=value;byId("pan").setAttribute("aria-pressed",String(mode==="pan"));byId("boxzoom").setAttribute("aria-pressed",String(mode==="zoom"));
+ for(const chart of document.querySelectorAll(".plot")){chart.classList.toggle("zoom",mode==="zoom");chart.classList.toggle("pan",mode==="pan")}
+}
+function changeMetric(value){
+ metric=value;patients=viewData[metric].patients;resetView();updatePatients();draw();
+}
 const tip=byId("tooltip");
-function hover(event,text){tip.textContent=text;tip.hidden=false;tip.style.left=Math.max(4,Math.min(event.clientX+13,innerWidth-tip.offsetWidth-8))+"px";tip.style.top=Math.max(4,Math.min(event.clientY+13,innerHeight-tip.offsetHeight-8))+"px"}
+function hover(event,text){if(drag)return;tip.textContent=text;tip.hidden=false;tip.style.left=Math.max(4,Math.min(event.clientX+13,innerWidth-tip.offsetWidth-8))+"px";tip.style.top=Math.max(4,Math.min(event.clientY+13,innerHeight-tip.offsetHeight-8))+"px"}
 function hide(){tip.hidden=true}
 function showable(){return patients.filter(p=>pop==="All"||p.visits.some(v=>v.pop===pop))}
-function choose(id){selected=id;byId("patient").value=id;draw();hide()}
+function choose(id){if(suppressClick)return;selected=id;byId("patient").value=id;draw();hide()}
 function patientInfo(p){return "Patient "+p.id+"\n"+data.labels[p.patterns[threshold]]+" · Δ"+threshold+"\n"+p.visits.length+" selected dates · "+(p.visits.length===2?"provisional direction":"observed pattern")+"\nClick to inspect visits"}
-function visitInfo(p,v,i){return "Patient "+p.id+" · selected date "+(i+1)+"\nEpisode "+v.episode+" · "+v.date+"\n"+num(v.t)+" years since ESSDAI index\nESSDAI "+num(v.essdai)+" (Δ "+sign(v.delta)+") · ESSPRI "+num(v.esspri)+"\n"+v.pop+" · "+data.labels[p.patterns[threshold]]+" (Δ"+threshold+")"}
+function visitInfo(p,v,i){return "Patient "+p.id+" · selected date "+(i+1)+"\nEpisode "+v.episode+" · "+v.date+"\n"+num(v.t)+" years since "+metric+" index\nESSDAI "+num(v.essdai)+" · ESSPRI "+num(v.esspri)+"\nΔ "+metric+" "+sign(v.delta)+"\n"+v.pop+" · "+data.labels[p.patterns[threshold]]+" (Δ"+threshold+")"}
+for(const name of Object.keys(viewData)){const b=el("button",name,byId("metrics"));b.dataset.metric=name;b.addEventListener("click",()=>changeMetric(name))}
 for(const k of data.thresholds){const b=el("button","Δ "+k,byId("thresholds"));b.dataset.k=k;b.addEventListener("click",()=>{threshold=k;draw()})}
 for(const [key,color] of Object.entries(data.colors)){const o=el("option",key,byId("pop"));o.value=key;const label=el("span",undefined,byId("legend"));const dot=el("span",undefined,label);dot.className="dot";dot.style.backgroundColor=color;label.append(key)}
 el("small","● Observed visits   — Patient paths   – – Two dates only",byId("legend"));
 function updatePatients(){const lab=byId("patient");lab.replaceChildren();const first=el("option","All patients",lab);first.value="";for(const p of showable()){let o=el("option",p.id,lab);o.value=p.id}if(!showable().some(p=>p.id===selected))selected="";lab.value=selected}
 byId("pop").onchange=e=>{pop=e.target.value;updatePatients();draw()};
 byId("patient").onchange=e=>choose(e.target.value);
-byId("window").oninput=()=>draw();
-byId("reset").onclick=()=>{threshold=data.thresholds[0];pop="All";selected="";byId("pop").value=pop;byId("window").value=100;updatePatients();draw()};
+byId("pan").onclick=()=>setMode("pan");byId("boxzoom").onclick=()=>setMode("zoom");
+byId("zoomAxes").onchange=e=>{axes=e.target.value};
+byId("zoomin").onclick=()=>zoom(.75);byId("zoomout").onclick=()=>zoom(1/.75);
+byId("resetAxes").onclick=()=>{resetView();draw()};
+byId("reset").onclick=()=>{threshold=data.thresholds[0];pop="All";selected="";byId("pop").value=pop;axes="both";byId("zoomAxes").value=axes;setMode("pan");changeMetric("ESSDAI")};
+function attachNavigation(chart){
+ chart.addEventListener("wheel",e=>{
+  const p=xy(chart,e);if(!inside(p))return;
+  e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-240,240)*.003),(p.x-L)/(R-L),(p.y-T)/(B-T));
+ },{passive:false});
+ chart.addEventListener("dblclick",e=>{if(inside(xy(chart,e))){e.preventDefault();resetView();draw()}});
+ chart.addEventListener("pointerdown",e=>{
+  if(drag||e.button!==0)return;
+  const p=xy(chart,e);if(!inside(p))return;
+  suppressClick=false;
+  drag={chart,id:e.pointerId,start:p,clientX:e.clientX,clientY:e.clientY,moved:false,base:{...view},mode,axes};
+ });
+}
+// Capture only once movement establishes a drag, preserving point/line clicks.
+window.addEventListener("pointermove",e=>{
+ if(!drag||e.pointerId!==drag.id)return;
+ const d=drag;
+ if(!d.moved&&Math.hypot(e.clientX-d.clientX,e.clientY-d.clientY)<5)return;
+ if(!d.moved){d.moved=true;hide();d.chart.classList.add("dragging");d.chart.setPointerCapture(e.pointerId)}
+ const p=xy(d.chart,e);
+ if(d.mode==="zoom"){
+  if(!d.box)d.box=svg("rect",{class:"selection-box"},d.chart);
+  const a=d.start,x0=d.axes==="y"?L:Math.min(a.x,clamp(p.x,L,R)),x1=d.axes==="y"?R:Math.max(a.x,clamp(p.x,L,R));
+  const y0=d.axes==="x"?T:Math.min(a.y,clamp(p.y,T,B)),y1=d.axes==="x"?B:Math.max(a.y,clamp(p.y,T,B));
+  for(const [key,val] of Object.entries({x:x0,y:y0,width:x1-x0,height:y1-y0}))d.box.setAttribute(key,val);
+ }else{
+  // Preview translated trajectories; apply the shared range when released.
+  const dx=d.axes==="y"?0:p.x-d.start.x,dy=d.axes==="x"?0:p.y-d.start.y;
+  d.chart.querySelector(".trajectory-content").setAttribute("transform","translate("+dx+","+dy+")");
+ }
+});
+function finishDrag(e,cancel=false){
+ if(!drag||e.pointerId!==drag.id)return;
+ const d=drag;drag=null;
+ if(!d.moved)return;
+ suppressClick=true;setTimeout(()=>{suppressClick=false},0);
+ if(d.chart.hasPointerCapture(e.pointerId))d.chart.releasePointerCapture(e.pointerId);
+ if(cancel){draw();return}
+ const p=xy(d.chart,e),a=d.start,b=d.base;
+ const xr=b.x1-b.x0,yr=b.y1-b.y0;
+ let next={...b};
+ if(d.mode==="pan"){
+  if(d.axes!=="y"){const shift=(a.x-p.x)/(R-L)*xr;next.x0+=shift;next.x1+=shift}
+  if(d.axes!=="x"){const shift=(p.y-a.y)/(B-T)*yr;next.y0+=shift;next.y1+=shift}
+ }else{
+  const x0=clamp(Math.min(a.x,p.x),L,R),x1=clamp(Math.max(a.x,p.x),L,R);
+  const y0=clamp(Math.min(a.y,p.y),T,B),y1=clamp(Math.max(a.y,p.y),T,B);
+  if(d.axes!=="y"&&x1-x0>=5){next.x0=b.x0+(x0-L)/(R-L)*xr;next.x1=b.x0+(x1-L)/(R-L)*xr}
+  if(d.axes!=="x"&&y1-y0>=5){next.y0=b.y1-(y1-T)/(B-T)*yr;next.y1=b.y1-(y0-T)/(B-T)*yr}
+ }
+ setView(next);draw();
+}
+window.addEventListener("pointerup",e=>finishDrag(e));
+window.addEventListener("pointercancel",e=>finishDrag(e,true));
 function stat(label,value){const box=el("div",undefined,byId("stats"));box.className="stat";el("strong",value,box);el("span",label,box)}
 function draw(){
- hide(); const visible=showable(), windowMax=Math.max(.25,xmax*Number(byId("window").value)/100);
- byId("windowLabel").textContent=num(windowMax)+" years";
+ hide(); const visible=showable(), active=viewData[metric];
+ byId("metricNote").textContent=metric==="ESSPRI"?"Exploratory symptom patterns: ±3 and ±5 points on the 0–10 scale. Not clinical response thresholds. Own ESSPRI index and eligible dates.":"Protected Step 13 v2 systemic activity patterns — official baseline or first observed ESSDAI after baseline.";
+ byId("axisRange").textContent="X: "+num(view.x0)+"–"+num(view.x1)+" years · Y: "+num(view.y0)+" to "+num(view.y1);
+ for(const b of byId("metrics").children)b.setAttribute("aria-pressed",String(b.dataset.metric===metric));
  for(const b of byId("thresholds").children)b.setAttribute("aria-pressed",String(Number(b.dataset.k)===threshold));
- byId("stats").replaceChildren();stat("Study cohort",data.total);stat("Eligible for v2 patterns",patients.length);stat("Matching patients",visible.length);stat("Selected dates (full paths)",visible.reduce((n,p)=>n+p.visits.length,0));stat("Insufficient observations",data.insufficient);
+ byId("stats").replaceChildren();stat("Study cohort",active.total);stat(metric+" eligible",patients.length);stat("Matching patients",visible.length);stat("Selected dates (full paths)",visible.reduce((n,p)=>n+p.visits.length,0));stat("Insufficient observations",active.insufficient);
  byId("panels").replaceChildren();
  for(const [pattern,label] of Object.entries(data.labels)){
   const group=visible.filter(p=>p.patterns[threshold]===pattern);
   const panel=el("section",undefined,byId("panels"));panel.className="panel";
   const head=el("div",undefined,panel);head.className="panelhead";el("h2",label,head);
   const count=el("span","n = "+group.length+" · 2 dates: "+group.filter(p=>p.visits.length===2).length,head);count.className="count";
-  const chart=svg("svg",{viewBox:"0 0 620 310",role:"img","aria-label":label+" ESSDAI changes"},panel);
-  const L=64,R=600,T=17,B=258, X=t=>L+t/windowMax*(R-L),Y=d=>B-(d+ymax)/(2*ymax)*(B-T);
+  const chart=svg("svg",{viewBox:"0 0 620 310",role:"img",class:"plot "+mode,"aria-label":label+" "+metric+" changes"},panel);
+  const X=t=>L+(t-view.x0)/(view.x1-view.x0)*(R-L),Y=d=>B-(d-view.y0)/(view.y1-view.y0)*(B-T);
+  attachNavigation(chart);
   const txt=(x,y,s,anchor="middle",cls="tick")=>{const n=svg("text",{x,y,"text-anchor":anchor,class:cls},chart);n.textContent=s;return n};
   const line=(x1,y1,x2,y2,cls,attrs={})=>svg("line",{x1,y1,x2,y2,class:cls,...attrs},chart);
   const clipId="clip-"+pattern;const defs=svg("defs",{},chart);const clip=svg("clipPath",{id:clipId},defs);svg("rect",{x:L,y:T,width:R-L,height:B-T},clip);
-  svg("rect",{x:L,y:Y(threshold),width:R-L,height:Y(-threshold)-Y(threshold),fill:"#eaf2f5"},chart);
-  for(let i=0;i<=4;i++){const d=-ymax+i*ymax/2;line(L,Y(d),R,Y(d),"gridline");txt(L-9,Y(d)+4,num(d),"end")}
-  for(let i=0;i<=4;i++){const t=windowMax*i/4;line(X(t),T,X(t),B,"gridline");txt(X(t),B+17,num(t))}
-  for(const k of [-threshold,threshold]){line(L,Y(k),R,Y(k),"",{stroke:"#8296a5","stroke-dasharray":"4 4"});txt(R-5,Y(k)-4,sign(k),"end")}
-  line(L,Y(0),R,Y(0),"axis");line(L,T,L,B,"axis");line(L,B,R,B,"axis");
-  txt((L+R)/2,300,"Years since ESSDAI index","middle","axislabel");
-  const ylab=txt(16,(T+B)/2,"Δ ESSDAI","middle","axislabel");ylab.setAttribute("transform","rotate(-90 16 "+(T+B)/2+")");
-  const layer=svg("g",{"clip-path":"url(#"+clipId+")"},chart);
+  svg("rect",{x:L,y:T,width:R-L,height:B-T,fill:"transparent","pointer-events":"all"},chart);
+  const top=Math.min(threshold,view.y1),bottom=Math.max(-threshold,view.y0);
+  if(top>bottom)svg("rect",{x:L,y:Y(top),width:R-L,height:Y(bottom)-Y(top),fill:"#eaf2f5"},chart);
+  for(let i=0;i<=4;i++){const d=view.y0+i*(view.y1-view.y0)/4;line(L,Y(d),R,Y(d),"gridline");txt(L-9,Y(d)+4,num(d),"end")}
+  for(let i=0;i<=4;i++){const t=view.x0+i*(view.x1-view.x0)/4;line(X(t),T,X(t),B,"gridline");txt(X(t),B+17,num(t))}
+  for(const k of [-threshold,threshold]){if(k<view.y0||k>view.y1)continue;line(L,Y(k),R,Y(k),"",{stroke:"#8296a5","stroke-dasharray":"4 4"});txt(R-5,Y(k)-4,sign(k),"end")}
+  if(view.y0<=0&&view.y1>=0)line(L,Y(0),R,Y(0),"axis");line(L,T,L,B,"axis");line(L,B,R,B,"axis");
+  txt((L+R)/2,300,"Years since "+metric+" index","middle","axislabel");
+  const ylab=txt(16,(T+B)/2,"Δ "+metric,"middle","axislabel");ylab.setAttribute("transform","rotate(-90 16 "+(T+B)/2+")");
+  const clipped=svg("g",{"clip-path":"url(#"+clipId+")"},chart);const layer=svg("g",{class:"trajectory-content"},clipped);
   const order=[...group].sort((a,b)=>Number(a.id===selected)-Number(b.id===selected));
   for(const p of order){
    const g=svg("g",{class:"trajectory"+(selected?(p.id===selected?" active":" faded"):"")},layer);
@@ -113,7 +239,7 @@ function draw(){
   }
   // All visit markers sit above all line hit targets so points remain inspectable.
   for(const p of order){const g=svg("g",{class:"trajectory"+(selected?(p.id===selected?" active":" faded"):"")},layer);
-   p.visits.forEach((v,i)=>{if(v.t>windowMax)return;const point=svg("circle",{cx:X(v.t),cy:Y(v.delta),r:p.id===selected?4.8:3.5,fill:data.colors[v.pop],class:"point"},g);point.addEventListener("pointermove",e=>hover(e,visitInfo(p,v,i)));point.addEventListener("pointerleave",hide);point.addEventListener("click",()=>choose(p.id))});
+   p.visits.forEach((v,i)=>{const point=svg("circle",{cx:X(v.t),cy:Y(v.delta),r:p.id===selected?4.8:3.5,fill:data.colors[v.pop],class:"point"},g);point.addEventListener("pointermove",e=>hover(e,visitInfo(p,v,i)));point.addEventListener("pointerleave",hide);point.addEventListener("click",()=>choose(p.id))});
   }
   if(!group.length)txt((L+R)/2,T+30,"No matching patients");
  }
@@ -122,11 +248,12 @@ function draw(){
 function details(){
  const p=patients.find(p=>p.id===selected);const dest=byId("visitTable");dest.replaceChildren();
  if(!p){byId("detailText").textContent="Hover a line for the analytical patient ID. Click a line or visit to inspect its observed measurements.";return}
- byId("detailText").textContent=p.id+" · "+data.labels[p.patterns[threshold]]+" (Δ"+threshold+") · "+(p.index_source==="official_baseline"?"Official ESSDAI baseline":"First observed ESSDAI after official baseline")+" · "+p.visits.length+" distinct dates";
+ byId("detailText").textContent=p.id+" · "+data.labels[p.patterns[threshold]]+" (Δ"+threshold+") · "+(p.index_source==="official_baseline"?"Official "+metric+" baseline":"First observed "+metric+" after official baseline")+" · "+p.visits.length+" distinct dates";
  const table=el("table",undefined,dest),header=el("tr",undefined,el("thead",undefined,table)),body=el("tbody",undefined,table);
- for(const name of ["Selected date","Date","Episode","Years","ESSDAI","Δ ESSDAI","ESSPRI","POP"])el("th",name,header);
- p.visits.forEach((v,i)=>{const tr=el("tr",undefined,body);for(const val of [i+1,v.date,v.episode,num(v.t),num(v.essdai),sign(v.delta),num(v.esspri),v.pop])el("td",val,tr)});
+ for(const name of ["Selected date","Date","Episode","Years","ESSDAI","ESSPRI","Δ "+metric,"POP"])el("th",name,header);
+ p.visits.forEach((v,i)=>{const tr=el("tr",undefined,body);for(const val of [i+1,v.date,v.episode,num(v.t),num(v.essdai),num(v.esspri),sign(v.delta),v.pop])el("td",val,tr)});
 }
 updatePatients();draw();
 </script>
 </body></html>
+
