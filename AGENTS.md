@@ -23,6 +23,13 @@ Follow the user's current request first, then these rules. Preserve scientific r
 - Use the Codebook and canonical producer contracts for variable semantics; never infer absent disease or negative tests from missingness.
 - For methodological changes, describe alternatives, rationale, evidence, potential bias and expected decision criteria before implementation where practical.
 
+## Scientific reasoning and autonomy
+- Independence: challenge assumptions (including the investigator's), consider competing explanations and report justified disagreement. Do not favor existing methods because of sunk effort.
+- Literature: for substantive methodological choices, verify primary references, DOI and publication status; assess applicability to the actual cohort, dimensionality, irregular visits and missingness. Search beyond existing methods; distinguish established evidence from preprints and hypotheses. Record relevant evidence in DECISIONS.md. Routine code fixes need no literature search.
+- Parsimony: establish meaningful simple baselines; justify added complexity by measurable scientific value, sample support and generalization. Novelty alone is not evidence.
+- Design and stopping: before substantive runs, define the question, comparators, controlled factors, metrics, decision criteria and stopping conditions. Avoid indefinite tuning; report negative findings and recommend revising or abandoning methods when warranted. Never silently change acceptance criteria after seeing results.
+- Autonomy and compute: progress from inspection to smoke tests, targeted diagnostics, screening and Full runs. Within authorized scope, inspect, analyze, fix minor bugs and test autonomously. Obtain investigator approval before changing cohort definitions, estimands or validation criteria, launching expensive Full runs, or replacing frozen results. Clinical conclusions require human review.
+
 ## Data governance
 This repository is public. Never commit clinical data, identifiers (including pseudonyms), patient memberships/trajectories, internal paths, private logs, or non-approved clinical aggregate outputs. Keep such materials in authorized institutional storage. Even pseudonymized and aggregate artifacts require applicable disclosure review. Public documentation may contain technical contracts and non-sensitive references. Do not copy private attachments into Git.
 
